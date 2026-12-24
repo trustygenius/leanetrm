@@ -454,6 +454,7 @@
         "web/src/heat-rate-call-ticket.ts",
         "web/src/heat-rate-call-view.ts",
         "web/src/iso-ftr-ops-view.ts",
+        "web/src/iso-generation-settlement.ts",
         "web/src/iso-markets-model.ts",
         "web/src/iso-markets-view.ts",
         "web/src/iso-virtuals-view.ts",
@@ -536,7 +537,8 @@
         "0543_battery_extrinsic_valuation.sql",
         "0561_thermal_gas_day.sql",
         "0563_iso_generation.sql",
-        "0564_iso_generation_valuation.sql"
+        "0564_iso_generation_valuation.sql",
+        "0565_iso_generation_settlement.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",

@@ -13,7 +13,7 @@ using static OpenEtrm.Api.SwapPaymentOptions;
 
 namespace OpenEtrm.Api.Power;
 
-internal sealed class IsoGenerationStore(PreviewDatabase database)
+internal sealed partial class IsoGenerationStore(PreviewDatabase database)
 {
     private Guid Catalog => database.Manifest.CatalogId;
 
@@ -190,6 +190,29 @@ internal sealed class IsoGenerationStore(PreviewDatabase database)
             x.OptionalText("amount") is { } amount ? ExactDecimal.Parse(amount) : null,
             x.Id("series_id"), x.GetProperty("revision").GetInt32(), x.GetProperty("known_from").GetDateTimeOffset()));
 
+    private static IEnumerable<IsoGenerationPrice> Prices(JsonElement window, IsoMarketContract market,
+        Guid node, DateTimeOffset cutoff, string resource)
+    {
+        if (window.GetProperty("cutoff").GetDateTimeOffset() != cutoff)
+            throw new MarketDataException("iso_generation_cutoff", "Use the same knowledge cutoff for the position and market.");
+        if (window.TryGetProperty("ambiguousRole", out var role))
+            throw new MarketDataException("iso_generation_source_ambiguous",
+                $"Generation position {resource} has multiple {role.GetString()} price sources at the selected node.");
+        var unit = new PriceUnit(market.Currency, market.EnergyQuantity, ExactDecimal.Parse("1"));
+        foreach (var price in window.GetProperty("prices").EnumerateArray())
+        {
+            var measures = price.GetProperty("measures");
+            UnitPrice? Component(string name) => measures.OptionalText(name) is { } text
+                ? new(ExactDecimal.Parse(text), unit) : null;
+            yield return new(node, price.GetProperty("day_ahead").GetBoolean()
+                    ? IsoSeriesRole.DaHourlyLmp : IsoSeriesRole.RtPhysicalIntervalLmp,
+                new(price.GetProperty("starts_at").GetDateTimeOffset(), price.GetProperty("ends_at").GetDateTimeOffset(),
+                    Component("total_lmp"), Component("energy_component"), Component("congestion_component"),
+                    Component("loss_component"), null, price.GetProperty("provider_revision").GetInt32()),
+                price.Id("batch_id"), price.GetProperty("known_from").GetDateTimeOffset());
+        }
+    }
+
     internal async Task<IsoGenerationInstrument> Instrument(NpgsqlConnection connection, JsonElement row,
         GenerationBooking booking, PreviewData data, MarketSnapshot snapshot, CancellationToken ct)
     {
@@ -199,7 +222,6 @@ internal sealed class IsoGenerationStore(PreviewDatabase database)
         var cutoff = snapshot.Knowledge?.KnownAt ?? throw new PreviewDeniedException();
         var facts = new List<IsoGenerationFact>();
         var prices = new List<IsoGenerationPrice>();
-        var unit = new PriceUnit(terms.Market.Currency, terms.Market.EnergyQuantity, ExactDecimal.Parse("1"));
         var from = terms.To;
         for (var day = terms.From; day < terms.To;)
         {
@@ -213,24 +235,8 @@ internal sealed class IsoGenerationStore(PreviewDatabase database)
                 var window = await Result(connection, ct, "SELECT security.iso_generation_evidence($1,$2,$3,$4)::text",
                     Catalog, head.Id("trade_id"), terms.Clock.StartOfDay(day).ToUniversalTime(),
                     terms.Clock.StartOfDay(end).ToUniversalTime());
-                if (window.GetProperty("cutoff").GetDateTimeOffset() != cutoff)
-                    throw new MarketDataException("iso_generation_cutoff", "Use the same knowledge cutoff for the position and market.");
-                if (window.TryGetProperty("ambiguousRole", out var role))
-                    throw new MarketDataException("iso_generation_source_ambiguous",
-                        $"Generation position {booking.Resource} has multiple {role.GetString()} price sources at its settlement node.");
+                prices.AddRange(Prices(window, terms.Market, terms.NodeId, cutoff, booking.Resource));
                 facts.AddRange(Facts(window.GetProperty("facts")));
-                foreach (var price in window.GetProperty("prices").EnumerateArray())
-                {
-                    var measures = price.GetProperty("measures");
-                    UnitPrice? Component(string name) => measures.OptionalText(name) is { } text
-                        ? new(ExactDecimal.Parse(text), unit) : null;
-                    prices.Add(new(terms.NodeId, price.GetProperty("day_ahead").GetBoolean()
-                            ? IsoSeriesRole.DaHourlyLmp : IsoSeriesRole.RtPhysicalIntervalLmp,
-                        new(price.GetProperty("starts_at").GetDateTimeOffset(), price.GetProperty("ends_at").GetDateTimeOffset(),
-                            Component("total_lmp"), Component("energy_component"), Component("congestion_component"),
-                            Component("loss_component"), null, price.GetProperty("provider_revision").GetInt32()),
-                        price.Id("batch_id"), price.GetProperty("known_from").GetDateTimeOffset()));
-                }
             }
             day = end;
         }

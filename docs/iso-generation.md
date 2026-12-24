@@ -5,8 +5,9 @@ amount in real time. One standing position represents the whole unit over a
 half-open range of PJM operating dates. Positive cash is receivable.
 
 The calculation, fact APIs, blotter, portfolio valuation and risk are implemented
-on this branch. Settlement determinations, adjustments, accounting, fuel and
-operator charges remain separate work. Energy revenue excludes operator charges.
+on this branch, along with daily determinations and a monthly settlement read.
+Accounting, fuel and operator charges remain separate work. Energy revenue
+excludes operator charges.
 
 ## Settlement calculation
 
@@ -17,8 +18,9 @@ at that interval's physical real-time LMP. For example, 500 MW awarded for an
 hour at 50 and 400 MWh delivered at a constant 80 give 25,000 less 8,000, or
 17,000. A changing price requires multiplying each deviation separately.
 Energy, congestion and loss components explain the total price. They never
-generate additional cash. Amounts sum exactly. Display rounds to two decimal
-places with ties to even.
+generate additional cash. Amounts sum exactly. The settlement page shows
+exact amounts, including fractions. The Side's optional display amount rounds
+to two decimal places with ties to even.
 
 The PJM clock produces 23, 24 or 25 hours and 276, 288 or 300 readings. A
 missing award leaves a delivered interval with a gap. An explicit zero award
@@ -140,10 +142,95 @@ energy less metered MWh, and source identities, revisions and knowledge
 instants. A withdrawn source keeps its revision. The read uses the same
 cutoff for the booking and all four series. It returns quantities only.
 
+## Generation settlement
+
+Open **ISO LMPs & auctions** and choose **Generation settlement**. Select a
+position, then a PJM operating day. **Read month** loads the portion of that
+calendar month in the participation term, including days already paid. Select
+a day to inspect its native intervals and receipts. Expand **Hourly reconciliation**
+to see each hour of the market clock, including both occurrences of a repeated
+hour. Selecting a line shows the source revisions and the components of its
+price. Interval starts use
+your display time zone. The operating date always belongs to the PJM clock.
+
+The month and each day show revenue for ended lines. Day-ahead plus deviation
+equals realised plus estimated. A gap contributes no amount. Treat totals
+with gaps as incomplete, even if the other leg has a price. The award total
+counts the hourly quantity once. Each deviation line shows its share of the
+award, the expected output and the reading, where available. Meter totals
+count reported readings. Deviation totals count the quantities priced.
+An open day can be inspected before it can be determined.
+
+Choose a reference node to see settled basis. For each realised line multiply
+the signed MWh by the settlement node price less the reference price, using
+the matching market and native interval. Sum hourly awards and five-minute
+deviations. Congestion and loss use the same quantities and their respective
+price components. For example, 500 MWh at 48 against 50, with no deviation,
+gives −1,000 of basis. Component differences of −1.50 for congestion and
+−0.50 for loss explain −750 and −250. Missing comparison prices leave basis
+incomplete. The choice never changes revenue, a receipt or its input digest.
+
+**Determine** records the selected ended day using current inputs. An
+**Inputs changed** day has a different input digest from its latest receipt.
+A read alone leaves the chain unchanged. Select an earlier receipt to see
+its own stored lines. **Show current inputs** returns to the month read.
+If the month fails to refresh after a confirmed determination, the page keeps
+the confirmed receipt visible. Use **Read month** to reload totals and history.
+
+### Settlement API
+
+The following routes are under `/api/iso/generation/`. Reads require market
+and trade read authority. Determination also requires trade amendment
+authority in working data.
+
+| Method | Route | Inputs and result |
+| --- | --- | --- |
+| GET | `positions` | Visible units, trade references, books, nodes, terms and determination availability |
+| POST | `settlement` | `tradeId`, `operatingDate` and optional `referenceNodeId`. Returns the month and day totals, selected day's hourly totals, native lines and receipt history, newest first |
+| POST | `determine` | `requestId`, `tradeId` and `operatingDate`. Returns the complete receipt |
+| POST | `receipt` | `tradeId`, `operatingDate` and positive `sequence`. Retrieves the original receipt without repricing |
+
+In working data, settlement and determination accept optional UTC
+`knownAt` and `valuationAt`. Knowledge defaults to the current certified
+cutoff and valuation defaults to that cutoff. The trade date identifies the
+booked market definition even when delivery extends beyond its effective
+period. The operating day selects the delivery intervals. A retained read
+uses its selected knowledge and business date. A determination requires that the day
+has ended by both instants. The input SHA-256 covers the trade revision,
+binding, operating day, Side versions and ordered native lines with their
+source identities, states and gap reasons. The two instants are recorded
+separately. Repeating a request ID with its original body replays the first
+result even after a correction. A new request with the latest digest returns
+the same receipt. For a different digest, neither instant can move backwards.
+If a concurrent determination changed the predecessor, reload before retrying.
+
+Each subsequent receipt lists changes to line states or amounts with the old
+and new values, exact difference and the inputs that changed. Cash differences
+use zero for an absent amount while the line retains its gap reason. A state
+change alone can have zero difference. Changes to both price and quantity on
+one line produce a single difference with both causes. A new provider revision
+with identical prices changes the input digest. If all line states and amounts
+are unchanged, the next receipt has no adjustments.
+
+| From | To | Change |
+| --- | --- | --- |
+| Realised | Realised with a changed amount | Adjustment |
+| Realised | Estimated or gap | Realised amount withdrawn |
+| Estimated | Estimated with a changed amount | Estimate restated |
+| Estimated | Realised | Estimate settled |
+| Estimated | Gap | Estimate withdrawn |
+| Gap | Estimated or realised | Gap resolved |
+
+For the 17,000 example above, correcting one meter reading by +10 MWh at
+80 adds 800. The new receipt totals 17,800. The original still reads 17,000.
+The settlement read covers energy revenue only. Trading P&L remains unavailable
+until the position supplies accounting facts.
+
 ## Verification
 
 The managed power acceptance suite exercises the two Sides, cutoff refusals,
 monthly payment boundaries, file validation and clock changes. The `ppa`
 check group includes the isolated PostgreSQL 19 HTTP check for booking,
 location conflicts, protected writes, corrections, withdrawals, retained
-valuation, hub separation, payment dates, open price risk and scope refusals.
+valuation, hub separation, payment dates, open price risk, scope refusals, exact
+settlement reconciliation, basis and determination history.

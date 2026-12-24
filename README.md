@@ -336,7 +336,9 @@ linked guide defines the supported contract and limits.
   booking and replay of hourly awards, five-minute dispatch, availability and
   metered energy. The blotter and portfolio value unpaid energy revenue at
   the settlement node. Only open deviations carry forward price risk.
-  Trading P&L awaits settlement accounting.
+  Generation settlement reconciles interval revenue by day and month, compares
+  two nodes and retains each determination with its adjustments. Trading P&L
+  awaits settlement accounting.
 - **PPAs and capacity agreements:** fixed or indexed physical PPAs, virtual
   fixed-for-floating PPAs, basis-cash compositions and accredited-capacity
   agreements. Compose independent delivery/payment Sides, optional charges and

@@ -17379,3 +17379,12 @@ a forward mark. A missing required input in an unpaid month refuses the
 valuation or risk scope with the resource, interval and reason. The blotter
 can still identify that holding. Trading P&L requires accounting facts for
 every holding and remains unavailable for these positions.
+
+Record settlement only by explicit command after the PJM day ends. Retain
+the native lines and their evidence with every determination so that a
+correction can be explained and the earlier result can still be read.
+Within a resource day, compare the input digest with the latest receipt
+before checking time order. A repeated determination returns that receipt.
+A change appends a sequence and records the differences from its predecessor.
+A comparison node explains settled basis independently of the receipt.
+The monthly read includes paid days and identifies stale determinations.

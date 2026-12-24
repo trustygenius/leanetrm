@@ -134,6 +134,13 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
                     "nodeKind": "hub",
                     "activeFrom": "2020-01-01",
                 },
+                {
+                    "nodeCode": "BASIS_HUB",
+                    "externalNodeId": "H2",
+                    "displayName": "Synthetic comparison hub",
+                    "nodeKind": "hub",
+                    "activeFrom": "2020-01-01",
+                },
             ],
         },
     )
@@ -171,7 +178,7 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
             },
         )["seriesId"]
 
-    book = {
+    book: dict[str, Any] = {
         **market,
         **parties,
         "requestId": str(uuid4()),
@@ -291,6 +298,12 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     assert row["mark"] is None and row["fixedPrice"] is None
     print(f"135 open days in the trading workspace in {perf_counter() - started:.3f}s")
     check_facts(editor, trader, trade, query, manifest["workspaceId"])
+    # Settlement hours follow the operating clock, even on an open day.
+    for date, count in (("2026-11-01", 25), ("2027-03-14", 23)):
+        hours = trader.call(
+            ROOT + "settlement", {"tradeId": trade, "operatingDate": date}
+        )["hours"]
+        assert len(hours) == len({hour["start"] for hour in hours}) == count
     metered = {
         **book,
         "requestId": str(uuid4()),
@@ -329,8 +342,34 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
             "meterSeries": series("metered_energy", 5, "paid_"),
         },
     )
+    comparison = query(
+        "SELECT id FROM market_data.iso_pricing_nodes WHERE node_code='BASIS_HUB';"
+    )
+    pending = trader.call(
+        ROOT + "book",
+        {
+            **book,
+            "requestId": str(uuid4()),
+            "deliveryFrom": "2021-01-01",
+            "deliveryTo": "2021-02-01",
+            "pendingRule": "estimate_until_meter_deadline_v1",
+            "deadline": {"version": "meter_due_v1", "offsetMinutes": 10080},
+            "awardSeries": series("da_award_power", 60, "pending_"),
+            "instructionSeries": series("rt_dispatch_power", 5, "pending_"),
+            "availableSeries": series("available_power", 5, "pending_"),
+            "meterSeries": series("metered_energy", 5, "pending_"),
+        },
+    )
     check_portfolio(
-        url, editor, trader, metered, booked["tradeId"], hub, november["tradeId"]
+        url,
+        editor,
+        trader,
+        metered,
+        booked["tradeId"],
+        hub,
+        november["tradeId"],
+        comparison,
+        pending["tradeId"],
     )
 
 
@@ -342,6 +381,8 @@ def check_portfolio(
     trade: str,
     hub: str,
     november: str,
+    comparison: str,
+    pending: str,
 ) -> None:
     """Trace delivered deviations and two independent open marks through the generic risk path."""
     risk = PreviewClient(url)
@@ -366,7 +407,7 @@ def check_portfolio(
         kind: str,
         day: int,
         offset: int,
-        values: list[int | None],
+        values: list[int | str | None],
         position: str = trade,
     ) -> None:
         midnight = (prior if position == november else start) + timedelta(days=day)
@@ -633,8 +674,230 @@ def check_portfolio(
     assert _exact(holding(request["context"])[0]["presentValue"]) == 190000
     # A second source cannot displace the original price or poison the hub holding.
     record("meter", 0, 0, [42])
+    # RT-10. Match the two settlement legs independently. The difference
+    # against the chosen hub is explanatory and never changes revenue.
+    hub_da = source("DA", 60, "da_hrl_lmps", "da_hourly_lmp", comparison)
+    hub_rt = source("RT", 5, "rt_five_min_lmps", "rt_physical_interval_lmp", comparison)
+    record("award", 0, 14, [0] * 10)
+    record("meter", 0, 168, [0] * 120)
+    record("award", 1, 0, [0] * 24)
+    record("meter", 1, 0, ["0.2"] * 5 + [0] * 283)
+
+    def components(
+        handle: str, step: int, values: Callable[[int, int], tuple[str, str, str, str]]
+    ) -> None:
+        editor.call(
+            "iso/lmp/import",
+            {
+                "requestId": str(uuid4()),
+                "sourceId": handle,
+                "provenanceKind": "SyntheticFixture",
+                "fileFormat": "csv",
+                "fileContent": _build_lmp_csv(
+                    [
+                        {"hourStartUtc": (start + timedelta(hours=h)).isoformat()}
+                        for h in range(48)
+                    ],
+                    interval_minutes=step,
+                    provider_revision=3,
+                    values_fn=values,
+                ),
+            },
+        )
+
+    components(
+        da,
+        60,
+        lambda h, _: ("48", "50", "-1.5", "-0.5") if h == 0 else ("50", "50", "0", "0"),
+    )
+    components(hub_da, 60, lambda *_: ("50", "50", "0", "0"))
+    components(hub_rt, 5, lambda *_: ("80", "80", "0", "0"))
+    components(
+        rt,
+        5,
+        lambda h, i: (
+            ("80", "80", "0", "0")
+            if h != 24
+            else (("100", "100", "0", "0") if i < 6 else ("-100", "-100", "0", "0"))
+        ),
+    )
+    chosen = {"tradeId": trade, "operatingDate": "2020-12-18"}
+    read = ROOT + "settlement"
+    save = ROOT + "determine"
+    assert trade in [p["tradeId"] for p in trader.call(ROOT + "positions")]
+    first = trader.call(read, {**chosen, "referenceNodeId": comparison})
+    assert first["days"][0]["basis"]["amount"] == "-1000"
+    assert first["days"][0]["basis"]["congestion"] == "-750"
+    assert first["days"][0]["basis"]["loss"] == "-250"
+    assert first["days"][1]["basis"]["amount"] == "20"
+    assert first["days"][0]["totals"]["net"] == "24000"
+    assert first["totals"]["net"] == "24100" and first["totals"]["gaps"] == 0
+    # RT-08. The first five readings earn 100 even though the hourly mean is zero.
+    second = trader.call(read, {**chosen, "operatingDate": "2020-12-19"})
+    assert second["days"][1]["totals"]["net"] == "100"
+    assert second["days"][1]["basis"] is None
+    assert len(second["hours"]) == 24 and second["hours"][0]["totals"]["net"] == "100"
+    assert sum(_exact(hour["totals"]["net"]) for hour in second["hours"]) == 100
+    assert len(second["lines"]) == 312
+    assert sum(_exact(line["amount"]) for line in second["lines"]) == 100
+    assert sum(_exact(d["totals"]["net"]) for d in second["days"]) == 24100
+    assert not any(d["sequence"] for d in second["days"])
+    other = {**chosen, "operatingDate": "2020-12-19"}
+    other_receipt = trader.call(save, {**other, "requestId": str(uuid4())})
+    assert other_receipt["totals"] == second["days"][1]["totals"]
+    # RT-15, E2E-04 steps 14 and 15. Correct just one reading.
+    publish(da, 60, [50], 4)
+    record("meter", 0, 0, [33] * 11 + [37])
+    command = {**chosen, "requestId": str(uuid4())}
+    trader.call(save, {**command, "valuationAt": "2020-12-19T04:59:59Z"}, expected=422)
+    risk.call(save, command, expected=403)
+    receipt = trader.call(save, command)
+    assert receipt["sequence"] == 1 and receipt["totals"]["net"] == "17000"
+    assert receipt["totals"]["meteredMwh"] == "400" and receipt["changes"] == []
+    assert len(receipt["lines"]) == 312
+    retry = {**chosen, "requestId": str(uuid4())}
+    assert trader.call(save, retry) == receipt
+    assert (
+        trader.call(
+            save,
+            {
+                **chosen,
+                "requestId": str(uuid4()),
+                "valuationAt": "2020-12-19T05:00:00Z",
+            },
+        )
+        == receipt
+    )
+    assert not trader.call(read, {**chosen, "referenceNodeId": comparison})["days"][0][
+        "stale"
+    ]
+    assert (
+        trader.call(read, {**chosen, "referenceNodeId": hub})["basis"]["amount"] is None
+    )
+    trader.call(read, {**chosen, "referenceNodeId": book["nodeId"]}, expected=422)
+    record("meter", 0, 11, [47])
+    stale = trader.call(read, chosen)
+    assert stale["days"][0]["stale"] and not stale["days"][1]["stale"]
+    assert stale["days"][1]["sequence"] == 1
+    assert stale["totals"]["net"] == "17900"
+    historical = trader.call(read, {**chosen, "knownAt": receipt["knownAt"]})
+    assert historical["days"][0]["totals"]["net"] == "17000"
+    assert historical["receipts"] == []
+    trader.call(
+        save,
+        {**chosen, "requestId": str(uuid4()), "valuationAt": "2020-12-19T05:00:00Z"},
+        expected=409,
+    )
+    revised = trader.call(save, {**chosen, "requestId": str(uuid4())})
+    assert revised["sequence"] == 2 and revised["totals"]["net"] == "17800"
+    assert revised["totals"]["deviationMwh"] == "-90"
+    (change,) = revised["changes"]
+    assert change["label"] == "adjustment" and change["difference"] == "800"
+    assert change["inputs"] == ["meter"]
+    assert _exact(change["afterAmount"]) - _exact(change["beforeAmount"]) == 800
+    assert trader.call(ROOT + "receipt", {**chosen, "sequence": 1}) == receipt
+    assert trader.call(save, retry) == trader.call(save, command) == receipt
+    trader.call(save, {**command, "operatingDate": "2020-12-19"}, expected=409)
+    assert not trader.call(read, chosen)["days"][0]["stale"]
+    trader.call(
+        save,
+        {**chosen, "requestId": str(uuid4()), "knownAt": receipt["knownAt"]},
+        expected=409,
+    )
+    record("meter", 0, 11, [None])
+    gap = trader.call(save, {**chosen, "requestId": str(uuid4())})
+    assert (
+        gap["totals"]["gaps"] == 1
+        and gap["changes"][0]["label"] == "realised_withdrawn"
+    )
+    assert gap["changes"][0]["afterAmount"] is None
+    record("meter", 0, 11, [47])
+    restored = trader.call(save, {**chosen, "requestId": str(uuid4())})
+    assert (
+        restored["sequence"] == 4 and restored["changes"][0]["label"] == "gap_resolved"
+    )
+    assert restored["totals"] == revised["totals"]
+    # One amount can have two causes. Neither the changed meter nor the
+    # provider correction is apportioned a fictitious share of the change.
+    record("meter", 0, 11, [48])
+    publish(rt, 5, [90], 4)
+    both = trader.call(save, {**chosen, "requestId": str(uuid4())})
+    affected = [c for c in both["changes"] if "meter" in c["inputs"]]
+    assert len(affected) == 1 and affected[0]["inputs"] == ["meter", "price"]
+    assert (
+        sum(_exact(c["difference"]) for c in both["changes"])
+        == _exact(both["totals"]["net"]) - 17800
+    )
+    assert trader.call(ROOT + "receipt", {**chosen, "sequence": 1}) == receipt
+
+    # New evidence with identical economics advances the receipt without
+    # manufacturing an adjustment or marking the adjacent day stale.
+    publish(rt, 5, [90], 5)
+    days = trader.call(read, chosen)["days"]
+    assert [d["stale"] for d in days] == [True, False]
+    unchanged = trader.call(save, {**chosen, "requestId": str(uuid4())})
+    assert unchanged["sequence"] == both["sequence"] + 1
+    assert unchanged["inputSha256"] != both["inputSha256"]
+    assert unchanged["totals"] == both["totals"] and unchanged["changes"] == []
+
+    # Exercise every estimate transition on a separate position. No estimate
+    # needs a forward curve once delivery has ended.
+    first_day = datetime(2021, 1, 1, 5, tzinfo=UTC)
+    day = {"tradeId": pending, "operatingDate": "2021-01-01"}
+    publish(da, 60, [50] * 24, first=first_day)
+    publish(rt, 5, [80] * 24, first=first_day)
+    trader.call(
+        ROOT + "record",
+        {
+            **day,
+            "requestId": str(uuid4()),
+            "kind": "award",
+            "reason": "No award",
+            "notCleared": True,
+        },
+    )
+
+    def estimate(at: str = "2021-01-02T05:00:00Z") -> dict[str, Any]:
+        return trader.call(save, {**day, "requestId": str(uuid4()), "valuationAt": at})
+
+    initial = estimate()
+    assert initial["totals"]["estimatedCount"] == 288
+    for kind, value, label in (
+        ("instruction", "120", "estimate_restated"),
+        ("meter", "8", "estimate_settled"),
+    ):
+        trader.call(
+            ROOT + "record",
+            {
+                **day,
+                "kind": kind,
+                "reason": "Updated output",
+                "requestId": str(uuid4()),
+                "intervals": [{"start": first_day.isoformat(), "value": value}],
+            },
+        )
+        updated = estimate()
+        assert len(updated["changes"]) == 1 and updated["changes"][0]["label"] == label
+    overdue = estimate("2021-01-09T05:00:00Z")
+    assert len(overdue["changes"]) == 287 and all(
+        c["label"] == "estimate_withdrawn" for c in overdue["changes"]
+    )
+    started = perf_counter()
+    full = trader.call(read, day)
+    assert (
+        len(full["days"]) == 31
+        and full["totals"]["intervals"] == 8928
+        and full["totals"]["hours"] == 744
+    )
+    assert full["totals"]["gaps"] == 287 + 30 * 312 and not full["days"][0]["stale"]
+    print(
+        f"31 PJM operating days (9,672 native lines) in {perf_counter() - started:.3f}s"
+    )
+    print("PASS RT-08, RT-10, RT-15 and E2E-04 steps 14 and 15 generation settlement")
     source("DA", 60, "second_da", "da_hourly_lmp", book["nodeId"])
     assert holding(context)[0]["unavailableReason"] == "iso_generation_source_ambiguous"
+    # The current price can no longer be selected. Original lines still read.
+    assert trader.call(ROOT + "receipt", {**chosen, "sequence": 1}) == receipt
     hedge_value()
     error = risk.call("portfolio/risk", {**request, "context": context}, expected=422)
     assert error["code"] == "iso_generation_source_ambiguous", error

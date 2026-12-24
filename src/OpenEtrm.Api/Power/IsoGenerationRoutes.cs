@@ -78,6 +78,25 @@ internal static class IsoGenerationRoutes
                 return Results.Ok(await store.Record(connection, request, digest, ct));
             }, (connection, ct) => store.Replay(connection, request.RequestId, request.Kind, digest, ct));
         });
+        host.Api.MapGet("/iso/generation/positions", (Func<HttpContext, Task<IResult>>)(context =>
+            op(context, "ReadTrades", null, async (connection, pin, ct) =>
+                Results.Ok(await store.Directory(connection, pin, ct)))));
+        host.Api.MapPost("/iso/generation/settlement", (HttpContext context, JsonElement body) =>
+            op(context, "ReadTrades", null, async (connection, pin, ct) =>
+                Results.Ok(await store.Settlement(connection, pin, Parse<GenerationSettlement>(body), ct))));
+        host.Api.MapPost("/iso/generation/receipt", (HttpContext context, JsonElement body) =>
+            op(context, "ReadTrades", null, async (connection, pin, ct) =>
+                Results.Ok(await store.Receipt(connection, pin, Parse<GenerationReceipt>(body), ct))));
+        host.Api.MapPost("/iso/generation/determine", (HttpContext context, JsonElement body) =>
+        {
+            var request = Parse<GenerationDetermine>(body);
+            var digest = Digest(body.GetRawText());
+            return op(context, "AmendTrade", null, async (connection, _, ct) =>
+            {
+                context.Items["iso_write_attempted"] = true;
+                return Results.Ok(await store.Determine(connection, request, digest, ct));
+            }, (connection, ct) => store.ReplayDetermination(connection, request.RequestId, digest, ct));
+        });
         host.Api.MapPost("/iso/generation/read", (HttpContext context, JsonElement body) =>
             op(context, "ReadTrades", null, async (connection, _, ct) =>
                 Results.Ok(await store.Read(connection, Parse<GenerationRead>(body), ct))));
@@ -93,6 +112,9 @@ internal static class IsoGenerationRoutes
         "iso_generation_series" => "Bind four distinct series matching the PJM clock, intervals, quantities and reference revision.",
         "iso_generation_position_conflict" => "This resource already has a generation position for part of the term.",
         "iso_generation_request_conflict" => "Use the original command to replay this request or a new request ID for a correction.",
+        "iso_generation_order_conflict" => "A newer settlement exists. Reload the day and choose current inputs.",
+        "iso_generation_reference" => "Select an effective PJM comparison node on the same reference revision.",
+        "iso_generation_open" => "Wait until the PJM operating day has ended before determining it.",
         "iso_generation_reason" => "Keep the revision reason including the operator reference and document digest within 500 characters.",
         _ => "Check the participation term, generation policies and native interval values."
     };
