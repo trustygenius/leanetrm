@@ -12,7 +12,11 @@ namespace OpenEtrm.Api;
 public sealed record StructuredPowerBookingPrepared(StructuredPowerBookRequest Request,StructuredPowerPreparedPlan Plan,string OriginalCommand)
 {
     public StructuredPowerPreviewResult Preview=>Plan.Preview;
-    internal RetainedScheduleTerms Retained=>new(Plan.Resolved.Resource.Asset.Revision,Plan.Resolved.Location.Revision,
+    // Avoid staging schedule chunks for a clock the database cannot yet persist.
+    internal bool CanPersistClock { get; init; }
+    internal RetainedScheduleTerms Retained=>!CanPersistClock
+        ? throw new MarketDataException("operating_booking_clock","The database requires fixed UTC for saved operating rights.")
+        : new(Plan.Resolved.Resource.Asset.Revision,Plan.Resolved.Location.Revision,
         Plan.Instrument??throw new MarketDataException("operating_booking","A booked operating right requires explicit financial terms.")){OperatingQuantities=Plan.Quantities};
 }
 
@@ -41,12 +45,22 @@ public sealed partial class StructuredPowerBookingStore(PreviewDatabase database
         var canonical=CanonicalPlan(request.Plan);
         var identity=new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{
             Catalog,facility.Id,facility.Version,Plan=canonical},Json))).AsSpan(0,16));
-        var prepared=StructuredPowerPreview.Prepare(data,frame,facility,knownAt,request.Plan,identity);
-        var clock=data.References["clock_rules"].Single(row=>row.Text("code")==prepared.Resolved.Clock.Code);
-        if(clock.Text("kind")!="fixed_offset"||clock.Number("fixed_offset_seconds")!=default)
-            throw new MarketDataException("operating_booking_clock","Saved operating-right booking for this clock requires separately qualified native grid admission.");
-        if(prepared.Grid[0].Start<=frame.At)throw new MarketDataException("operating_delivery_lifecycle","Only an unstarted complete supplied-plan horizon can be booked.");
-        return new(request,prepared,JsonSerializer.Serialize(request,Json));
+        return PreparePlan(data,frame,facility,knownAt,request,identity);
+    }
+
+    internal static StructuredPowerBookingPrepared PreparePlan(PreviewData data, InputFrame frame,
+        StructuredPowerFacilityVersion facility, DateTimeOffset knownAt, StructuredPowerBookRequest request, Guid identity)
+    {
+        var clock = StructuredPowerPreview.Reference(data, "clock_rules", facility.Terms.ClockCode);
+        if (!StructuredPowerPreview.SupportsPlanClock(data, facility.Terms.Kind, clock))
+            throw new MarketDataException("operating_booking_clock", "Select a fixed UTC clock or a published IANA clock for a thermal plan.");
+        var prepared = StructuredPowerPreview.Prepare(data, frame, facility, knownAt, request.Plan, identity);
+        if (prepared.Grid[0].Start <= frame.At)
+            throw new MarketDataException("operating_delivery_lifecycle", "Only an unstarted complete supplied-plan horizon can be booked.");
+        return new(request, prepared, JsonSerializer.Serialize(request, Json))
+        {
+            CanPersistClock = StructuredPowerPreview.SupportsSavedClock(clock)
+        };
     }
 
     // Economic identity excludes calculation coordinates and market levels. All

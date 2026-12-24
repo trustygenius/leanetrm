@@ -178,16 +178,37 @@ The option retains the rule and the resolved fuel contract for each exercise.
 Omitting both fields preserves power-delivery-date pricing. The fuel choice
 leaves the exercise cutoff, energy and payment schedule unchanged.
 
-The saved profile supports future, fixed-zero-offset UTC intervals, at most 1,024
-intervals, explicit undiscounted remaining operating value and the right-holder
-perspective. Broader facility previews can inspect supported native clocks;
-that does not widen saved admission. A saved valuation refuses at or after its
-delivery start rather than projecting unrecorded actuals. Thermal fuel valuation
-explicitly chooses guaranteed or modeled consumption. Solar priced output rights
-use as-produced entitlement; firm-profile residual quantities remain a preview
-until balancing price Sides are supported. Opening storage supplies usable
-future energy without an inferred historical cost basis. Access fees use the
-explicit once-per-horizon basis.
+Saved rights cover up to 1,024 future intervals and report undiscounted
+remaining operating value for the holder. Valuation stops at delivery start
+because the supplied plan cannot establish actual generation. Thermal fuel
+valuation explicitly chooses guaranteed or modeled consumption. Solar priced
+output rights use as-produced entitlement. Firm-profile residual quantities
+remain a preview until balancing price Sides are supported. Opening storage
+supplies usable future energy without an inferred historical cost basis.
+
+**Thermal operating clocks.** The managed booking calculation and extrinsic
+replay use the facility's published IANA clock capture for the exact reference
+revision. `thermalPlanClockCodes` lists clocks for plan preparation. The first
+interval is a one-based position in the local operating day. On the New York
+spring transition, 01:00 is followed by 03:00. On the autumn transition,
+01:00 occurs twice with separate UTC starts and occurrence numbers. Each
+hour still delivers one hour of output. The two days have 23 and 25 hourly
+intervals, or 92 and 100 quarter-hours. At 10 MW this yields 230 and 250 MWh.
+The operating month determines the payment period even when the UTC date
+falls in the next month. Payment dates remain at midnight UTC.
+
+The database still requires fixed zero-offset UTC for saved trades.
+`operatingBookingClockCodes` reflects that restriction. Persisting IANA
+plans requires database admission of local ordinals, retained interval
+labels, contract coverage and payment periods.
+
+**Thermal valuation preview.** For an unstarted right, `monthly_capacity_v1`
+charges the nonnegative `accessPrice` per complete right once per operating
+month touched, including partial months and outages. `preview_horizon_once_v1`
+charges once for the entire horizon. `resource_right_writer_v1` reverses
+each signed contribution while preserving dispatch, gross amounts and
+payment dates. Saved trades retain the holder perspective and the one-time
+access fee convention.
 
 Under **Inspect saved operating trades**, choosing a book (or all authorized
 books) lists its saved operating trades at once in the shared filterable table;

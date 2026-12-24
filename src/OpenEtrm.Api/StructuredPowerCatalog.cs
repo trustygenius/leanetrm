@@ -22,6 +22,7 @@ public sealed record StructuredPowerCatalogResult(StructuredPowerPins Pins,Immut
 {
     public ImmutableArray<StructuredPowerPriceContract> PriceContracts { get; init; }=[];
     public ImmutableArray<string> OperatingBookingClockCodes { get; init; }=[];
+    public ImmutableArray<string> ThermalPlanClockCodes { get; init; }=[];
     public ImmutableDictionary<string,EntryFieldLayout> ValuationFieldGroups{get;init;}=ImmutableDictionary<string,EntryFieldLayout>.Empty;
     public string CompositionImplementation=>StructuredPowerPreview.CompositionImplementation;
     public ImmutableArray<StructuredPowerSideChoice> SideChoices=>StructuredPowerPreview.SideChoices;
@@ -37,6 +38,13 @@ public static partial class StructuredPowerPreview
         new("thermal","horizon_right","Complete right once; first operating month billing","right"),new("battery","horizon_right","Complete right once; first operating month billing","right"),new("solar","horizon_right","Complete right once; first operating month billing","right")];
     private static string SourcePort(string source)=>source switch
     {"energy_output" or "discharging_energy"=>"energy","charging_energy"=>"charge","grid_throughput"=>"variable","payment_energy"=>"payment",_=>source};
+    internal static bool SupportsSavedClock(JsonElement clock) =>
+        clock.Text("kind") == "fixed_offset" && clock.Number("fixed_offset_seconds") == default;
+
+    internal static bool SupportsPlanClock(PreviewData data, string kind, JsonElement clock) =>
+        SupportsSavedClock(clock) || kind == "thermal" && clock.Text("kind") == "iana" &&
+        data.References.GetValueOrDefault("clock_captures", []).Count(c => c.Text("clock_code") == clock.Text("code")) == 1;
+
     public static StructuredPowerCatalogResult Catalog(PreviewData data,bool canSave,bool canPreview)
     {
         static string Label(JsonElement row)=>Text(row,"name")??Text(row,"symbol")??row.Text("code");
@@ -54,7 +62,10 @@ public static partial class StructuredPowerPreview
             powerQuantities,energyQuantities,
             [..quantities.Where(x=>x.DimensionCode=="energy")],[..quantities.Where(x=>x.UnitCode=="resource_right"&&CompleteRightDimension(data,x.DimensionCode))],
             Choices("currencies"),[..data.Quotes.Where(x=>x.Kind==QuoteKind.Outright).Select(x=>new StructuredPowerQuoteChoice(x.Key.Code,$"{x.Key.Code} · {x.Currency.Code} per {x.Quantity.Code} × {x.Multiplier}",x.Quantity.Code,x.Currency.Code,x.Multiplier.ToString()))],OpenEtrm.MarketData.Trading.PaymentRule.Implementation,canSave,canPreview)
-        {OperatingBookingClockCodes=[..data.References["clock_rules"].Where(r=>r.Text("kind")=="fixed_offset"&&r.Number("fixed_offset_seconds")==default).Select(r=>r.Text("code"))],
+        {
+            // The shared save list must also be valid for the database's operating plan admission.
+            OperatingBookingClockCodes=[..data.References["clock_rules"].Where(SupportsSavedClock).Select(r=>r.Text("code"))],
+            ThermalPlanClockCodes=[..data.References["clock_rules"].Where(r=>SupportsPlanClock(data,"thermal",r)).Select(r=>r.Text("code"))],
             ValuationFieldGroups=EntrySideFieldGroups.Operating()};
     }
 }
