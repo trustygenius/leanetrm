@@ -122,7 +122,7 @@ internal sealed partial class IsoGenerationStore(PreviewDatabase database)
         {
             if (rows.Length is 0 or > 300 || request.NotCleared is not null || request.Document is not null ||
                 request.OperatorReference is not null) throw Invalid();
-            var grid = request.Kind == "award"
+            var grid = request.Kind is "award" or "burn"
                 ? terms.Market.CompileDayAheadIntervals(day, day.AddDays(1), terms.Clock, TimeOfUse.All(60), [])
                 : terms.Market.CompileRealTimePhysicalIntervals(day, day.AddDays(1), terms.Clock, []);
             var allowed = grid.Select(x => x.Start).ToHashSet();
@@ -184,11 +184,13 @@ internal sealed partial class IsoGenerationStore(PreviewDatabase database)
     }
 
     private static IEnumerable<IsoGenerationFact> Facts(JsonElement data) =>
-        data.EnumerateArray().Select(x => new IsoGenerationFact(
+        data.EnumerateArray().Select(Fact);
+
+    private static IsoGenerationFact Fact(JsonElement x) => new(
             Enum.Parse<IsoGenerationFactKind>(x.Text("kind"), true), x.GetProperty("start_at").GetDateTimeOffset(),
             x.GetProperty("end_at").GetDateTimeOffset(),
             x.OptionalText("amount") is { } amount ? ExactDecimal.Parse(amount) : null,
-            x.Id("series_id"), x.GetProperty("revision").GetInt32(), x.GetProperty("known_from").GetDateTimeOffset()));
+            x.Id("series_id"), x.GetProperty("revision").GetInt32(), x.GetProperty("known_from").GetDateTimeOffset());
 
     private static IEnumerable<IsoGenerationPrice> Prices(JsonElement window, IsoMarketContract market,
         Guid node, DateTimeOffset cutoff, string resource)

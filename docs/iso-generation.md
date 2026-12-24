@@ -7,7 +7,7 @@ half-open range of PJM operating dates. Positive cash is receivable.
 The calculation, fact APIs, blotter, portfolio valuation and risk are implemented
 on this branch, along with daily determinations and a monthly settlement read.
 Trading P&L reconciles determined energy cash and separately lists reported
-uplift and make-whole amounts. Fuel remains separate work.
+uplift and make-whole amounts. A thermal position can also report physical fuel coverage.
 
 ## Settlement calculation
 
@@ -140,6 +140,64 @@ award, instruction, availability and expected MW, metered MWh, instructed
 energy less metered MWh, and source identities, revisions and knowledge
 instants. A withdrawn source keeps its revision. The read uses the same
 cutoff for the booking and all four series. It returns quantities only.
+
+## Commitments and fuel coverage
+
+Use working data for these POST routes under
+`/api/iso/generation/`. The fuel routes require physical, market and trade
+read authority. Writes also require trade amendment and observation import.
+
+1. Use `bind-burn` with `requestId`, `tradeId`, `profileId` and `burnSeries`.
+   Choose the thermal desk profile for the resource on the booked definition.
+   Its facility version must cover participation. Define an empty 60-minute
+   `metered_energy` series on the PJM clock and exact reference revision,
+   in the plant's fuel units. Each position and series can be bound once.
+   Existing positions retain their four original series.
+2. Use `record-burn` with the interval form of `record`, kind `burn`, on a
+   PJM operating date. Each nonnegative reading is energy for one elapsed
+   hour. Use null to withdraw it. The same first-outcome, correction and
+   direct-write protections apply as for generation.
+3. Use `fuel-coverage` with `tradeId`, `gasDay`, UTC `effectiveAt` and
+   `knownAt`, and an explicit array of `obligationIds` (empty for no
+   supply). Choose up to 256 distinct physical receipts that govern the
+   requested day on the profile's fuel assignment. Only the selected
+   purchases count.
+   The comparison does not reserve a purchase for a resource.
+
+The flow day starts at 09:00 on the published America/Chicago clock. It
+can span two PJM dates. For example, a January day awarded at 500 MW and
+a consumption heat rate of 7 MMBtu/MWh implies 35,000 MMBtu on the preceding
+gas day and 49,000 MMBtu on the current one. This commitment omits start and
+no-load charges. The five-minute view shows award and availability with
+their revisions, remaining MW and unavailable awarded MW. Either missing
+input leaves both differences unknown.
+
+Check `awardCoverage` before using totals. Its posted and participating
+hours distinguish incomplete future commitments from explicit zero awards.
+Only posted awards enter the figures. An ended five-minute interval without
+an award refuses the read. `coversWholeGasDay` separately describes the
+participation window. Positive `openFuel` means short against confirmations.
+Schedules must respect their own confirmations. Partial schedules leave the
+cut and supported energy unknown. A fall from 49,000 confirmed to 35,000
+scheduled supports 5,000 MWh at 7, leaving 2,000 MWh short of a 7,000 MWh
+award. The desk selects the affected hours by recording availability.
+
+For each obligation, gas day and quantity kind, revision numbers increase
+and effective and knowledge times must each be nondecreasing. The highest
+revision visible at both instants replaces the entire day's quantity,
+including withdrawals. There is no intraday gas flow profile. A live
+allocation requires a live confirmation on the same obligation. An incomplete
+set of allocations leaves the allocated total unknown. An allocation above
+its confirmation remains a measured fact. The read lists that obligation
+in `aboveConfirmation` without clipping its quantity. Each source head
+includes its status, revision and both instants.
+
+Burn uses the latest reading per hour known at the cutoff, including the
+effect of withdrawals. Only hours ended by the effective instant contribute.
+Missing hours leave actual burn unknown. Burn less allocation requires a
+whole participating gas day, complete readings and complete allocation.
+A positive difference means excess consumption. The pipeline's reported
+statement remains separate.
 
 ## Generation settlement
 

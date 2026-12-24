@@ -51,7 +51,7 @@ internal static class IsoGenerationRoutes
 
     internal static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    internal static void Map(ProductRouteHost host)
+    internal static void Map(ProductRouteHost host, ReadDeliverySupply? supply)
     {
         var op = host.CurrentMarketOperation("iso_generation_historical", "Return to working data to record generation.");
         var store = new IsoGenerationStore(host.Database);
@@ -66,10 +66,26 @@ internal static class IsoGenerationRoutes
                     pin.Frame?.At ?? throw new MarketDataException("iso_generation_input", "Choose the booking snapshot."), ct));
             }, (connection, ct) => store.Replay(connection, request.RequestId, "book", digest, ct));
         });
-        host.Api.MapPost("/iso/generation/record", (HttpContext context, JsonElement body) =>
+        host.Api.MapPost("/iso/generation/bind-burn", (HttpContext context, JsonElement body) =>
+        {
+            var request = Parse<GenerationBurnBinding>(body);
+            var digest = Digest(body.GetRawText());
+            return op(context, "AmendTrade", null, async (connection, _, ct) =>
+            {
+                context.Items["iso_write_attempted"] = true;
+                return Results.Ok(await store.BindBurn(connection, request, digest, supply, ct));
+            }, (connection, ct) => store.Replay(connection, request.RequestId, "bind_burn", digest, ct));
+        });
+        host.Api.MapPost("/iso/generation/fuel-coverage", (HttpContext context, JsonElement body) =>
+            op(context, "ReadTrades", null, async (connection, pin, ct) =>
+                Results.Ok(await store.FuelCoverage(connection, pin, Parse<GenerationFuelRead>(body), supply, ct))));
+
+        host.Api.MapPost("/iso/generation/record", (HttpContext context, JsonElement body) => Record(context, body, false));
+        host.Api.MapPost("/iso/generation/record-burn", (HttpContext context, JsonElement body) => Record(context, body, true));
+        Task<IResult> Record(HttpContext context, JsonElement body, bool burn)
         {
             var request = Parse<GenerationRecord>(body);
-            if (request.Kind is not ("award" or "instruction" or "available" or "meter"))
+            if (burn ? request.Kind != "burn" : request.Kind is not ("award" or "instruction" or "available" or "meter"))
                 throw new MarketDataException("iso_generation_fact", "Choose one generation fact kind.");
             var digest = Digest(body.GetRawText());
             return op(context, "AmendTrade", null, async (connection, _, ct) =>
@@ -77,7 +93,8 @@ internal static class IsoGenerationRoutes
                 context.Items["iso_write_attempted"] = true;
                 return Results.Ok(await store.Record(connection, request, digest, ct));
             }, (connection, ct) => store.Replay(connection, request.RequestId, request.Kind, digest, ct));
-        });
+        }
+
         host.Api.MapGet("/iso/generation/positions", (Func<HttpContext, Task<IResult>>)(context =>
             op(context, "ReadTrades", null, async (connection, pin, ct) =>
                 Results.Ok(await store.Directory(connection, pin, ct)))));
@@ -119,6 +136,7 @@ internal static class IsoGenerationRoutes
         "iso_generation_account" => "Choose an effective generator account for the legal entity and an active book.",
         "iso_generation_node" => "Choose a generator pricing node in the sealed PJM market for the entire term.",
         "iso_generation_mark" => "Choose an outright curve quoted in the market currency per unit of settled energy.",
+        "iso_generation_burn" => "Bind an empty hourly fuel meter on the PJM clock to this resource's thermal profile.",
         "iso_generation_series" => "Bind four distinct series matching the PJM clock, intervals, quantities and reference revision.",
         "iso_generation_position_conflict" => "This resource already has a generation position for part of the term.",
         "iso_generation_request_conflict" => "Use the original command to replay this request or a new request ID for a correction.",

@@ -17406,3 +17406,14 @@ Keep them outside energy, estimated totals, commission payments, economic
 P&L and its currency conversion. Power migration 0565 adds the immutable
 operator amounts and extends the generation command receipt kinds. Existing
 determinations, booked terms and saved results remain unchanged.
+
+Power migration 0567 adds an optional, immutable fuel binding to a generation
+position. Pin the thermal desk profile version and an empty hourly fuel meter.
+Require a generation receipt for each revision. This adds no fuel cash flow
+and changes no booking or settlement. Read commitments from posted awards
+and availability at one cutoff. Resolve the selected receipt obligations
+through a host-supplied delivery reader so each product retains its own
+authority and history rules. Compare the facility's consumption heat rate
+times awarded energy with whole gas-day supply. A pipeline cut sets an
+energy limit. The desk records which hours lose output. Keep measured burn
+independent of the award and the operator's imbalance statement.

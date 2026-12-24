@@ -340,7 +340,9 @@ linked guide defines the supported contract and limits.
   two nodes and retains each determination with its adjustments. Trading P&L
   moves determined energy revenue from value to contractual cash on the
   monthly payment date. Operator-supplied uplift and make-whole amounts
-  appear separately.
+  appear separately. A thermal resource can also compare its hourly fuel
+  burn and award commitments with nominated, confirmed, scheduled and
+  allocated supply for each 09:00 Central gas day.
 - **PPAs and capacity agreements:** fixed or indexed physical PPAs, virtual
   fixed-for-floating PPAs, basis-cash compositions and accredited-capacity
   agreements. Compose independent delivery/payment Sides, optional charges and

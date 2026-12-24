@@ -27,6 +27,7 @@ from preview_fixture import (
     R,
     catalogue_fixture,
     fixture,
+    gas_purchase,
     trade_booking,
     trading_fixture,
 )
@@ -47,6 +48,12 @@ MARK = "unit_rt_mark"
 def synthetic(root: Path) -> tuple[str, str, str, dict[str, Any]]:
     """Use one exact reference revision for topology, interval definitions and assets."""
     ref, market, grants, manifest = bookings(*assets(*curves(*fixture(root))))
+    # Use a published 09:00 Central delivery convention for the plant's supply.
+    path = "'synthetic_gas_point_a','test_gas','test_utc',0"
+    assert market.count(path) == 1
+    market = market.replace(
+        path, "'synthetic_gas_point_a','test_gas','synthetic_central',540"
+    )
     market = market.replace(
         "UPDATE ref_data.revisions SET",
         f"""INSERT INTO ref_data.iso_markets VALUES
@@ -301,6 +308,22 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     assert row["mark"] is None and row["fixedPrice"] is None
     print(f"135 open days in the trading workspace in {perf_counter() - started:.3f}s")
     check_facts(editor, trader, trade, query, manifest["workspaceId"])
+    fuel = trader.call(
+        ROOT + "book",
+        {
+            **book,
+            "requestId": str(uuid4()),
+            "resource": "test_facility_a",
+            "operatorResource": "UNIT_FUEL",
+            "deliveryFrom": "2021-01-01",
+            "deliveryTo": "2021-02-01",
+            "awardSeries": series("da_award_power", 60, "fuel_"),
+            "instructionSeries": series("rt_dispatch_power", 5, "fuel_"),
+            "availableSeries": series("available_power", 5, "fuel_"),
+            "meterSeries": series("metered_energy", 5, "fuel_"),
+        },
+    )
+    check_fuel(editor, trader, manifest, frame, fuel["tradeId"], book["meterSeries"])
     # Settlement hours follow the operating clock, even on an open day.
     for date, count in (("2026-11-01", 25), ("2027-03-14", 23)):
         hours = trader.call(
@@ -373,6 +396,332 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         november["tradeId"],
         comparison,
         pending["tradeId"],
+    )
+
+
+def check_fuel(
+    editor: PreviewClient,
+    trader: PreviewClient,
+    manifest: dict[str, Any],
+    frame: str,
+    trade: str,
+    wrong_meter: str,
+) -> None:
+    """Use the facility's physical rate, a real delivery obligation and two operating dates."""
+
+    def record(
+        kind: str, day: int, hour: int, values: list[str | None], expected: int = 200
+    ) -> dict[str, Any]:
+        first = datetime(2021, 1, day, hour, tzinfo=UTC) + timedelta(hours=5)
+        return trader.call(
+            ROOT + ("record-burn" if kind == "burn" else "record"),
+            {
+                "requestId": str(uuid4()),
+                "tradeId": trade,
+                "operatingDate": f"2021-01-{day:02}",
+                "kind": kind,
+                "reason": "Synthetic plant reading",
+                "intervals": [
+                    {
+                        "start": (
+                            first
+                            + timedelta(minutes=i * (5 if kind == "available" else 60))
+                        )
+                        .isoformat()
+                        .replace("+00:00", "Z"),
+                        "value": v,
+                    }
+                    for i, v in enumerate(values)
+                ],
+            },
+            expected=expected,
+        )
+
+    assert record("burn", 5, 10, ["3500"], 422)["code"] == "iso_generation_burn"
+
+    def cutoff() -> str:
+        return trader.call("interval-series")["knownAt"]
+
+    def meter(prefix: str, quantity: str = "test_gas_quantity") -> str:
+        return editor.call(
+            "interval-series/define",
+            {
+                "requestId": str(uuid4()),
+                "kind": "metered_energy",
+                "code": prefix + "_burn",
+                "name": "Synthetic fuel",
+                "clock": "synthetic_eastern",
+                "intervalMinutes": 60,
+                "specification": quantity,
+            },
+        )["seriesId"]
+
+    facility = str(uuid4())
+    editor.call(
+        "physical/power-facilities/save",
+        {
+            "snapshotId": initial_frame(editor.call("workspace"), "2020-12-18")["id"],
+            "requestId": str(uuid4()),
+            "expectedVersion": 0,
+            "facility": {
+                "id": facility,
+                "version": 1,
+                "effectiveFrom": "2020-01-01T00:00:00Z",
+                "effectiveTo": "2022-01-01T00:00:00Z",
+                "terms": {
+                    "kind": "thermal",
+                    "definitionCatalogId": manifest["catalogId"],
+                    "definitionRevisionId": manifest["revisionId"],
+                    "referenceCatalogId": manifest["referenceCatalogId"],
+                    "referenceRevisionId": manifest["referenceRevisionId"],
+                    "facilityCode": "test_facility_a",
+                    "clockCode": "test_utc",
+                    "intervalMinutes": 60,
+                    "powerQuantityCode": "test_capacity_quantity",
+                    "energyQuantityCode": "test_power_quantity",
+                    "fuelQuantityCode": "test_gas_quantity",
+                    "battery": None,
+                    "solar": None,
+                    "thermal": {
+                        "minimumOutputMw": "0",
+                        "maximumOutputMw": "500",
+                        "rampUpMwPerHour": "500",
+                        "rampDownMwPerHour": "500",
+                        "startupMaximumOutputMw": "500",
+                        "shutdownMaximumOutputMw": "500",
+                        "minimumUpMinutes": 60,
+                        "minimumDownMinutes": 60,
+                        "startupLeadMinutes": 0,
+                        "maximumStarts": 4,
+                        "consumptionHeatRate": "7",
+                        "consumptionNoLoadFuelPerHour": "0",
+                        "consumptionStartupFuel": "0",
+                    },
+                    "implementation": "structured_power_facility_v1",
+                },
+            },
+        },
+    )
+    operator = PreviewClient(trader.url)
+    operator.bootstrap()
+    operator.call("profile", {"profile": "operator"})
+    profile_terms = {
+        "kind": "thermal",
+        "code": "unit_fuel",
+        "name": "Synthetic generator fuel",
+        "expectedRevision": 0,
+        "definitionRevisionId": manifest["revisionId"],
+        "effectiveAt": "2020-12-01T00:00:00Z",
+        "plantId": facility,
+        "plantVersion": 1,
+        "fuelPipeline": "test_pipeline_a",
+        "fuelZone": "synthetic_gas_zone_a",
+        "fuelPoint": "synthetic_gas_point_a",
+        "fuelProduct": "test_gas",
+        "powerLocation": "test_hub_a",
+        "powerAssignment": "local_power_all_in",
+    }
+
+    def save_profile(**changes: str) -> str:
+        return operator.call(
+            "desk/facility-profile",
+            {"operationId": str(uuid4()), "record": {**profile_terms, **changes}},
+        )["id"]
+
+    profile = save_profile()
+    utc_profile = save_profile(code="unit_other", fuelPoint="synthetic_gas_point_d")
+    series = meter("unit")
+    bind = {
+        "requestId": str(uuid4()),
+        "tradeId": trade,
+        "profileId": profile,
+        "burnSeries": series,
+    }
+    editor.call(ROOT + "bind-burn", bind, expected=403)
+    for other in (wrong_meter, meter("electric", "test_power_quantity")):
+        trader.call(ROOT + "bind-burn", {**bind, "burnSeries": other}, expected=422)
+    used = meter("used")
+    editor.call("interval-series/revise", revision(used))
+    trader.call(ROOT + "bind-burn", {**bind, "burnSeries": used}, expected=409)
+    # An incompatible delivery clock must not consume the immutable binding.
+    assert (
+        trader.call(
+            ROOT + "bind-burn", {**bind, "profileId": utc_profile}, expected=422
+        )["code"]
+        == "iso_generation_fuel"
+    )
+    prior = cutoff()
+    bound = trader.call(ROOT + "bind-burn", bind)
+    assert all(bound[k] == v for k, v in bind.items())
+    assert trader.call(ROOT + "bind-burn", bind) == bound
+    trader.call(ROOT + "bind-burn", {**bind, "profileId": str(uuid4())}, expected=409)
+    trader.call(
+        ROOT + "bind-burn",
+        {**bind, "requestId": str(uuid4()), "burnSeries": meter("next")},
+        expected=409,
+    )
+    assert (
+        editor.call("interval-series/revise", revision(series), expected=409)["code"]
+        == "iso_generation_series_conflict"
+    )
+    record("burn", 5, 10, ["-1"], 422)
+    obligations: list[str] = []
+    before = "2020-12-19T16:00:00Z"
+    after = "2021-01-06T15:00:00Z"
+
+    def read(
+        day: int = 5, at: str = before, known: str | None = None, expected: int = 200
+    ) -> dict[str, Any]:
+        return trader.call(
+            ROOT + "fuel-coverage",
+            {
+                "tradeId": trade,
+                "gasDay": f"2021-01-{day:02}",
+                "effectiveAt": at,
+                "knownAt": known or cutoff(),
+                "obligationIds": obligations,
+            },
+            expected=expected,
+        )
+
+    assert read(known=prior, expected=422)["code"] == "iso_generation_burn"
+    empty = read()
+    assert empty["fuelPoint"] == "synthetic_gas_point_a" and empty["heatRate"] == "7"
+    assert empty["awardCoverage"] == {
+        "postedHours": 0,
+        "participatingHours": 24,
+        "complete": False,
+    }
+    assert read(at=after, expected=422)["code"] == "iso_generation_gap"
+    record("award", 5, 0, ["500"] * 24)
+    assert read(4)["openFuel"] == "35000"
+    open_day = read()
+    assert open_day["openFuel"] == "49000" and open_day["awardedMwh"] == "7000"
+    assert (
+        open_day["awardCoverage"]["postedHours"] == 14
+        and not open_day["awardCoverage"]["complete"]
+    )
+    record("award", 5, 10, ["300"])
+    record("available", 5, 10, ["500"] * 12)
+    assert read()["intervals"][0]["uncommittedMw"] == "200"
+    print("PASS TM-08 and RT-13 gas-day award coverage and uncommitted capacity")
+
+    context = {
+        "snapshotId": frame,
+        "convention": "physical_gas_fixed_quantity_v4",
+        "knowledgeMode": "current",
+    }
+    catalog = trader.call("gas/catalog", context)
+
+    def buy(point: str) -> tuple[str, str]:
+        purchase = gas_purchase(context, catalog, point=point, fee=None)
+        purchase["physicalSides"][0].update(
+            quantity="49000", deliveryFrom="2021-01-05", deliveryTo="2021-01-06"
+        )
+        gas = trader.call("gas/composition/book", purchase)["tradeId"]
+        obligation = trader.call(
+            "gas/quantities/read",
+            {
+                "context": context,
+                "tradeId": gas,
+                "selectionPolicy": "operational_projection_v1",
+            },
+        )["rows"][0]["obligationId"]
+        return gas, obligation
+
+    gas, obligation = buy("synthetic_gas_point_a")
+    _, wrong_point = buy("synthetic_gas_point_d")
+    obligations.append(wrong_point)
+    assert read(expected=422)["code"] == "delivery_supply"
+    obligations[:] = [obligation, obligation]
+    assert read(expected=422)["code"] == "delivery_supply"
+    obligations.pop()
+
+    def quantity(kind: str, value: str, previous: str | None = None) -> str:
+        return trader.call(
+            "gas/quantities/record",
+            {
+                "context": context
+                if previous is None
+                else {**context, "snapshotId": example_frame(trader, before)["id"]},
+                "tradeId": gas,
+                "expectedRevision": 1,
+                "operationId": str(uuid4()),
+                "obligationId": obligation,
+                "kind": kind,
+                "status": "provisional",
+                "day": "2021-01-05",
+                "quantity": value,
+                "evidence": "Synthetic pipeline",
+                "expectedPreviousId": previous,
+            },
+        )["revisionId"]
+
+    record("award", 5, 10, [None] * 14)
+    nomination = quantity("nominated", "42000")
+    original = cutoff()
+    quantity("nominated", "49000", nomination)
+    assert read(known=original)["nominatedSupply"] == "42000"
+    assert read(at="2020-12-19T15:59:59Z")["nominatedSupply"] == "42000"
+    assert read()["nominatedSupply"] == "49000"
+    allocation = quantity("allocated", "34000")
+    assert read(expected=422)["code"] == "iso_generation_allocation"
+    quantity("confirmed", "49000")
+    long = read()
+    assert long["uncommittedGas"] == "49000" and long["openFuel"] == "-49000"
+    assert long["awardCoverage"]["postedHours"] == 0
+    print("PASS TM-09 and TM-10 uncommitted gas, confirmation and nomination replay")
+
+    record("award", 5, 10, ["500"] * 14)
+    record("award", 6, 0, ["0"] * 10)
+    record("available", 5, 10, ["0"] * 48)
+    quantity("scheduled", "35000")
+    cut = read()
+    assert cut["coversWholeGasDay"] and cut["awardCoverage"]["complete"]
+    assert cut["openFuel"] == "0" and cut["pipelineCut"] == "14000"
+    assert cut["fuelLimitedMwh"] == "5000" and cut["energyShortfallMwh"] == "2000"
+    assert cut["intervals"][47]["unavailableAwardMw"] == "500"
+    assert cut["intervals"][48]["unavailableAwardMw"] is None
+    assert len(cut["supplyHeads"]) == 4 and all(
+        r["obligationId"] == obligation for r in cut["supplyHeads"]
+    )
+    assert read(at=after)["actualBurn"] is None
+    record("burn", 5, 10, ["0"] * 4 + ["3500"] * 10)
+    assert read(at=after)["actualBurn"] is None
+    record("burn", 6, 0, ["0"] * 10)
+    initial = cutoff()
+    delivered = read(at=after, known=initial)
+    assert (
+        delivered["actualBurn"] == "35000" and delivered["burnLessAllocation"] == "1000"
+    )
+    assert len(delivered["burn"]) == 24 and read()["actualBurn"] is None
+    assert record("burn", 5, 14, ["3500"])["intervals"] == 0
+    correction = {
+        "requestId": str(uuid4()),
+        "tradeId": trade,
+        "operatingDate": "2021-01-05",
+        "kind": "burn",
+        "reason": "Synthetic correction",
+        "intervals": [{"start": "2021-01-05T19:00:00Z", "value": "3000"}],
+    }
+    receipt = trader.call(ROOT + "record-burn", correction)
+    revised = read(at=after)
+    assert revised["burnLessAllocation"] == "500"
+    assert revised["burn"][4]["revision"] == receipt["revision"]
+    assert datetime.fromisoformat(
+        revised["burn"][4]["knownAt"]
+    ) > datetime.fromisoformat(delivered["burn"][4]["knownAt"])
+    record("burn", 5, 14, [None])
+    assert read(at=after)["burnLessAllocation"] is None
+    assert trader.call(ROOT + "record-burn", correction) == receipt
+    trader.call(
+        ROOT + "record-burn", {**correction, "reason": "Different"}, expected=409
+    )
+    assert read(at=after, known=initial) == delivered
+    quantity("allocated", "50000", allocation)
+    assert read(at=after)["aboveConfirmation"] == [obligation]
+    print(
+        "PASS TM-11, TM-12 and E2E-04 steps 9 and 11 pipeline cut, outage, burn and allocation replay"
     )
 
 

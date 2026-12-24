@@ -79,10 +79,12 @@ internal sealed class PowerModule : IProductModule
         Families = families;
     }
 
+    internal ReadDeliverySupply? DeliverySupply { get; init; }
+
     public void MapRoutes(ProductRouteHost host)
     {
         PowerRoutes.Map(host);
-        IsoGenerationRoutes.Map(host);
+        IsoGenerationRoutes.Map(host, DeliverySupply);
     }
 
     public (int Status, string Code, string Message)? TryMapError(Exception error, PathString apiPath, HttpContext context) => error switch

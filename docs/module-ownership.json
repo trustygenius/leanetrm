@@ -541,7 +541,8 @@
         "0563_iso_generation_valuation.sql",
         "0564_iso_generation_settlement.sql",
         "0565_iso_generation_accounting.sql",
-        "0566_power_whole_month_quotes.sql"
+        "0566_power_whole_month_quotes.sql",
+        "0567_iso_generation_fuel.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -722,6 +723,7 @@
         "src/OpenEtrm.Api/GasDailyQuantities.cs",
         "src/OpenEtrm.Api/GasDeliveryOperationsStore.cs",
         "src/OpenEtrm.Api/GasDeliveryQuantityStore.cs",
+        "src/OpenEtrm.Api/GasDeliverySupply.cs",
         "src/OpenEtrm.Api/GasExerciseAction.cs",
         "src/OpenEtrm.Api/GasExerciseStore.cs",
         "src/OpenEtrm.Api/GasExerciseTicket.cs",
