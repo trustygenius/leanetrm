@@ -520,9 +520,34 @@ authorized actor records an explicit stochastic valuation policy.
 
 The dispatch ladder keeps the opening output available in every interval
 where capacity allows it. This matters for a unit that cannot ramp or shut
-down. Startup lead time extends the minimum offline period before a start.
-The optimizer observes prices at the start of the dispatch interval. It does
-not model a binding notice decision at an earlier time.
+down.
+
+A startup lead is a binding notice. The optimizer commits each start that many
+intervals ahead, on the prices known at that time. The minimum offline period
+runs before the notice. Results for tolls with a startup lead are therefore
+lower than those of releases before migration `0569`, which chose the start on
+the prices of the starting interval. Tolls without a lead keep their values.
+
+The lead must be a whole number of dispatch intervals. Saving a stochastic
+policy for another lead is refused with `thermal_toll_extrinsic_terms`. A toll
+that already has such a policy shows no value and gives that reason. Record
+`thermal_toll_supplied_plan_v1` to return it to its supplied dispatch.
+
+A lattice needs one price block for each notice period, so a short lead limits
+the horizon it can price. These cases were measured with two dispatch levels,
+four-hour minimum times and a plant that reaches full output in one hour:
+
+| Startup lead | `thermal_toll_2f_lattice_dp_v1` | `thermal_toll_1f_spark_lattice_dp_v1` |
+| --- | --- | --- |
+| None | 336 hours priced | 336 hours priced |
+| 1 hour | 48 hours priced, 72 refused | 336 hours priced |
+| 4 hours | 72 hours priced, 168 refused | 336 hours priced |
+
+Slower ramps add output states and shorten these limits. With a ramp of 30 MW
+per hour to 100 MW, five dispatch levels and a one-hour lead, the one-factor
+lattice priced 168 hours and refused 336. `thermal_toll_2f_lsmc_v1` priced that
+336-hour case with 4,096 paths. A refused valuation returns
+`thermal_toll_extrinsic_work`. Use the LSMC model for those horizons.
 
 ### Selectable versioned models
 

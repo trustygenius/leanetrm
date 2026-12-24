@@ -16033,7 +16033,21 @@ openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
   capture fails admission. A fixed nonzero offset cannot substitute for it.
   Power migration `0568_thermal_operating_clocks.sql` extends the booking
   checks after `0567` without changing existing rows, replay identities or
-  permissions. Battery and solar rights retain fixed UTC admission.
+  permissions. Battery and solar rights retain fixed UTC admission. Migration
+  `0571_facility_activity_operating_day.sql` counts planned output and fuel in
+  facility activity by the same operating day.
+- **Startup notice amendment.** All three stochastic models treat a startup
+  lead as a binding notice, from the release that first carries `0569`. A start
+  is committed on the prices known one lead earlier. Earlier releases added the
+  lead to the minimum offline time and chose the start on current prices. The
+  model identifiers and numerical policies keep their `v1` names: the terms and
+  parameters that users record are unchanged, and a queued risk result names the
+  engine that produced it. The change is therefore a restatement, and the
+  [pilot operations guide](hosted-pilot.md#startup-notice-generation-series-and-facility-activity-d577-d610-migrations-05690571)
+  records its transition. Refuse a lead that is not a whole number of dispatch
+  intervals instead of rounding it to another decision time. Keep the work limit
+  of the lattice models and state the horizons it allows for a short lead: a
+  higher limit would let one request exceed the API's time limit.
 - **Upgrade path (D541).** Migration
   `0542_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
   `0541`, backfills zero rows, touches zero existing tables or functions, and
@@ -17418,6 +17432,11 @@ P&L and its currency conversion. Power migration 0565 adds the immutable
 operator amounts and extends the generation command receipt kinds. Existing
 determinations, booked terms and saved results remain unchanged.
 
+Bind only empty series to a new position (migration 0570). Readings imported
+earlier carry no generation receipt, and catalog import authority must not
+decide settlement. Positions booked before that migration keep their series.
+The queued risk worker reads the same accounting as an interactive run.
+
 Power migration 0567 adds an optional, immutable fuel binding to a generation
 position. Pin the thermal desk profile version and an empty hourly fuel meter.
 Require a generation receipt for each revision. This adds no fuel cash flow
@@ -17432,11 +17451,6 @@ independent of the award and the operator's imbalance statement.
 ## D611 — Reconcile a saved thermal holder with generation delivery
 
 Power migration 0569 adds an exclusive, ordered pair of saved trade
-Bind only empty series to a new position (migration 0570). Readings imported
-earlier carry no generation receipt, and catalog import authority must not
-decide settlement. Positions booked before that migration keep their series.
-The queued risk worker reads the same accounting as an interactive run.
-
 revisions. A link requires a whole thermal holder and a covering PJM
 position already bound to the facility's fuel meter and profile. The
 existing operating and generation admission rules continue to prevent

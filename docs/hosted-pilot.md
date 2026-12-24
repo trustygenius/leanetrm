@@ -587,6 +587,46 @@ No stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### Startup notice, generation series and facility activity (D577, D610, migrations 0569–0571)
+
+Migration `0569` is merged on `master`. Migrations `0570` and `0571` are
+implemented on a branch, pending review and merge. No stored business-data
+change and no required stop. They add no starting-release requirement to the
+migrations before them.
+
+- **Changed valuations.** From the release that first carries `0569`, the three
+  stochastic thermal toll models commit each start one startup lead ahead. The
+  present value and sensitivities of a toll with a startup lead and an active
+  stochastic policy change with the same trade, prices and model name. In the
+  synthetic examples measured, the present value fell by between 0.04% and
+  0.47%. Tolls without a lead kept exactly the same value, and tolls on the
+  supplied plan are not affected. Compare the two releases on one snapshot
+  before explaining P&L across the upgrade.
+- **Tolls that stop pricing.** A toll with an active stochastic policy shows no
+  value after the upgrade in two cases:
+  - `thermal_toll_extrinsic_terms`: its startup lead is not a whole number of
+    dispatch intervals. Record `thermal_toll_supplied_plan_v1`.
+  - `thermal_toll_extrinsic_work`: a short lead puts its horizon beyond the
+    lattice work limit. Record `thermal_toll_2f_lsmc_v1`. The
+    [measured limits](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
+    help to find these tolls before the upgrade.
+
+  Nothing converts a policy automatically, because the model is the user's
+  choice.
+- **Generation booking.** `POST /api/iso/generation/book` refuses a series that
+  already holds readings with 409 `iso_generation_series_conflict`. An
+  integration that imports first must book first and then use the generation
+  record route. Existing positions keep their series and readings.
+- **Queued risk.** Migration `0570` lets the risk worker read generation
+  accounting. Between `0565` and `0570`, a queued run on a scope that holds a
+  generation position fails. Queue those runs again after the upgrade.
+- **Facility activity.** Migration `0571` counts the planned output and fuel of
+  a local-clock toll by its own operating day. Reports read earlier for such a
+  toll cut the day at UTC midnight. Run them again. Rights on fixed UTC are
+  unchanged.
+- **Recovery.** Nothing beyond the ordinary release backup; the change writes no
+  business data.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

@@ -190,7 +190,7 @@ internal static class ThermalTollExtrinsicSolvers
         var ticks = TimeSpan.FromMinutes(terms.IntervalMinutes).Ticks;
         if (terms.StartupLeadTime.Ticks % ticks != 0)
             throw new MarketDataException("thermal_toll_extrinsic_terms",
-                "Binding startup notice must span a whole number of dispatch intervals.");
+                "The facility's startup lead must be a whole number of dispatch intervals for a stochastic model. Record thermal_toll_supplied_plan_v1 to value the supplied dispatch instead.");
         var notice = (int)Math.Min(intervals.Length, terms.StartupLeadTime.Ticks / ticks);
         return BuildStateGraph(terms, initial, intervals, fuelTerms, dispatchLevels, ct, null, null, notice);
     }
@@ -945,7 +945,7 @@ internal static class ThermalTollExtrinsicSolvers
             if ((step + 1) % subSteps == 0) epochNodes += nextWidth;
             if (epochNodes * OneFactorLeadNodesMulti > MaximumDpEvaluations)
                 throw new MarketDataException("thermal_toll_extrinsic_work",
-                    "The notice-aware lattice exceeds its evaluation work bound. Shorten the horizon.");
+                    "The lattice exceeds its evaluation work bound. A short startup notice needs one price block per notice period. Use thermal_toll_2f_lsmc_v1 or shorten the horizon.");
             var nextProbs = new double[nextWidth];
             var curProbs = nodeProbs[step];
             for (var i = 0; i < width; i++)
@@ -1112,7 +1112,7 @@ internal static class ThermalTollExtrinsicSolvers
         var totalEvals = singleLeadEvals * leadCount * (includeDetail && graph.OpeningChoices > 1 ? 2 : 1);
         if (totalEvals > MaximumDpEvaluations)
             throw new MarketDataException("thermal_toll_extrinsic_work",
-                "The 1-factor spark-spread lattice exceeds its evaluation work bound; reduce dispatch levels or horizon.");
+                "The 1-factor spark-spread lattice exceeds its evaluation work bound. A short startup notice needs one price block per notice period. Use thermal_toll_2f_lsmc_v1, reduce dispatch levels or shorten the horizon.");
 
         var expOutput = includeDetail ? new double[n] : null;
         var expEnergy = includeDetail ? new double[n] : null;
@@ -1575,7 +1575,7 @@ internal static class ThermalTollExtrinsicSolvers
         var totalEvals = singleLeadEvals * leadCount * (includeDetail && graph.OpeningChoices > 1 ? 2 : 1);
         if (totalEvals > MaximumDpEvaluations)
             throw new MarketDataException("thermal_toll_extrinsic_work",
-                "The 2-factor correlated lattice exceeds its evaluation work bound; reduce dispatch levels, switch to 2-factor LSMC, or shorten the horizon.");
+                "The 2-factor correlated lattice exceeds its evaluation work bound. A short startup notice needs one price block per notice period. Use thermal_toll_2f_lsmc_v1, reduce dispatch levels or shorten the horizon.");
 
         // Precompute exact 3x3 Fréchet-Hoeffding joint probability tables per sub-step & (nodeP, nodeF).
         var jointSteps = new double[totalSubSteps][];

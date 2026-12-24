@@ -93,6 +93,8 @@ test('valuationReason maps all operating_right thermal tolling extrinsic and ATM
   const text=valuationReason(code,'operating_right');
   assert.ok(text.length>10&&!text.includes('_'),`${code} -> ${text}`);
  }
+ assert.match(valuationReason('thermal_toll_extrinsic_terms','operating_right'),/startup lead that is a whole number of dispatch intervals/);
+ assert.match(valuationReason('thermal_toll_extrinsic_work','operating_right'),/short startup notice .* LSMC/);
 });
 
 test('desk-model keeps Operating-right PV and Thermal toll extrinsic PV separate across tiles, rows, noteMeaning, words, headers and charts',()=>{

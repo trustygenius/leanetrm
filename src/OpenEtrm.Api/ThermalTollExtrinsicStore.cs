@@ -126,7 +126,7 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
         "thermal_toll_extrinsic_marks" => "Extrinsic thermal tolling requires monthly power and fuel volatility marks (or certified ATM surface bindings) and power-fuel correlation marks for every delivery month.",
         "thermal_toll_extrinsic_price" => "Stochastic thermal tolling models calibrated to relative log-return volatility marks require strictly positive forward power and fuel prices on every interval (negative spark spreads remain supported natively).",
         "thermal_toll_extrinsic_infeasible" => "No physically admissible schedule on this dispatch ladder satisfies the facility minimum up/down times, startup lead time, ramp limits, start cap and terminal obligations.",
-        "thermal_toll_extrinsic_work" => "The selected dispatch levels, path count or horizon exceeds the thermal tolling valuation work budget.",
+        "thermal_toll_extrinsic_work" => "The selected dispatch levels, path count or horizon exceeds the thermal tolling valuation work budget. A short startup notice limits the lattice models to short horizons.",
         "thermal_toll_extrinsic_numeric" => "The stochastic thermal tolling solver exceeded its finite numerical range for the selected inputs.",
         "thermal_toll_quantity" => "A thermal tolling right is one exclusive right bound exactly once.",
         "operating_delivery_lifecycle" => "The thermal tolling horizon has started; extrinsic valuation applies only to unstarted horizons.",
