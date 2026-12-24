@@ -145,6 +145,7 @@ if(args is ["--battery-toll"]){BatteryOperatingPlanChecks.Run();return;}
 if(args is ["--thermal-toll"]){ThermalTollChecks.Run();return;}
 if(args is ["--clean-spark-spread"]){CleanSparkSpreadChecks.Run();return;}
 if(args is ["--iso-generation"]){PowerAcceptanceChecks.RunIsoGeneration();return;}
+if(args is [] or ["--power-acceptance"]){PowerAcceptanceChecks.RunRedispatch();}
 if(args is ["--power-acceptance"]){PowerAcceptanceChecks.Run();PowerAcceptanceChecks.RunIsoGeneration();return;}
 if(args is ["--solar-rec"]){SolarOutputChecks.Run();RecInventoryChecks.Run();return;}
 if(args is ["--contract-observation-schedules"]){ContractObservationScheduleChecks.Run();return;}
