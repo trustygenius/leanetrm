@@ -2912,6 +2912,8 @@ def main():
                 check_assistant_digest(dotnet)
                 from check_assistant_workspace import run_checks as check_assistant_workspace
                 check_assistant_workspace(url,query,manifest,fake_provider,proxy_trap,psql,app_env,issue_tracker)
+                from check_ask_view import run_checks as check_ask_view
+                check_ask_view(url,query,manifest,psql,app_env)
                 if args.browser_check:
                     target=temporary/'assistant-workspace-browser.json'
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id,'provider':fake_provider.control()}))

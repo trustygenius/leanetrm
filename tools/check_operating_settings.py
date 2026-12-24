@@ -189,6 +189,40 @@ def run_checks(query, manifest):
             )
         )
 
+    # The view a person chose is saved with their other preferences. A form without it states that no choice was made.
+    version = collapsed["version"]
+    assert "assistantView" not in collapsed["preferences"]
+    for view in ("ask", "traditional"):
+        chosen = prefer(
+            op=str(uuid4()),
+            expected=version,
+            values={**changed_preferences, "assistantView": view},
+        )
+        version += 1
+        assert (
+            chosen["version"] == version
+            and chosen["preferences"]["assistantView"] == view
+        )
+    for invalid in (None, "", "Ask", "full", True, 1, {}, ["ask"]):
+        refused(
+            lambda invalid=invalid: prefer(
+                op=str(uuid4()),
+                expected=version,
+                values={**changed_preferences, "assistantView": invalid},
+            ),
+            "user_preferences_input",
+        )
+    assert (
+        json.loads(call("viewer", "SELECT presentation.user_preferences('api')::text"))[
+            "current"
+        ]
+        is None
+    ), "One account's choice must not reach another"
+    print(
+        "PASS user preferences: the Ask or Traditional choice is saved for its account alone, and an unknown view is refused",
+        flush=True,
+    )
+
     assert prefer_exchange(earlier_operation, 0, earlier) == exchange["current"]
     refused(lambda: prefer_exchange(str(uuid4()), 1, earlier), "user_preferences_input")
     print(
@@ -244,17 +278,27 @@ def run_checks(query, manifest):
 
 
 def before_migration(query: Callable[[str], str], migration: Path) -> None:
-    """Migration 0502 refuses to replace a preference helper changed from the definition it was written against."""
+    """The migrations that replace a preference helper refuse one changed from the definition they were written against."""
     settings_upgrade(query, migration)
-    if migration.name != "0502_user_preference_form.sql":
-        return
-    helpers = {
-        "presentation.valid_user_preferences(jsonb)": ("VOLATILE", "DEFINER"),
-        "presentation.save_user_preferences(text,uuid,integer,jsonb,text)": (
-            "STABLE",
-            "INVOKER",
+    validator = "presentation.valid_user_preferences(jsonb)"
+    save = "presentation.save_user_preferences(text,uuid,integer,jsonb,text)"
+    replaced = {
+        "0502_user_preference_form.sql": (
+            "user_preference_form_upgrade",
+            {validator: ("VOLATILE", "DEFINER"), save: ("STABLE", "INVOKER")},
+        ),
+        "0560_ask_view.sql": (
+            "ask_view_upgrade",
+            {
+                validator: ("VOLATILE", "DEFINER"),
+                "assistant.grant_actor(boolean)": ("STABLE", "DEFINER"),
+                "security.has_permission(text)": ("STABLE", "INVOKER"),
+            },
         ),
     }
+    if migration.name not in replaced:
+        return
+    guard, helpers = replaced[migration.name]
     changes = [
         (change, signature)
         for signature, (volatility, security) in helpers.items()
@@ -273,9 +317,7 @@ def before_migration(query: Callable[[str], str], migration: Path) -> None:
             ),
         )
     ]
-    check_guard(
-        query, migration.read_text(), "0502", "user_preference_form_upgrade", changes
-    )
+    check_guard(query, migration.read_text(), migration.name[:4], guard, changes)
 
 
 if __name__ == "__main__":

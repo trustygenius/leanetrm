@@ -26,7 +26,8 @@ was assembled. The older tool/page inventory and direct curve-save description
 are historical contracts; the workspace extension records current admission and
 human-approved commands. Cards/Show card and agent notes remain unimplemented.
 The [Ask view](ask-view.md) (D641–D644) decides a full-screen form of the panel,
-the card contract, a usage cap and saved cards; none of it is built yet.
+the card contract, a usage cap and saved cards. Its installation record is stored;
+no page uses it yet.
 
 The following checkpoint history describes the original phase-1 implementation;
 references to saved context objects are superseded by the

@@ -1,15 +1,17 @@
 # Ask view
 
-Status: decided on 2026-12-24 (D641–D644); **not built**. The assistant panel,
-its reads, proposals and approval flow that this contract extends exist today
-and are described in [ai-assistant.md](ai-assistant.md) and
+Status: decided on 2026-12-24 (D641–D644). The installation record and the saved
+choice are stored and served on this branch, pending review and merge. No page
+uses them yet, so nothing changes for a person. The rest is **not built**. The
+assistant panel, its reads, proposals and approval flow that this contract extends
+exist today and are described in [ai-assistant.md](ai-assistant.md) and
 [assistant-workspace.md](assistant-workspace.md). Each part below names its
 state, and the change that builds a part updates it here.
 
 | Part | Decision | State |
 | --- | --- | --- |
-| Installation record, suggested questions and remembered choice | D641 | Not built |
-| Full-screen panel and the Traditional and Ask controls | D641 | Not built |
+| Installation record, suggested questions and remembered choice | D641 | Storage and API built (migration 0560); no page uses them |
+| Settings form, full-screen panel and the Traditional and Ask controls | D641 | Not built |
 | Cards and their receipts | D642 | Not built |
 | Usage cap per account | D643 | Not built |
 | Saved cards | D644 | Not built |
@@ -27,7 +29,7 @@ opens it again. No existing page is removed or changed.
 | Sign-in, Ask enabled, no choice made yet | Ask |
 | Sign-in with a remembered choice | That choice |
 | A link to a page, a reference address or a risk address | Traditional for that visit; the remembered choice is unchanged |
-| Ask not enabled, no `UseAgents`, or no usable agent | Traditional, with no Ask control |
+| Ask not enabled, no `UseAgents` or `CreateDelegations`, or no usable agent | Traditional, with no Ask control |
 | A page where the assistant is unavailable | Traditional; the Ask control states why |
 | 760 px and below | The full-width sheet the panel already is, with Traditional in its header |
 
@@ -44,15 +46,27 @@ opens it again. No existing page is removed or changed.
 enabled and an ordered list of suggested questions: at most 8, each one line of
 at most 200 characters, none repeated. Holders of `ManageAssistantPrompts` edit
 it. Each version keeps who recorded it and when. No record means Ask is not
-enabled, and none is seeded. A person with `UseAgents` reads whether it is
+enabled, and none is seeded. A person who may ask an agent reads whether it is
 enabled and, only while it is, its questions.
+
+| Request | Permission | Result |
+| --- | --- | --- |
+| `GET /api/settings/ai/ask-view` | `ManageAssistantPrompts` | The current version, its content, who recorded it and when, or `current` null |
+| `POST /api/settings/ai/ask-view/save` | `ManageAssistantPrompts` | The recorded version. The body states `operationId`, `expectedVersion`, `enabled` and `suggestedQuestions`. A retry returns its first outcome; an unchanged record keeps its version |
+| `GET /api/assistant/ask-view` | `UseAgents` and `CreateDelegations`, as for a question | `enabled`, and `suggestedQuestions` while it is enabled |
+
+A save that is incomplete or outside the bounds is `ask_view_input`, a stale version
+`ask_view_version_conflict`, and a reused request with other content
+`ask_view_conflict`. The assistant can read this setting and cannot propose changing
+it.
 
 **Suggested questions.** Choosing one puts it in the question box. It is not
 sent. No question ships with the application.
 
 **Remembered choice.** The choice belongs to the account, in its saved
-preferences, so it follows the person to another browser. Preferences saved
-before anyone chose have no such member, which reads as no choice made yet.
+preferences (`assistantView`, `ask` or `traditional`), so it follows the person to
+another browser. Preferences saved before anyone chose have no such member, which
+reads as no choice made yet.
 
 ## Cards (D642)
 
@@ -154,6 +168,16 @@ no model call.
 - When the operation's version has changed, a saved card refuses and asks to be
   saved again.
 - It is a card of the person who saved it.
+
+## Verification
+
+`tools/check_ask_view.py` runs in the owned preview after the workspace assistant
+checks (`tools/run_preview.py --check --assistant-workspace-check`). It covers who can
+edit and read the record, every bound, retries, contention, expiry of the editor's
+permission while waiting, delegated authority, another workspace and the immutable
+history. `tools/check_operating_settings.py` covers the saved choice and migration
+0560's refusal of changed helpers, and `web/tests/assistant-workspace.test.mjs` the
+browser's reading of it.
 
 ## Outside this contract
 

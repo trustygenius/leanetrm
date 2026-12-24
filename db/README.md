@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (559 contiguous migrations on this branch):
+Recent schema groups and their contracts (560 contiguous migrations on this branch):
 
+- [0560](migrations/0560_ask_view.sql) adds the versioned, audited
+  [Ask view](../docs/ask-view.md) record of a workspace, with its two
+  editor functions and the read for people who may use agents, and admits the
+  optional `assistantView` member in saved preferences (D641, `-- module: core`).
+  It replaces the preference validator by exact text and refuses a database whose
+  helpers are not the ones it expects. No stored row changes and none is seeded.
 - [0559](migrations/0559_power_held_mark_settlement.sql) admits the
   `captured_held_mark_until_due_v1` settlement policy and its required
   `settlementDueMinutes` in the power publication guards, and lets an

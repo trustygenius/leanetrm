@@ -17347,7 +17347,8 @@ The HTTP and browser checks read the same two days through the inspection.
 
 ## D641 — Ask is the assistant panel opened over the whole workspace
 
-Decided on 2026-12-24. Not built.
+Decided on 2026-12-24. The record and the saved choice are stored by migration 0560
+on this branch, pending review and merge. No page uses them yet.
 
 An installation may make asking the first thing a person sees after sign-in. The
 assistant already has agent choice, consent, History, streaming, Stop, Retry and

@@ -587,6 +587,18 @@ No stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### Ask view record and saved view (D641, migration 0560)
+
+Implemented on a branch, pending review and merge. No stored business-data change
+and no required stop.
+
+- **Migration.** `0560_ask_view.sql` adds two empty tables and three functions, and
+  admits one optional member in saved preferences. It verifies the helpers it relies
+  on and stops, changing nothing, if one differs.
+- **Behavior.** Nothing changes for a person. No record is created, which means Ask
+  is not enabled, and no page reads the record yet.
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,
