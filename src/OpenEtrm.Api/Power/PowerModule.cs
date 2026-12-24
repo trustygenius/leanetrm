@@ -122,7 +122,7 @@ internal sealed class PowerModule : IProductModule
         PostgresException p when p.SqlState == "P0001" && p.MessageText is "operating_request_conflict" or "operating_right_overlap"
             => (409, p.MessageText, "Recover the original command or select an uncommitted complete operating-right horizon."),
         PostgresException p when p.SqlState == "P0001" && p.MessageText == "operating_booking_clock"
-            => (422, p.MessageText, "Booking operating plans on non-UTC clocks is Coming soon. This profile requires an explicitly selected UTC fixed-offset clock."),
+            => (422, p.MessageText, "Select a fixed UTC clock or a published IANA clock for a thermal plan."),
         PostgresException p when p.SqlState == "P0001" && (p.MessageText.StartsWith("operating_booking_", StringComparison.Ordinal) ||
             p.MessageText.StartsWith("operating_schedule", StringComparison.Ordinal) || p.MessageText.StartsWith("operating_battery_", StringComparison.Ordinal) ||
             p.MessageText.StartsWith("operating_thermal_", StringComparison.Ordinal) || p.MessageText.StartsWith("operating_solar_", StringComparison.Ordinal) ||

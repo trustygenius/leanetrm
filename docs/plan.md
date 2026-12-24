@@ -3324,6 +3324,10 @@ The continuation implements saved trading and hedging plus durable REC inventory
    certified historical reads. Preserve native Instrument/Side PV and existing
    physical delivery ownership; pin physical facility versions and explicit plan
    state/quantities without turning a forecast into an actual.
+   On this branch, thermal rights can be booked on published IANA clocks.
+   The saved schedule and extrinsic scenarios preserve 23- and 25-hour days.
+   Battery and solar bookings still require fixed UTC. Started-term thermal
+   delivery and measured fuel reconciliation remain separate work.
 2. Price saved rights and separately booked financial hedges under one captured
    market/scenario context. Report gross sides, separate base measures and
    operating/hedge/net price changes using ordinary holdings; hedges do not

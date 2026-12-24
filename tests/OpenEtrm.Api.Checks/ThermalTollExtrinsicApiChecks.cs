@@ -79,7 +79,8 @@ internal static class ThermalTollExtrinsicApiChecks
             contracts.ToImmutableDictionary(x => x.Key, x => ImmutableArray.Create(x.Value)));
         var saved = new StructuredPowerFacilityVersion(Guid.NewGuid(), 1, "2040-03-01T00:00:00Z", "2040-12-01T05:00:00Z", f.Terms);
         var catalog = StructuredPowerPreview.Catalog(data, true, true);
-        if (!catalog.OperatingBookingClockCodes.SequenceEqual(["utc"]) ||
+        if (catalog.Clocks.Single(c => c.Code == "eastern").Label != "America/New_York" ||
+            !catalog.OperatingBookingClockCodes.SequenceEqual(["utc"]) ||
             !catalog.ThermalPlanClockCodes.SequenceEqual(["utc", "eastern"]))
             throw new Exception("Only thermal plans may use the published Eastern clock.");
 
@@ -102,6 +103,10 @@ internal static class ThermalTollExtrinsicApiChecks
         Reject("structured_power_reference", () => ThermalTollExtrinsicStore.ResolveBookedPlan(data, frame, saved, "utc", across));
         var missing = new PreviewData(f.Manifest, definitions, data.References.Remove("clock_captures"), observations);
         Reject("clock_reference", () => ThermalTollExtrinsicStore.ResolveBookedPlan(missing, frame, saved, "eastern", across));
+        var invalidCapture = JsonSerializer.SerializeToNode(refs["clock_captures"].Single())!;
+        invalidCapture["tzdb_version"] = "different";
+        var invalid = new PreviewData(f.Manifest, definitions, data.References.SetItem("clock_captures",
+            [JsonSerializer.SerializeToElement(invalidCapture)]), observations);
         var outside = Floating(ThermalPlan(frame, saved, "2040-12-01", DateTimeOffset.Parse("2040-12-01T05:00:00Z"), 1));
         Reject("clock_rule", () => ThermalTollExtrinsicStore.ResolveBookedPlan(data, frame, saved, "eastern", outside));
 
@@ -119,7 +124,10 @@ internal static class ThermalTollExtrinsicApiChecks
             StructuredPowerBookingPrepared Prepare(StructuredPowerPreviewRequest p, PreviewData market) =>
                 StructuredPowerBookingStore.PreparePlan(market, frame, facility, frame.At, command with { Plan = p }, Guid.NewGuid());
             var booking = Prepare(plan, data);
-            Reject("operating_booking_clock", () => _ = booking.Retained);
+            var retained = booking.Retained;
+            if (retained.Instrument != booking.Plan.Instrument || retained.OperatingQuantities != booking.Plan.Quantities ||
+                retained.Reference != data.ReferenceRevision)
+                throw new Exception("Booking must retain the priced thermal plan and its exact reference revision.");
             var prepared = booking.Plan;
             var grid = prepared.Grid;
             if (grid.Length != count || grid[^1].End != start.AddHours(hours) ||
@@ -155,6 +163,7 @@ internal static class ThermalTollExtrinsicApiChecks
             if (Prepare(last, data).Plan.Grid.Single() != grid[^1]) throw new Exception("The last native ordinal was lost.");
             Reject("thermal_grid", () => Prepare(last with { ThermalState = last.ThermalState! with { At = start.ToString("O") } }, data));
             Reject("operating_booking_clock", () => Prepare(plan, missing));
+            Reject("clock_reference", () => Prepare(plan, invalid));
         }
         Console.WriteLine("PASS thermal booking preparation, retained programs and extrinsic valuation on 23/25-hour days");
     }

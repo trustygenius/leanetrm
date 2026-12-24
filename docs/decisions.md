@@ -16023,6 +16023,17 @@ openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
   recovery across remounts, paginated Valuation policy history with live
   display-timezone refresh, and collapsible **Audit & technical details**
   preserving verbatim UUIDs and exact rationals).
+- **Operating clock amendment.** A saved thermal right follows its exact
+  facility version and sealed reference revision. Use elapsed slots between
+  captured local midnights for both supplied dispatch and stochastic valuation.
+  Count occurrences from midnight even for a partial first day. Check each
+  retained Side against the local label and occurrence, bind flat contracts
+  by operating date and assign monthly payments by operating month. Keep
+  delivery instants and payment dates in UTC. A missing or out-of-range IANA
+  capture fails admission. A fixed nonzero offset cannot substitute for it.
+  Power migration `0568_thermal_operating_clocks.sql` extends the booking
+  checks after `0567` without changing existing rows, replay identities or
+  permissions. Battery and solar rights retain fixed UTC admission.
 - **Upgrade path (D541).** Migration
   `0542_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
   `0541`, backfills zero rows, touches zero existing tables or functions, and

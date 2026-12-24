@@ -143,7 +143,17 @@ def monthly_value(kind, month, distance=0):
             6:Decimal('7')-d*Decimal('.02'),7:Decimal('29.1')+m*Decimal('.605')-d*Decimal('.05')}[kind]
 
 
-def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, window_frames=False, publish_clocks=True, market_effective_to="2022-01-01"):
+def fixture(
+    root: Path,
+    current_schema: bool = True,
+    fixing_frames: bool = False,
+    date_plan: dict | None = None,
+    window_frames: bool = False,
+    publish_clocks: bool = True,
+    market_effective_to: str = "2022-01-01",
+    *,
+    thermal_transitions: bool = False,
+) -> tuple[str, str, str, dict]:
     """current_schema=False omits rows that need migrations 0026+ (curve names, TOU products)."""
     def historical(text):
         for old, new in [('2039','2019'),('2040','2020'),('2041','2021'),('2042','2022')]:
@@ -262,7 +272,20 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
     extra_market.append(dated_curve(CAT,REV,R,'interest_rates',CURVE_NAMES['interest_rates'],pillars,rate_series,currency=CURRENCY,source='fixture',
                                     interest_rate='test_interest',named=current_schema))
     series=[]
-    for month in range(6):
+    # The thermal HTTP check needs both New York transition days. Keep the
+    # original six contracts and their ordinals unchanged for every consumer.
+    months = list(range(6))
+    if thermal_transitions:
+        if date_plan is not None or fixing_frames:
+            raise ValueError(
+                "The thermal transition check uses the historical forward frames."
+            )
+        months.append(10)
+        extra_ref.append(
+            "INSERT INTO ref_data.locations (catalog_id,revision_id,code,name,type_code,clock_code) "
+            f"VALUES ({R},'test_eastern_plant','Synthetic Eastern plant','test_physical_site','synthetic_eastern');"
+        )
+    for ordinal, month in enumerate(months):
         start=date.fromisoformat(gas_dates[month]['start']) if date_plan is not None else date(2021,month+1,1)
         end=date.fromisoformat(gas_dates[month]['end']) if date_plan is not None else date(2021,month+2,1)
         if month:
@@ -281,14 +304,18 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
                 series_code=f"'{code}'" if n==1 else 'NULL'
                 extra_market.append(f"INSERT INTO market_data.contracts VALUES ({M},'{cid}',{R},'{kind}','{start}','{end}','{expiry}',{series_code});")
             for curve,n in curves:
-                extra_market.append(f"INSERT INTO market_data.curve_members VALUES ({M},'{curve}','{identity('5',month*5+n)}',{month});")
+                extra_market.append(
+                    f"INSERT INTO market_data.curve_members VALUES ({M},'{curve}','{identity('5', month * 5 + n)}',{ordinal});"
+                )
             for target,n,source,sn,spread in mappings:
                 for slot,sc,cn in [('base',source,sn),('spread',spread,n)]:
                     extra_market.append(f"INSERT INTO market_data.constituent_mappings VALUES ({M},'{target}','{slot}','{identity('5',month*5+n)}','{sc}','{identity('5',month*5+cn)}');")
         else:
             extra_market.append(f"INSERT INTO market_data.curve_members VALUES ({M},'local_power_all_in','{identity('5',5)}',0);")
         for n, quote in [(1,'gas_outright'),(2,'gas_basis'),(3,'gas_basis'),(4,'power_basis'),(5,'power_basis'),(7,'power_outright')]:
-            number=month*100+n; sid=identity('9',number); cn=5 if n==7 else n
+            number = ordinal * 100 + n
+            sid = identity("9", number)
+            cn = 5 if n == 7 else n
             if month or n==7:
                 extra_market.append(f"INSERT INTO market_data.series VALUES ({M},'{sid}','series_{number}',{R},'{identity('5',month*5+cn)}','test_{quote}',NULL);")
             series.append((number,n,month))
@@ -299,7 +326,14 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
             fixing_at=f'{start-timedelta(days=1)}T12:00:00Z'
             gas_sid=identity('9',9200+month)
             extra_market.append(f"INSERT INTO market_data.series VALUES ({M},'{gas_sid}','synthetic_monthly_gas_fixing_{month}',{R},'{identity('5',month*5+2)}','test_gas_outright',NULL);")
-            for index,quote,sid in [('test_price','test_gas_outright',gas_sid),('test_power_price','test_power_outright',identity('9',month*100+7))]:
+            for index, quote, sid in [
+                ("test_price", "test_gas_outright", gas_sid),
+                (
+                    "test_power_price",
+                    "test_power_outright",
+                    identity("9", ordinal * 100 + 7),
+                ),
+            ]:
                 extra_market.append(f"INSERT INTO market_data.index_fixing_observations (catalog_id,revision_id,index_code,observation_from,observation_to,reference_catalog_id,reference_revision_id,quote_code,series_id,source_code,fixing_at,implementation) VALUES ({M},'{index}','{start}','{end}',{R},'{quote}','{sid}','fixture','{fixing_at}','published_index_observations_v1');")
     series.append((6,6,0))
     series.extend((800+n,8+n,0) for n in range(3))
@@ -314,8 +348,17 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
             role='daily_settlement' if n==1 else 'parameter' if n==6 or n>=8 else 'trader_mark'
             event=f'event_{number}' if day==18 else f'history_{day}_{number}'
             extra_obs.append(f"INSERT INTO market_data.observations VALUES ('{CAT}','{oid}','{REV}','{identity('9',number)}',{R},'fixture','{event}','1','{role}','final','2020-12-{day} 16:00:00+00','{now}',{value},NULL);")
-        frames.append({'at':f'2020-12-{day}T16:00:00Z','observationIds':pins,'frozenObservationIds':[],
-                       'curveContracts':{code:[identity('5',month*5+n) for month in range(6)] for code,n in curves}})
+        frames.append(
+            {
+                "at": f"2020-12-{day}T16:00:00Z",
+                "observationIds": pins,
+                "frozenObservationIds": [],
+                "curveContracts": {
+                    code: [identity("5", month * 5 + n) for month in months]
+                    for code, n in curves
+                },
+            }
+        )
     if fixing_frames:
         if not current_schema:
             raise ValueError('Fixing frames require the current schema.')

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from datetime import datetime, timedelta
 from fractions import Fraction
 from typing import Any
 from uuid import uuid4
@@ -34,13 +35,13 @@ from storage_facility_fixture import literal
 TIMEOUT = 180
 
 
-def check_scenario_previews(
-    client: PreviewClient, workspace: dict[str, Any], trade_id: str
-) -> None:
-    """Exercise the booked plant's binding lead and a clean dark option over HTTP."""
+def scenario_request(
+    workspace: dict[str, Any], trade_id: str, start: datetime, hours: int
+) -> dict[str, Any]:
+    """Build an hourly high-spread path in elapsed time from the stated UTC start."""
     steps = [
         {
-            "start": f"2021-01-10T{hour:02d}:00:00Z",
+            "start": (start + timedelta(hours=hour)).isoformat().replace("+00:00", "Z"),
             "powerDiscount": 1,
             "fuelDiscount": 1,
             "powerLossFraction": 0,
@@ -55,9 +56,9 @@ def check_scenario_previews(
                 }
             ],
         }
-        for hour in range(24)
+        for hour in range(hours)
     ]
-    request = {
+    return {
         "context": workspace,
         "tradeId": trade_id,
         "inputs": {
@@ -69,6 +70,16 @@ def check_scenario_previews(
             "steps": steps,
         },
     }
+
+
+def check_scenario_previews(
+    client: PreviewClient, workspace: dict[str, Any], trade_id: str
+) -> None:
+    """Exercise the booked plant's binding lead and a clean dark option over HTTP."""
+    request = scenario_request(
+        workspace, trade_id, datetime.fromisoformat("2021-01-10T00:00:00Z"), 24
+    )
+    steps = request["inputs"]["steps"]
     path = "physical/power-trades/extrinsic/scenarios"
     preview = client.call(path, request)
     result = preview["result"]
@@ -103,6 +114,188 @@ def check_scenario_previews(
     del trade["tonnesCo2PerMwh"]
     assert client.call(path, payload, expected=422)["code"] == "dark_spread_input"
     print("PASS scenario toll and clean dark spread previews and refusals", flush=True)
+
+
+def check_transition_days(
+    client: PreviewClient,
+    query: Callable[[str], str],
+    workspace: dict[str, Any],
+    catalog: dict[str, Any],
+    facility: dict[str, Any],
+    booking: dict[str, Any],
+    parameters: dict[str, Any],
+    fee: Fraction,
+) -> None:
+    """Book and reprice complete Eastern days and the last local interval in March."""
+    frame = workspace["snapshotId"]
+    site = "physical/power-facilities/"
+    trade = "physical/power-trades/"
+    assert "synthetic_eastern" in catalog["thermalPlanClockCodes"]
+    assert "synthetic_eastern" not in catalog["operatingBookingClockCodes"]
+    assert "synthetic_fixed_est" not in catalog["thermalPlanClockCodes"]
+    plant = deepcopy(facility)
+    plant["id"] = str(uuid4())
+    plant["terms"].update(
+        facilityCode="test_eastern_plant", clockCode="synthetic_eastern"
+    )
+    client.call("profile", {"profile": "editor"})
+    client.call(
+        site + "save",
+        {
+            "snapshotId": frame,
+            "requestId": str(uuid4()),
+            "expectedVersion": 0,
+            "facility": plant,
+        },
+    )
+    client.call("profile", {"profile": "trader"})
+    loaded = client.call(
+        site + "get", {"snapshotId": frame, "facilityId": plant["id"], "version": 1}
+    )
+    assert loaded["terms"]["clockCode"] == "synthetic_eastern"
+
+    # Starting partway through a day must preserve the first hour's fold.
+    # Probe native admission separately from the managed request checks.
+    query(f"""
+        DO $check$
+        DECLARE plant physical.power_operating_facility_versions; slot jsonb;
+        BEGIN
+         SELECT * INTO STRICT plant FROM physical.power_operating_facility_versions
+         WHERE facility_id='{plant["id"]}' AND version=1;
+         plant.interval_minutes=15;
+         slot=trading.operating_clock_grid(plant,
+          '{{"grid":{{"operatingDate":"2021-11-07","firstInterval":9}},"thermalDispatch":[{{}}]}}')->0;
+         IF (slot->>'start')::timestamptz IS DISTINCT FROM '2021-11-07T06:00:00Z'::timestamptz
+           OR slot->>'occurrence' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'Missing second hour'; END IF;
+         BEGIN
+          PERFORM trading.operating_clock_grid(plant,
+           '{{"grid":{{"operatingDate":"2021-03-14","firstInterval":93}},"thermalDispatch":[{{}}]}}');
+          RAISE EXCEPTION 'Spring day admitted interval 93';
+         EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM<>'operating_booking_grid' THEN RAISE; END IF;
+         END;
+         plant.kind='battery';
+         BEGIN
+          PERFORM trading.operating_clock_grid(plant,
+           '{{"grid":{{"operatingDate":"2021-11-07","firstInterval":1}},"batteryDispatch":[{{}}]}}');
+          RAISE EXCEPTION 'Battery admitted a non-UTC clock';
+         EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM<>'operating_booking_clock' THEN RAISE; END IF;
+         END;
+        END$check$;
+    """)
+
+    for day, first, utc, labels, pay, power, gas in (
+        (
+            "2021-03-14",
+            1,
+            "2021-03-14T05:00:00Z",
+            [0, 1, *range(3, 24)],
+            "2021-04-20",
+            "30.16",
+            "3.40",
+        ),
+        (
+            "2021-11-07",
+            1,
+            "2021-11-07T04:00:00Z",
+            [0, 1, *range(1, 24)],
+            "2021-12-20",
+            "35",
+            "3.92",
+        ),
+        ("2021-03-31", 24, "2021-04-01T03:00:00Z", [23], "2021-04-20", "30.16", "3.40"),
+    ):
+        hours = len(labels)
+        start = datetime.fromisoformat(utc)
+        request = deepcopy(booking)
+        request.update(
+            operationId=str(uuid4()),
+            reason=f"Synthetic Eastern operating right for {day}",
+        )
+        plan = request["plan"]
+        plan.update(
+            facilityId=plant["id"], grid={"operatingDate": day, "firstInterval": first}
+        )
+        plan["thermalState"].update(at=utc, commitment="online", previousOutputMw="60")
+        plan["thermalDispatch"] = [
+            dict(plan["thermalDispatch"][0], commitment="online", outputMw="60")
+            for _ in labels
+        ]
+        for leg in ("energyPrice", "fuelPrice"):
+            price = plan["valuation"][leg]
+            (price["contractId"],) = (
+                c["contractId"]
+                for c in catalog["priceContracts"]
+                if c["curveCode"] == price["curveCode"]
+                and c["deliveryFrom"] == day[:7] + "-01"
+            )
+        if day == "2021-03-14":
+            bad = deepcopy(request)
+            bad["operationId"] = str(uuid4())
+            bad["plan"]["grid"]["firstInterval"] = 24
+            assert (
+                client.call(trade + "book", bad, expected=422)["code"]
+                == "structured_power_grid"
+            )
+        receipt = client.call(trade + "book", request, timeout=TIMEOUT)
+        assert receipt["changed"] and client.call(trade + "book", request) == receipt
+        selected = {"snapshotId": frame, "tradeId": receipt["tradeId"]}
+        reopened = client.call(trade + "get", selected)
+        assert reopened["terms"] == request
+        value = client.call(trade + "valuation", selected)["valuation"]
+        operating = hours * (
+            60 * (Fraction(power) - Fraction("0.5")) - 520 * Fraction(gas)
+        )
+        assert fraction(value["value"]) == operating + fee, value["value"]
+        rows = value["sides"][0]["rows"]
+        for n, (row, hour) in enumerate(zip(rows, labels, strict=True)):
+            cell = row["interval"]
+            assert cell["operatingDate"] == day and cell["hourBeginning"] == hour
+            assert cell["occurrence"] == (2 if n == 2 and hour == 1 else 1)
+            assert datetime.fromisoformat(cell["start"]) == start + timedelta(hours=n)
+            assert datetime.fromisoformat(cell["end"]) == start + timedelta(hours=n + 1)
+            assert datetime.fromisoformat(row["paymentAt"]) == datetime.fromisoformat(
+                pay + "T00:00:00Z"
+            )
+            assert fraction(row["quantity"]) == 60
+        if hours == 1:
+            print(
+                "PASS Eastern month-end uses March contracts and April payment",
+                flush=True,
+            )
+            continue
+        evaluation = client.call(
+            trade + "extrinsic",
+            {
+                "context": workspace,
+                "tradeId": receipt["tradeId"],
+                "model": "thermal_toll_2f_lattice_dp_v1",
+                "parameters": parameters,
+                "includeGreeks": False,
+            },
+            timeout=TIMEOUT,
+        )
+        # The lattice accumulates the supplied plan in binary64 before rounding
+        # to 12 decimals. The saved trade valuation above is exact.
+        supplied = Fraction(evaluation["suppliedOperatingPresentValueExact"])
+        assert abs(supplied - operating) < Fraction(1, 10**9), (supplied, operating)
+        assert Fraction(evaluation["accessFeePresentValueExact"]) == fee
+        for n, (cell, hour) in enumerate(
+            zip(evaluation["expectedIntervals"], labels, strict=True)
+        ):
+            assert cell["operatingDate"] == day and cell["hourBeginning"] == hour
+            assert datetime.fromisoformat(cell["start"]) == start + timedelta(hours=n)
+        path = scenario_request(workspace, receipt["tradeId"], start, hours)
+        scenario = client.call(trade + "extrinsic/scenarios", path)["result"]
+        assert (
+            scenario["expectedMwh"] == hours * 100 and scenario["expectedStarts"] == 0
+        ), scenario
+        assert scenario["operatingPv"] == hours * (100 * 99.5 - 860 * 3)
+        print(
+            f"PASS Eastern {hours}-hour thermal booking, replay, valuation, lattice and dispatch scenario",
+            flush=True,
+        )
 
 
 def run_standalone(
@@ -498,9 +691,10 @@ def run_standalone(
                 "operationId": str(uuid4()),
                 "definitionRevisionId": manifest["revisionId"],
                 "curve": curve,
-                "reason": f"Synthetic Jan 2021 volatility mark on {curve}",
+                "reason": f"Synthetic thermal volatility marks on {curve}",
                 "marks": [
-                    {"month": "2021-01", "expectedRevision": 0, "volatility": vol}
+                    {"month": month, "expectedRevision": 0, "volatility": vol}
+                    for month in ("2021-01", "2021-03", "2021-11")
                 ],
             },
             timeout=TIMEOUT,
@@ -536,9 +730,10 @@ def run_standalone(
             "definitionRevisionId": manifest["revisionId"],
             "firstCurve": "local_gas",
             "secondCurve": "local_power_all_in",
-            "reason": "Synthetic Jan 2021 power-gas correlation for extrinsic thermal toll",
+            "reason": "Synthetic thermal power-gas correlations",
             "marks": [
-                {"month": "2021-01", "expectedRevision": 0, "correlation": "0.35"}
+                {"month": month, "expectedRevision": 0, "correlation": "0.35"}
+                for month in ("2021-01", "2021-03", "2021-11")
             ],
         },
         timeout=TIMEOUT,
@@ -549,6 +744,17 @@ def run_standalone(
         corr_rec,
     )
     client.call("profile", {"profile": "trader"})
+
+    check_transition_days(
+        client,
+        query,
+        workspace,
+        fac_catalog,
+        thermal_facility,
+        book_req,
+        dp2f_params,
+        expected_access_fee,
+    )
 
     # 6. Evaluate ALL THREE stochastic models via /physical/power-trades/extrinsic (+ retained-context includeGreeks regression).
     dp2f_eval = client.call(

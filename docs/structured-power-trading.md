@@ -186,21 +186,30 @@ output rights use as-produced entitlement. Firm-profile residual quantities
 remain a preview until balancing price Sides are supported. Opening storage
 supplies usable future energy without an inferred historical cost basis.
 
-**Thermal operating clocks.** The managed booking calculation and extrinsic
-replay use the facility's published IANA clock capture for the exact reference
-revision. `thermalPlanClockCodes` lists clocks for plan preparation. The first
-interval is a one-based position in the local operating day. On the New York
-spring transition, 01:00 is followed by 03:00. On the autumn transition,
-01:00 occurs twice with separate UTC starts and occurrence numbers. Each
-hour still delivers one hour of output. The two days have 23 and 25 hourly
-intervals, or 92 and 100 quarter-hours. At 10 MW this yields 230 and 250 MWh.
+**Thermal operating clocks.** Choose the facility location and operating
+kind before selecting the operating clock. A location with a specified
+clock requires that clock. For a saved thermal right, choose fixed UTC or
+an IANA clock published in the facility's exact reference revision.
+The catalog lists these in `thermalPlanClockCodes`. Battery and solar
+bookings use `operatingBookingClockCodes` and require fixed UTC.
+The selector marks other choices **Preview only** and disables trade review
+for those versions.
+
+The first interval is a one-based position in the local operating day.
+In New York, 01:00 is followed by 03:00 on the spring transition. On the
+autumn transition, 01:00 occurs twice with separate UTC starts and
+occurrence numbers. The two days have 23 and 25 hourly intervals, or 92
+and 100 quarter-hours. At 10 MW this yields 230 and 250 MWh.
 The operating month determines the payment period even when the UTC date
 falls in the next month. Payment dates remain at midnight UTC.
 
-The database still requires fixed zero-offset UTC for saved trades.
-`operatingBookingClockCodes` reflects that restriction. Persisting IANA
-plans requires database admission of local ordinals, retained interval
-labels, contract coverage and payment periods.
+Booking and extrinsic replay use the published offsets for the full plan.
+A missing capture, invalid interval or plan outside the capture stops booking.
+Each retained Side keeps the elapsed start and end together with the local
+date, hour, minute and occurrence. The last hour of March in New York starts
+in April UTC and still uses March flat price contracts and March billing.
+The separate Central gas-day rule still applies when explicitly selected.
+Migration `0568` leaves existing UTC rights and their receipts unchanged.
 
 **Thermal valuation preview.** For an unstarted right, `monthly_capacity_v1`
 charges the nonnegative `accessPrice` per complete right once per operating

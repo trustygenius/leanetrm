@@ -394,7 +394,9 @@ linked guide defines the supported contract and limits.
 - **Thermal tolls:** supplied-plan feasibility covers minimum/maximum output,
   ramps, startup/shutdown limits, minimum up/down times, startup notice, start
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.
-  Book the supported right and inspect its independent economic Sides. Search
+  Saved thermal rights support fixed UTC and published IANA operating clocks.
+  Valuation and dispatch scenarios preserve both hours when clocks go back
+  and skip the missing hour when clocks go forward. Search
   exact facility versions and inspect battery/thermal/solar diagrams of saved
   operating limits; live telemetry remains separate. Merged in PR #572
   ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c);
