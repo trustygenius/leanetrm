@@ -15794,14 +15794,19 @@ Checked on Linux, 4 CPUs, PostgreSQL 19 and synthetic data, on a branch from
 | Check | Before | After |
 |---|---|---|
 | Queued risk on a book with a generation position | job failed, `risk_authority` | completed, delta -2,000 as in the interactive run |
+| The same with a payment calendar, after the grant alone | job failed, `risk_authority` | completed; the worker reads the one calendar instead of the catalogue |
 | Booking on a series that holds readings, each of four series | accepted | 409 `iso_generation_series_conflict` |
 | Facility activity, 24 hours at 500 MW on a New York clock | 9,500 MWh and 66,500 fuel units | 12,000 MWh and 84,000 fuel units, none on the days beside it |
 | Lattice refusal for a short startup lead | did not name the lead | names the lead and the LSMC model |
 | Stochastic policy for a 30-minute lead on an hourly grid | refused without a way forward | refused, naming the supplied-plan policy; a policy saved earlier returns to the supplied plan |
 
-The effect of the startup notice was measured by pricing 120 synthetic tolls on
-`3c841a50` and on `89b10c2d`, with leads of 0, 1 and 4 hours and horizons of 24
-to 336 hours. All 40 without a lead kept the same present value. Of the 80 with
+One toll that a stochastic model refuses also refuses Portfolio Risk for the
+other trades in its scope. The thermal toll check now covers this, and that the
+scope prices again on the supplied plan.
+
+The effect of the startup notice was measured on the detail of 120 synthetic
+tolls on `3c841a50` and on `89b10c2d`, with leads of 0, 1 and 4 hours and
+horizons of 24 to 336 hours. All 40 without a lead kept the same present value. Of the 80 with
 a lead, 60 fell by between 0.04% and 0.47% and 20 two-factor lattice cases
 exceeded the work limit. These were Release builds. The timing under D577 comes
 from a separate build with the work limit lifted.
@@ -15811,11 +15816,18 @@ Passed: `tools/check_iso_generation_http.py`,
 `tools/check_e2e_04_operating_week.py`, `tools/check_facility_desk.py`,
 `tools/check_operating_trades.py`, `tools/check_reference_schema.py --market
 --security`, `tools/run_preview.py --check` with
-`--thermal-toll-extrinsic-check` and with `--structured-power-check`, the
-market data checks `--thermal-toll-extrinsic` and `--power-acceptance`,
+`--thermal-toll-extrinsic-check`, `--structured-power-check` and
+`--side-calendar-check`, the market data checks `--thermal-toll-extrinsic` and `--power-acceptance`,
 `web/tests/thermal-toll-extrinsic.test.mjs`, `tools/check_module_boundaries.py`,
 `tools/check_frozen_migrations.py --allow-shallow` and the repository's runner,
 schema, migration, module, release and documentation tests.
 
+An independent review of the branch found the calendar gap, the effect on
+Portfolio Risk and a horizon table that described only the trade detail. All
+three are corrected above. It also noted a limit that remains: facility activity
+now refuses a report date on which the plant's clock changes at local midnight,
+as booking on that date already does. No such clock was tested.
+
 Not run: hosted CI on these changes, the other `tools/check_all.py` groups, the
-browser scenarios and an upgrade of a populated database.
+browser scenarios and an upgrade of a populated database that already holds
+such positions.

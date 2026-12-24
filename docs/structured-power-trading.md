@@ -524,30 +524,37 @@ down.
 
 A startup lead is a binding notice. The optimizer commits each start that many
 intervals ahead, on the prices known at that time. The minimum offline period
-runs before the notice. Results for tolls with a startup lead are therefore
-lower than those of releases before migration `0569`, which chose the start on
-the prices of the starting interval. Tolls without a lead keep their values.
+runs before the notice. Releases before migration `0569` chose the start on the
+prices of the starting interval. Values for tolls with a startup lead changed
+with that release and were lower in every case measured. Tolls without a lead
+keep their values.
 
 The lead must be a whole number of dispatch intervals. Saving a stochastic
 policy for another lead is refused with `thermal_toll_extrinsic_terms`. A toll
-that already has such a policy shows no value and gives that reason. Record
+that already has such a policy shows no value and gives that reason, and
+Portfolio Risk refuses a scope that includes it. Record
 `thermal_toll_supplied_plan_v1` to return it to its supplied dispatch.
 
 A lattice needs one price block for each notice period, so a short lead limits
 the horizon it can price. These cases were measured with two dispatch levels,
 four-hour minimum times and a plant that reaches full output in one hour:
 
-| Startup lead | `thermal_toll_2f_lattice_dp_v1` | `thermal_toll_1f_spark_lattice_dp_v1` |
-| --- | --- | --- |
-| None | 336 hours priced | 336 hours priced |
-| 1 hour | 48 hours priced, 72 refused | 336 hours priced |
-| 4 hours | 72 hours priced, 168 refused | 336 hours priced |
+| Startup lead | Two-factor lattice, value in Blotter and risk | Two-factor lattice, trade detail | One-factor lattice, both |
+| --- | --- | --- | --- |
+| None | 336 hours priced | 336 hours priced | 336 hours priced |
+| 1 hour | 72 hours priced, 96 refused | 48 hours priced, 72 refused | 336 hours priced |
+| 4 hours | 96 hours priced, 120 refused | 72 hours priced, 96 refused | 336 hours priced |
+
+The detail also prices waiting at the opening, which doubles its work when a
+start can be committed before delivery. A toll near the limit can therefore
+have a value in the Blotter while its detail is refused.
 
 Slower ramps add output states and shorten these limits. With a ramp of 30 MW
-per hour to 100 MW, five dispatch levels and a one-hour lead, the one-factor
-lattice priced 168 hours and refused 336. `thermal_toll_2f_lsmc_v1` priced that
-336-hour case with 4,096 paths. A refused valuation returns
-`thermal_toll_extrinsic_work`. Use the LSMC model for those horizons.
+per hour to 100 MW, five dispatch levels and a one-hour lead, the two-factor
+lattice valued 48 hours and refused 72, and the one-factor lattice refused the
+detail at 336 hours. `thermal_toll_2f_lsmc_v1` priced that 336-hour detail with
+4,096 paths. A refused valuation returns `thermal_toll_extrinsic_work`. Use the
+LSMC model for those horizons.
 
 ### Selectable versioned models
 

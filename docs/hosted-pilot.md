@@ -602,8 +602,10 @@ migrations before them.
   0.47%. Tolls without a lead kept exactly the same value, and tolls on the
   supplied plan are not affected. Compare the two releases on one snapshot
   before explaining P&L across the upgrade.
-- **Tolls that stop pricing.** A toll with an active stochastic policy shows no
-  value after the upgrade in two cases:
+- **Tolls that stop pricing.** A toll with an active stochastic policy can stop
+  pricing after the upgrade. The Blotter shows it without a value. Portfolio
+  Risk refuses the whole scope that holds it, and a close calculation accepts
+  no exclusion, so change its policy before the next run. There are two cases:
   - `thermal_toll_extrinsic_terms`: its startup lead is not a whole number of
     dispatch intervals. Record `thermal_toll_supplied_plan_v1`.
   - `thermal_toll_extrinsic_work`: a short lead puts its horizon beyond the

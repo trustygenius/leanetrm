@@ -380,6 +380,17 @@ def check_fractional_notice(
     held = holding()
     assert held["presentValue"] is None, held
     assert held["unavailableReason"] == "thermal_toll_extrinsic_terms", held
+    # Risk does not leave the toll out. It refuses the other trade as well.
+    scope = {
+        "context": policy["context"],
+        "bookIds": [booking["bookId"]],
+        "portfolioIds": [],
+        "tradeIds": [policy["tradeId"], booked["tradeId"]],
+    }
+    client.call("profile", {"profile": "risk"})
+    error = client.call("portfolio/risk/catalog", scope, expected=422, timeout=TIMEOUT)
+    assert error["code"] == "thermal_toll_extrinsic_terms", error
+    client.call("profile", {"profile": "trader"})
     client.call(
         save,
         {
@@ -394,6 +405,8 @@ def check_fractional_notice(
     held = holding()
     assert held["measure"] == "operating_contractual_present_value", held
     assert held["unavailableReason"] is None and held["presentValue"] is not None, held
+    client.call("profile", {"profile": "risk"})
+    client.call("portfolio/risk/catalog", scope, timeout=TIMEOUT)
     print(
         "PASS fractional startup lead: refused at policy save, and an earlier policy "
         "returns to the supplied plan",
