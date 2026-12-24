@@ -52,6 +52,18 @@ public static class IntervalBlocks
         return block with{Contracts=selected};
     }
 
+    // Validate the retained native tenors even on metadata reads without calendar days.
+    // Daily quotes refine the same product. PartitionMonth checks exact TOU cells at valuation.
+    public static IntervalBlockDefinition WholeMonthSection(IntervalBlockDefinition block,DateOnly from,DateOnly to)
+    {
+        var selected=block.Contracts.Where(c=>c.DeliveryFrom<to&&from<c.DeliveryTo).ToImmutableArray();
+        var daily=selected.Where(c=>c.DeliveryTo==c.DeliveryFrom.AddDays(1)).ToArray();
+        if(daily.DistinctBy(c=>c.DeliveryFrom).Count()!=daily.Length)
+            throw new MarketDataException("power_forward_period","Only one daily quote may refine a product on each date.");
+        _=Section(block with{Contracts=[..selected.Where(c=>c.DeliveryTo!=c.DeliveryFrom.AddDays(1))]},from,to,false);
+        return block with{Contracts=selected};
+    }
+
     internal static MonthlyPartition PartitionMonth(DeliveryGrid grid,ImmutableArray<IntervalBlockDefinition> blocks,
         DateOnly month,ImmutableArray<PowerInterval> requested)
     {

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Risk;
@@ -225,7 +226,7 @@ internal sealed partial class PowerAcceptanceChecks
                     new(new(f.Definitions.CatalogId, Guid.NewGuid()), s.Key, source, ObservationRole.TraderMark,
                         PublicationState.Final, at, D(daily.Contracts.Any(c => c.Key == s.Contract) ? "90" : "60"))))]
             };
-            var prepared = Prepare(nested, []);
+            var prepared = PreparedCurve.Prepare(nested, [(f.From, f.To)], [], [], at, snapshot.Knowledge!.KnownAt);
             var bump = new QuoteBump(new(series[0].Key, InputUse.Variable), quote.Key, f.EnergyPrice, D("1"), QuoteBump.Convention);
             var scenarios = model.BuildScenarios(snapshot, prepared.Dependencies(f.Month), [bump]);
             var inputs = new Dictionary<CurveKey, PreparedCurve> { [key] = prepared };
@@ -237,6 +238,23 @@ internal sealed partial class PowerAcceptanceChecks
             var up = new IntervalPriceResolver(scenarios.Factors.Single().Up, inputs, resolver).Prices(key, f.Month);
             Equal("91", up.Single(p => p.Start == fixedHours[0].Start).Price!.ToExactString(), "bumped first day");
             Equal("749", up.Single(p => p.Start == last).Price!.Scale(D("15")).ToExactString(), "exact residual times 15");
+
+            var physical = f.Physical(strike: "50", hours: peak);
+            var valuation = market with { Model = model, Snapshot = snapshot, Build = scenarios.Base, Curves = inputs };
+            Equal("160000", ValuePpa(f, valuation, physical, f.To, "50").ValueExcludingOverdue.ToExactString(),
+                "connected Side retains the monthly constraint");
+            var graph = new ScheduleGraphBuilder(scenarios.Base.Connected, new(4096, 8192, 1024, 32768));
+            var column = new PpaPriceGraphCompiler(f.Prepare(valuation, [physical]), scenarios.Base, graph, resolver, resolver, default)
+                .Compile(key, f.Month, false, null).Values;
+            var residual = column.Cell(PpaPriceGraphCompiler.Find(column.Grid, last, last.AddHours(1)));
+            var session = graph.Compile().Base();
+            var shifted = session.WithMarketShifts([new(CurveShockCoordinate.MarketQuote,
+                new ContractCurveTarget(daily.Curve, daily.Contracts[0].Key), f.EnergyPrice, D("1"), CurveShift.ParentAdditive)]);
+            Equal("749", shifted.Price(residual).Scale(D("15")).ToExactString(), "daily shock recalibrates the connected column");
+            Equal("50", session.Price(residual).ToExactString(), "base residual is unchanged");
+            var monthlyShift = session.WithMarketShifts([new(CurveShockCoordinate.MarketQuote,
+                new ParallelCurveTarget(key), f.EnergyPrice, D("1"), CurveShift.ParentAdditive)]);
+            Equal("154", monthlyShift.Price(residual).Scale(D("3")).ToExactString(), "monthly shock redistributes across residual hours");
 
             var partial = Prepare(nested, [fixedHours[0] with { Price = new(D("210"), f.EnergyPrice) }]);
             var mixed = new IntervalPriceResolver(scenarios.Base, new Dictionary<CurveKey, PreparedCurve> { [key] = partial })

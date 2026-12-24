@@ -146,7 +146,10 @@ internal sealed class PowerIntervalCurveOperator : ICustomCurveOperatorContribut
                 Field("settlementVersion", "Exact publication version", "integer", when: new { key = "settlementPolicy", values = SettlementPolicies }),
                 Field("settlementIndex", "Settlement index", "power_settlement_index", when: new { key = "settlementPolicy", values = SettlementPolicies }),
                 Field("settlementSource", "Captured hourly source", "power_source", when: new { key = "settlementPolicy", values = SettlementPolicies }),
-                Field("projectionPolicy", "Unfixed hours", "select", [Option(FlatIntervalCurve.ReplaceActuals, "Keep native futures + basis forecast · refuse expired unfixed anchors")], when: new { key = "settlementPolicy", values = SettlementPolicies })
+                Field("projectionPolicy", "Quote convention for unfixed hours", "select", [
+                    Option(FlatIntervalCurve.ReplaceActuals, "Balance of month · keep the native forecast on unfixed hours"),
+                    Option(FlatIntervalCurve.WholeMonth, "Whole month · preserve the monthly average on flat products")
+                ], when: new { key = "settlementPolicy", values = SettlementPolicies })
             },
             inputPorts = new object[]
             {

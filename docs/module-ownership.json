@@ -34,6 +34,7 @@
     "PricePublicationStore",
     "RecipeEngine",
     "RetainedScheduleStore",
+    "ScheduleGraphBuilder",
     "ScheduleMarketSources",
     "SideValuationContext"
   ],
@@ -535,11 +536,12 @@
         "0538_iso_virtuals_and_utc.sql",
         "0542_thermal_tolling_extrinsic_valuation.sql",
         "0543_battery_extrinsic_valuation.sql",
-        "0561_thermal_gas_day.sql",
-        "0563_iso_generation.sql",
-        "0564_iso_generation_valuation.sql",
-        "0565_iso_generation_settlement.sql",
-        "0566_iso_generation_accounting.sql"
+        "0560_thermal_gas_day.sql",
+        "0562_iso_generation.sql",
+        "0563_iso_generation_valuation.sql",
+        "0564_iso_generation_settlement.sql",
+        "0565_iso_generation_accounting.sql",
+        "0566_power_whole_month_quotes.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",

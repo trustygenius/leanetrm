@@ -1473,7 +1473,12 @@ D380 defines the bounded [booked power close comparison](power-booked-roll.md).
 Native numerical checks, owned HTTP checks and an isolated populated preview
 qualify Friday/Monday fixing, forward marks, correction replay and ordinary
 Blotter parity. Cash/invoices, physical accounting, worker graph
-replay, observed ISO releases/finality and residual recalibration remain separate.
+replay and observed ISO releases/finality remain separate.
+
+[Flat power curves](power-curve-composition.md#monthly-quote-convention)
+retain an explicit balance-of-month or whole-month convention through save,
+publication and location valuation. Whole-month quotes support nested daily
+marks and hourly fixings on complete products.
 
 D391 adds contract observation terms to custom curves, implemented locally with
 managed, stock PostgreSQL, HTTP and browser checks on one synthetic crude fixture.
@@ -4296,18 +4301,19 @@ first publication commits.
 Implemented bounded support includes published product splices, daily-to-monthly
 location lookups, curve-owned hourly captures, sparse TOU demand, explicit DA
 release replay, activation-owned actual history, booked native Side valuation,
-firm hourly MW profiles and daily additive price shapes. The close comparison
-separates fixing, remaining forward marks and capture corrections. Daily
-sections deliver the selected product's own peak hours (D638). For prices
-published after delivery, an output can hold an ended hour's live mark until a
-stated number of minutes has passed, and the one-day delivery settlement can
-settle named collected intervals of a day that is not yet complete (D639).
-The captured-price product inspection reports the mean of daily averages as
-well as the pooled-hour mean (D640).
+firm hourly MW profiles and daily additive price shapes. Flat monthly products
+can preserve their quoted average after daily marks and hourly fixings. The
+close comparison separates fixing, remaining forward marks and capture
+corrections. Daily sections deliver the selected product's own peak hours
+(D638). For prices published after delivery, an output can hold an ended hour's
+live mark until a stated number of minutes has passed, and the one-day delivery
+settlement can settle named collected intervals of a day that is not yet
+complete (D639). The captured-price product inspection reports the mean of
+daily averages as well as the pooled-hour mean (D640).
 
 See [supported behavior and limits](power-curve-composition.md) and
 [the booked numerical examples](power-booked-roll.md). Monthly shaping,
-residual/nested calibration, subhourly graph products, an hourly profile editor,
+overlapping quotes across products, subhourly graph products, an hourly profile editor,
 graph worker execution, ISO finality integration and cash/accounting remain
 separate work. An affine compiled optimization remains unmeasured. Also
 remaining: a due rule that follows a market operator's publication timetable

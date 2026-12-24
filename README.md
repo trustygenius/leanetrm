@@ -363,7 +363,9 @@ linked guide defines the supported contract and limits.
 - **Physical power:** published daily/monthly product curves, curve-owned hourly
   LMP resolution, explicit DA availability replay, a held mark for real-time
   hours until their price is due, booked fixed physical Sides
-  and shaped ATC quantities/prices. Close comparisons reconcile fixing, marks
+  and shaped ATC quantities/prices. Saved flat curves can keep the quoted
+  balance-of-month forecast or preserve a whole-month average after daily marks
+  and hourly fixings. Close comparisons reconcile fixing, marks
   and captured corrections for unchanged contractual quantities. ISO statement
   charge reconciliation and resettlements remain open. See
   [support and limits](docs/power-curve-composition.md).
