@@ -57,6 +57,7 @@ internal static class InstrumentScheduleChecks
         IsoFtrObligationChecks.InspectSchedules(Inspect);
         IsoFtrSlice3Checks.InspectSchedules(Inspect);
         IsoVirtualChecks.InspectSchedules(Inspect);
+        PowerAcceptanceChecks.InspectGenerationSchedule(Inspect);
         AdditionalFixtures(Inspect);
 
         // This legacy class deliberately refuses the Side-context valuation

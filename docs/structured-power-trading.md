@@ -43,9 +43,11 @@ those payments is not admitted.
 
 Guaranteed and modeled consumption use distinct typed ports even when they have
 the same native unit. Several Sides consuming one output do not create additional
-physical production, fuel use or stored energy. The initial price profile remains
-explicitly undiscounted, with fixed or selected-contract flat prices and monthly,
-unadjusted calendar-day payment rules; delivery Sides use native interval ends.
+physical production, fuel use or stored energy. Valuation is explicitly
+undiscounted. Payment Sides use monthly, unadjusted calendar-day rules and
+delivery Sides use native interval ends. Fixed and selected-contract flat
+prices are available across resources. Thermal fuel also supports a dated
+curve selected by gas day.
 
 Every member is a concrete subclass of abstract `Side`, owns its complete
 immutable schedule and implements Side PV. Shared fixed/floating mechanics may
@@ -148,16 +150,74 @@ selected native quote/curve/contract, which must cover every operating date and
 have compatible exact quantity/currency references. There is no inferred price
 curve, fixing source or spread dependency.
 
-The saved profile supports future, fixed-zero-offset UTC intervals, at most 1,024
-intervals, explicit undiscounted remaining operating value and the right-holder
-perspective. Broader facility previews can inspect supported native clocks;
-that does not widen saved admission. A saved valuation refuses at or after its
-delivery start rather than projecting unrecorded actuals. Thermal fuel valuation
-explicitly chooses guaranteed or modeled consumption. Solar priced output rights
-use as-produced entitlement; firm-profile residual quantities remain a preview
-until balancing price Sides are supported. Opening storage supplies usable
-future energy without an inferred historical cost basis. Access fees use the
-explicit once-per-horizon basis.
+For guaranteed or consumption fuel, select **Dated fuel curve** and a gas
+curve. The API price mode `gas_day_0900_central_v1` requires `curveCode` and
+`quoteCode`, with `fixedPrice` and `contractId` both null. Each gas day starts
+at 09:00 in the reference revision's captured `America/Chicago` clock.
+Each power interval must lie wholly within one gas day. Each flow date must
+have exactly one covering dated contract on that curve. A missing or ambiguous
+clock or contract stops valuation. Saved Sides retain the selection policy and
+each interval's contract. Reopening shows the curve and boundary. Extrinsic
+valuation applies the same mapping to the booked plan.
+
+For example, a January power day beginning at midnight Eastern uses ten hours
+of the previous gas day and fourteen of the current one. At 500 MW and
+7 MMBtu/MWh, the fuel quantities are 35,000 and 49,000 MMBtu. Prices of $3
+and $5 per MMBtu give a $350,000 expense. The spring and autumn clock changes
+give nine and eleven hours respectively before the boundary. Power delivery
+and payment dates stay on the original grid.
+
+For a [daily heat-rate call](heat-rate-call-option.md), select the gas-day
+convention in **Fuel date** to set `exerciseRule.fuelDateMode` to
+`gas_day_0900_central_v1`. Without a lag, all selected hours of a daily
+exercise must resolve to one fuel contract. If the block spans two contracts,
+specify `exerciseRule.gasIndexLagDays` or the booking is refused. This
+nonnegative calendar-day lag counts back from the power delivery date.
+Zero explicitly selects that date and one selects the preceding date.
+The option retains the rule and the resolved fuel contract for each exercise.
+Omitting both fields preserves power-delivery-date pricing. The fuel choice
+leaves the exercise cutoff, energy and payment schedule unchanged.
+
+Saved rights cover up to 1,024 future intervals and report undiscounted
+remaining operating value for the holder. Valuation stops at delivery start
+because the supplied plan cannot establish actual generation. Thermal fuel
+valuation explicitly chooses guaranteed or modeled consumption. Solar priced
+output rights use as-produced entitlement. Firm-profile residual quantities
+remain a preview until balancing price Sides are supported. Opening storage
+supplies usable future energy without an inferred historical cost basis.
+
+**Thermal operating clocks.** Choose the facility location and operating
+kind before selecting the operating clock. A location with a specified
+clock requires that clock. For a saved thermal right, choose fixed UTC or
+an IANA clock published in the facility's exact reference revision.
+The catalog lists these in `thermalPlanClockCodes`. Battery and solar
+bookings use `operatingBookingClockCodes` and require fixed UTC.
+The selector marks other choices **Preview only** and disables trade review
+for those versions.
+
+The first interval is a one-based position in the local operating day.
+In New York, 01:00 is followed by 03:00 on the spring transition. On the
+autumn transition, 01:00 occurs twice with separate UTC starts and
+occurrence numbers. The two days have 23 and 25 hourly intervals, or 92
+and 100 quarter-hours. At 10 MW this yields 230 and 250 MWh.
+The operating month determines the payment period even when the UTC date
+falls in the next month. Payment dates remain at midnight UTC.
+
+Booking and extrinsic replay use the published offsets for the full plan.
+A missing capture, invalid interval or plan outside the capture stops booking.
+Each retained Side keeps the elapsed start and end together with the local
+date, hour, minute and occurrence. The last hour of March in New York starts
+in April UTC and still uses March flat price contracts and March billing.
+The separate Central gas-day rule still applies when explicitly selected.
+Migration `0568` leaves existing UTC rights and their receipts unchanged.
+
+**Thermal valuation preview.** For an unstarted right, `monthly_capacity_v1`
+charges the nonnegative `accessPrice` per complete right once per operating
+month touched, including partial months and outages. `preview_horizon_once_v1`
+charges once for the entire horizon. `resource_right_writer_v1` reverses
+each signed contribution while preserving dispatch, gross amounts and
+payment dates. Saved trades retain the holder perspective and the one-time
+access fee convention.
 
 Under **Inspect saved operating trades**, choosing a book (or all authorized
 books) lists its saved operating trades at once in the shared filterable table;
@@ -176,6 +236,64 @@ then rechecks current authority and selected sources at final admission. Ordinar
 Blotter, position facts, Side inspection and portfolio valuation consume the same
 saved identities. There is no amendment, dispatch execution, metered performance,
 fuel nomination, invoice or payment operation for this profile.
+
+## Saved thermal toll delivery
+
+Use the delivery report to compare one complete thermal holder with a PJM
+generation position in the same book and legal entity. Both trades must be
+visible. The generation term must cover every hour of the toll, including
+both occurrences of a repeated hour. Bind the generation fuel meter and desk
+profile to the exact facility version first. The meter must measure
+nonnegative output. Choose a flat guaranteed heat rate and zero guaranteed
+startup and no-load fuel. Four consecutive quarter-hours can form one hour.
+
+All operations below use POST under `/api/physical/power-trades/delivery/`.
+Supply `tollId` and `generationId` on every call. Writes require `AmendTrade`,
+reads require `ReadTrades`, and both require access to the physical and
+market data. Each write takes a new `requestId` and the last `expectedVersion`
+for that operation on this pair, initially zero. Retry the identical command
+to recover the first receipt. A correction needs a new request ID.
+
+| Operation | Additional fields and effect |
+| --- | --- |
+| `link` | Specify `contractedMw`, `monthlyFee`, nullable `creditRate`, `fuelRule` and `supply`. Each supply entry selects a `gasDay` and `obligationId` at the bound point. An empty array selects none. A new version replaces the terms and selection for the whole original span. The two trade identities stay fixed. |
+| `outage` | Give a UTC five-minute aligned span `[from,to)`, a nonblank `source`, a `cause` and owner-only available MW in `value`. Causes are `owner_forced`, `planned`, `fuel_supply`, `dispatch` and `unspecified`. The latest assessment on each slot supersedes earlier evidence. A null value withdraws it. |
+| `start` | Give one covered UTC hour in `[from,to)`, a nonblank `source`, null `cause` and the charge in `value`. The latest amount applies once. A null amount withdraws it. |
+| `read` | Specify `valuationAt` and `knownAt` in working data. Optionally supply an earlier `compareKnownAt` for signed adjustments at the same valuation instant and a `snapshotId` for curve marks at that instant. |
+
+Amounts and quantities use exact decimal strings on input. The toll retains
+its booked currency, payment rule, variable cost and price selections. A
+one-time access fee precludes linking. Monthly capacity charges apply once
+per local month touched, including partial months. Only ended slots with a
+forced owner outage and an operational derate earn credit. For each slot,
+multiply its duration in hours by
+`max(0, contracted MW − max(operational MW, owner-only MW))`.
+Multiply the monthly sum by the elected rate and cap the credit at the fee.
+A null rate elects no credit.
+
+On open hours the toll keeps uninstructed plan headroom. Generation owns the
+award and its signed deviations. An instruction without an award leaves
+planning quantities visible and suppresses value. An explicit zero award is
+a fact. After delivery, only twelve actual readings and measured burn close
+an hour. Under `guaranteed`, the owner supplies the signed difference between
+burn and contractual fuel. Under `metered`, the holder supplies the burn.
+The report values that obligation in kind. It creates no fuel invoice.
+
+A gas-day commitment comparison requires identical participation spans,
+resource revision, point, heat rate, obligations and cutoff. Shorter spans
+show their own requirement and the separate generation commitment. A
+missing schedule leaves coverage against confirmation provisional. Selected
+supply quantities establish neither title allocation nor purchase value.
+Combined and cash totals are withheld for those selections. Plant margin
+and combined totals are withheld once any covered generation month is due.
+
+The report preserves the planned output and modelled burn separately from
+meter readings, alongside native lines, gaps, sources and determination identity.
+A stale determination requires separate review in generation settlement.
+The comparison reports signed changes per span and charge, including
+withdrawals. It never writes a determination or posts cash. Portfolio,
+risk, ordinary operating valuation and extrinsic calculations retain their
+existing contracts. Do not add this report to their values.
 
 ## Financial hedge comparison
 

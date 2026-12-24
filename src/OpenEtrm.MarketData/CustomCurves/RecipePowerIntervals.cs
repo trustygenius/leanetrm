@@ -76,8 +76,11 @@ public static partial class RecipeEngine
             cutover=boundary;
         }
         else if(node.Parameters.ContainsKey("cutover"))throw Invalid("A cutover belongs only to daily then monthly forwards.");
-        _=PowerSettlementSettings(node);
-        _=PowerShapeSettings(node);
+        var settlement=PowerSettlementSettings(node);
+        var shape=PowerShapeSettings(node);
+        if(settlement?.Projection==FlatIntervalCurve.WholeMonth&&
+            (node.Parameters["implementation"]!="flat_forward_only_v1"||settlement.Eligibility==PowerIntervalSettlement.HeldMarkUntilDue||from.Day!=1||to.Day!=1||shape is not null))
+            throw Invalid("Whole-month quotes require flat peak and off-peak products over complete months without a splice, held-mark rule or shape.");
         return new(product,Number(node,"productVersion",1,64),node.Parameters["profile"],node.Parameters["market"],from,to,cutover);
     }
     public static PowerIntervalSettlement? PowerSettlementSettings(RecipeNode node)
@@ -88,7 +91,7 @@ public static partial class RecipeEngine
             !Identity(Required(node,"settlementIndex"))||Required(node,"settlementPolicy") is not(PowerIntervalSettlement.Captured or
                 PowerIntervalSettlement.PjmDayAheadReplay or PowerIntervalSettlement.HeldMarkUntilDue)||
             node.Parameters["settlementPolicy"]==PowerIntervalSettlement.PjmDayAheadReplay&&node.Parameters.GetValueOrDefault("market")!="DA"||
-            Required(node,"projectionPolicy")!=FlatIntervalCurve.ReplaceActuals)
+            Required(node,"projectionPolicy") is not (FlatIntervalCurve.ReplaceActuals or FlatIntervalCurve.WholeMonth))
             throw Invalid("Choose exact physical settlement publication/index/source and explicit eligibility and projection policies.");
         var held=node.Parameters["settlementPolicy"]==PowerIntervalSettlement.HeldMarkUntilDue;
         if(!held&&node.Parameters.ContainsKey("settlementDueMinutes"))

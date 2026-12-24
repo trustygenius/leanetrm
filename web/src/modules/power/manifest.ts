@@ -169,6 +169,31 @@ export const powerWebModule: WebProductModule = {
       },
     },
     {
+      code: 'iso_generation',
+      measure: 'presentValue',
+      label: 'PV',
+      pill: 'GEN',
+      plural: 'ISO generation positions',
+      price: 'fixedPrice',
+      priceLabel: 'Side',
+      tileKey: 'isoGenerationPv',
+      tileLabel: 'Unpaid generation revenue',
+      tileOrder: 28,
+      stripOrder: 148,
+      describeHolding(h) {
+        if (h.contractIdentityKind !== 'iso_generation' || h.measure !== 'iso_generation_present_value' || h.quantity !== '1') {
+          throw Error('Generation requires one whole position and its unpaid revenue measure.');
+        }
+        return {
+          side: 'Generation',
+          exposure: null,
+          suppressPriceUnit: true,
+          priceNote: 'By side',
+          markNote: 'Day-ahead awards and real-time deviations',
+        };
+      },
+    },
+    {
       code: 'heat_rate_call',
       measure: 'presentValue',
       label: 'PV',
@@ -240,6 +265,7 @@ export const powerWebModule: WebProductModule = {
     },
   ],
   markNoteDescriptions: {
+    'Day-ahead awards and real-time deviations': 'Unpaid energy revenue at the settlement node. Only open deviations use a forward price.',
     'Congestion & acquisition sides': 'Valued from its nodal or path congestion sides and acquisition cash schedule: no single curve price is its mark.',
     'Option & acquisition sides': 'Valued from its non-negative congestion option side (Bachelier, MTA, or ERCOT §7.9.1.2 derated) and acquisition cash schedule.',
     'Linked auction clearing': 'Valued from the linked ISO FTR auction clearing price applied to remaining unconverted cash ARR MW.',

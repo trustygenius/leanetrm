@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.CustomCurves;
+using OpenEtrm.Shared.Calculation;
 using OpenEtrm.Shared.Temporal;
 
 namespace OpenEtrm.MarketData.Trading;
@@ -24,6 +25,8 @@ internal sealed class PpaPriceGraphCompiler(IntervalValuationInputs inputs, Curv
         var resolutions = (frozen ? frozenPrices : admission).Prices(key, month,selection);
         var grid = PpaQuantityGraphCompiler.Grid(resolutions.Select(p => p.Interval));
         var links = new SchedulePriceCell[resolutions.Length];
+        var residuals = frozen || prepared.Residuals.IsEmpty ? null :
+            prepared.Residuals.ToDictionary(r => r.Month, r => graph.WholeMonthPrice(r, scenario));
         foreach (var group in resolutions.Select((value, index) => (value, index)).GroupBy(p =>
             (Frozen: frozen || p.value.State is IntervalPriceState.Actual or IntervalPriceState.PublishedFixing,
              p.value.Actual?.BatchId, p.value.Actual?.Revision, KnownAt: p.value.Actual?.KnownAt ?? inputs.KnownAt)))
@@ -46,6 +49,8 @@ internal sealed class PpaPriceGraphCompiler(IntervalValuationInputs inputs, Curv
                 var block = PpaQuantityGraphCompiler.Grid(selected.Select(p => p.value.Interval));
                 var points = selected.Select(p =>
                 {
+                    if (residuals is not null && p.value.ConstructionSource is {} source &&
+                        residuals.TryGetValue(source, out var residual)) return residual;
                     if(p.value.Anchor?.Request is not {} request || !scenario.PricingBindings.TryGetValue(request,out var point))
                         throw PpaErrors.Error("risk_dependency", "price", "The exact admitted connected price binding is unavailable.");
                     var raw=graph.Price(point);return p.value.PeriodSelection is {} selector?graph.PeriodPrice(raw,selector):raw;
@@ -93,5 +98,47 @@ internal sealed class PpaPriceGraphCompiler(IntervalValuationInputs inputs, Curv
             else return grid.End(mid) == to ? mid : throw PpaErrors.Error("ppa_cadence", "price", "The selected cell must retain its entire exact interval.");
         }
         throw PpaErrors.Error("ppa_cadence", "price", "The exact source interval is absent from its prepared column.");
+    }
+}
+
+public sealed partial class ScheduleGraphBuilder
+{
+    // The fixed sum belongs to the read cutoff. Every live monthly and daily
+    // quote remains a graph dependency, including days outside a sparse request.
+    private sealed record WholeMonthOperation(MonthlyResidual Terms, ImmutableArray<CurveRequest> Requests,
+        ImmutableArray<int> Inputs) : ScheduleGraphOperation(Inputs)
+    {
+        internal override object Evidence => new
+        {
+            Kind = FlatIntervalCurve.WholeMonth, Terms.Month, Terms.TotalTicks, Terms.RemainingTicks,
+            FixedSum = ScheduleGraph.ValueEvidence(new ScheduleGraphValue.Price(Terms.FixedSum)),
+            Daily = Requests.Skip(1).Select(day => new { Request = day, Ticks = Terms.DailyTicks[day] }).ToArray()
+        };
+
+        internal override ScheduleGraphValue Evaluate(GraphInputs<ScheduleGraphValue> inputs, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var marks = new Dictionary<CurveRequest, ExactUnitPrice>(Inputs.Length);
+            for (var i = 0; i < Inputs.Length; i++)
+                marks.Add(Requests[i], ((ScheduleGraphValue.Price)inputs.Get(Inputs[i])).Value);
+            return new ScheduleGraphValue.Price(Terms.Price(request => marks[request]));
+        }
+    }
+
+    internal SchedulePriceNode WholeMonthPrice(MonthlyResidual residual, CurveBuild scenario)
+    {
+        ImmutableArray<CurveRequest> requests = [residual.Month, .. residual.DailyTicks.Keys
+            .OrderBy(r => r.Curve.Code, StringComparer.Ordinal).ThenBy(r => r.Contract.Id)];
+        var nodes = ImmutableArray.CreateBuilder<int>(requests.Length);
+        foreach (var request in requests)
+        {
+            if (!scenario.PricingBindings.TryGetValue(request, out var point))
+                throw ScheduleGraph.Error("risk_dependency", "A whole-month quote has no admitted connected price binding.");
+            var price = Price(point);
+            if (price.Unit != residual.FixedSum.Unit)
+                throw ScheduleGraph.Error("unit_mismatch", "All prices in a whole-month calculation require the same unit.");
+            nodes.Add(price.Index);
+        }
+        return new(owner, Append(new WholeMonthOperation(residual, requests, nodes.MoveToImmutable())), residual.FixedSum.Unit);
     }
 }

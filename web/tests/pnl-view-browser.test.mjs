@@ -821,3 +821,20 @@ test('sticky-moneyness P&L report formats 30-digit vol decimals, huge Greek rati
  assert.equal(decayText,'-1,836.682');
  assert.equal(decayTitle,'-1836.68237404654315');
 }));
+
+test('operator-supplied amounts have separate daily lines outside the economic bridge',browser,()=>withBrowserPage('<link rel="stylesheet" href="/app.css"><div id="host"></div>',async evaluate=>{
+ await evaluate(setup);
+ await evaluate(`const stated=report.positions[3];stated.values.operatorSupplied=report.totals[0].values.operatorSupplied=money(65);
+  stated.operatorLines=[{operatingDate:'2020-11-30',label:'Uplift',revision:2,stated:money(125),amount:money(75)},
+   {operatingDate:'2020-11-30',label:'Make-whole',revision:1,stated:money(-10),amount:money(-10)}];run()`);
+ assert.equal(await evaluate("texts('.pnl-metrics > div').find(t=>t.startsWith('Operator supplied'))"),'Operator supplied, outside economic P&L65');
+ assert.deepEqual(await evaluate("rows('.pnl-operator tbody tr')"),[
+  ['TR-2 · IN-4','2020-11-30','Uplift','2','125','75'],['TR-2 · IN-4','2020-11-30','Make-whole','1','-10','-10']]);
+ assert.match(await evaluate("document.querySelector('.pnl-operator').textContent"),/not estimated/i);
+ assert.equal(await evaluate("rows('.pnl-positions tbody tr').at(-1)[0]"),'TR-2 · IN-4');
+ assert.deepEqual(await evaluate("rows('.pnl-bridge tbody tr').at(-1)"),['Economic P&L','10']);
+ for(const skin of ['daybreak','foundry','energy'])for(const tone of ['light','dark']){
+  await evaluate(`Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'})`);
+  assert.deepEqual(await evaluate(`(${themeAudit})(document.querySelector('.pnl-operator'),${tone==='dark'?0.2:1})`),{grounds:[],text:[]});
+ }
+}));

@@ -119,3 +119,24 @@ test('thermal Side contract choices follow the selected facility inlet and outle
  })()`);
  assert.deepEqual(values,['Choose…','south']);
 }));
+
+test('only thermal fuel offers a dated strip and multiple contracts give one curve choice',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupOperatingSideCards}=await import('/structured-power-sides-view.js');
+  const host=document.createElement('div');document.body.append(host);
+  const catalog={compositionImplementation:'operating_side_composition_v2',maximumSides:8,quotes:[],
+   sideChoices:['energy','fuel'].map(q=>({kind:'thermal',code:q==='fuel'?'consumption_fuel':'energy_output',quantityKind:q,label:q,allowedKinds:['delivery']})),
+   priceContracts:['first','second'].map(contractId=>({contractId,curveCode:'gas',quoteCode:'gas_quote',quantityCode:'fuel',currencyCode:'usd',label:contractId}))};
+  const cards=setupOperatingSideCards(host,{catalog:()=>catalog,context:()=>({kind:'thermal',energy:'mwh',fuel:'fuel',currency:'usd'}),changed:()=>{}});
+  cards.setEnabled(true);host.querySelector('button').click();
+  const field=text=>[...host.querySelectorAll('label')].find(l=>l.firstChild.textContent===text).querySelector('select');
+  const set=(text,value)=>{field(text).value=value;field(text).dispatchEvent(new Event('change',{bubbles:true}));};
+  const mode='gas_day_0900_central_v1';
+  set('Quantity source','consumption_fuel');set('Side kind','delivery');set('Pricing',mode);
+  const select=field('Gas-day fuel curve');select.selectedIndex=1;
+  const count=select.options.length,price=cards.capture()[0].price;
+  set('Quantity source','energy_output');
+  return {count,price,cleared:field('Pricing').value===''&&select.value===''&&select.disabled};
+ })()`);
+ assert.deepEqual(result,{count:2,price:{mode:'gas_day_0900_central_v1',quoteCode:'gas_quote',curveCode:'gas',fixedPrice:null,contractId:null},cleared:true});
+}));

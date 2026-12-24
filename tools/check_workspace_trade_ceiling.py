@@ -1,11 +1,23 @@
 """Qualify the workspace ceiling upgrade without altering booking authority or other behavior."""
 import json
+from collections.abc import Callable
+
 from check_reference_editing import main
 from check_fact_anchor_upgrade import run_checks as check_upgrade_guard
 from assistant_context import migration_body
 
 OLD = '(SELECT count(*) FROM trading.trades WHERE catalog_id=catalog)>=256'
 NEW = '(SELECT count(*) FROM trading.trades WHERE catalog_id=catalog)>=100000'
+# 0562 later refuses a PPA on an asset whose location a generation position already holds.
+# State that text here in full, so any other change to a booking path still fails.
+PPA = 'security.save_ppa_booking(uuid,uuid,jsonb)'
+PPA_RETAINED = 'instrument=security.retain_ppa_terms(catalog,terms,publication,executed,operation);'
+PPA_GENERATION_GUARD = '''
+  IF EXISTS(SELECT 1 FROM trading.ppa_instrument_assets x
+   JOIN market_data.generation_assets a ON(a.catalog_id,a.revision_id,a.code)=(x.catalog_id,x.definition_revision_id,x.asset_code)
+   JOIN trading.iso_generation_instruments g ON(g.catalog_id,g.reference_catalog_id,g.resource)=(a.catalog_id,a.reference_catalog_id,a.location_code)
+   WHERE(x.catalog_id,x.instrument_id)=(catalog,instrument))
+  THEN RAISE EXCEPTION 'iso_generation_ppa';END IF;'''
 baseline = {}
 audit_tested = False
 
@@ -58,18 +70,31 @@ def before(query, migration):
         audit_tested = True
 
 
-def checks(query, manifest):
-    assert audit_tested, 'The post-upgrade ceiling audit must run'
+def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
+    """Compare every installed booking function with its reviewed definition."""
+    assert audit_tested, "The post-upgrade ceiling audit must run"
     actual = inventory(query, "strpos(p.prosrc,'" + NEW + "')>0")
-    assert set(actual) == set(baseline), 'Ceiling upgrade changed the target function inventory'
+    assert set(actual) == set(baseline), (
+        "Ceiling upgrade changed the target function inventory"
+    )
     for signature, prior in baseline.items():
-        assert prior['definition'].count(OLD) == 1
-        expected = {**prior, 'definition': prior['definition'].replace(OLD, NEW)}
-        expected.pop('digest')
-        observed = {k:v for k,v in actual[signature].items() if k != 'digest'}
+        assert prior["definition"].count(OLD) == 1
+        definition = prior["definition"].replace(OLD, NEW)
+        if signature == PPA:
+            assert definition.count(PPA_RETAINED) == 1
+            definition = definition.replace(
+                PPA_RETAINED, PPA_RETAINED + PPA_GENERATION_GUARD
+            )
+        expected = {**prior, "definition": definition}
+        expected.pop("digest")
+        observed = {k: v for k, v in actual[signature].items() if k != "digest"}
         assert observed == expected, signature
     assert inventory(query, "strpos(p.prosrc,'" + OLD + "')>0") == {}
-    print('PASS workspace ceiling changes only the stated bound in every installed booking function, preserving authority and metadata', flush=True)
+    print(
+        "PASS workspace ceiling changes only the stated bound in every installed booking function, preserving authority and metadata; "
+        "only the PPA path differs further, by its generation guard (0562)",
+        flush=True,
+    )
 
 
 if __name__ == '__main__':

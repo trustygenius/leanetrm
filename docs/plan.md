@@ -1473,7 +1473,12 @@ D380 defines the bounded [booked power close comparison](power-booked-roll.md).
 Native numerical checks, owned HTTP checks and an isolated populated preview
 qualify Friday/Monday fixing, forward marks, correction replay and ordinary
 Blotter parity. Cash/invoices, physical accounting, worker graph
-replay, observed ISO releases/finality and residual recalibration remain separate.
+replay and observed ISO releases/finality remain separate.
+
+[Flat power curves](power-curve-composition.md#monthly-quote-convention)
+retain an explicit balance-of-month or whole-month convention through save,
+publication and location valuation. Whole-month quotes support nested daily
+marks and hourly fixings on complete products.
 
 D391 adds contract observation terms to custom curves, implemented locally with
 managed, stock PostgreSQL, HTTP and browser checks on one synthetic crude fixture.
@@ -3323,6 +3328,15 @@ The continuation implements saved trading and hedging plus durable REC inventory
    certified historical reads. Preserve native Instrument/Side PV and existing
    physical delivery ownership; pin physical facility versions and explicit plan
    state/quantities without turning a forecast into an actual.
+   On this branch, thermal rights can be booked on published IANA clocks.
+   The saved schedule and extrinsic scenarios preserve 23- and 25-hour days.
+   Battery and solar bookings still require fixed UTC. The
+   [saved thermal toll delivery report](structured-power-trading.md#saved-thermal-toll-delivery)
+   reconciles awards, readings, measured fuel, selected supply and monthly
+   charges. Remaining work includes the live handoff in operating Sides,
+   portfolio, risk and extrinsic valuation, purchase valuation and accounting.
+   Keep the delivery-start guard in ordinary valuation until those paths
+   reconcile energy and cash across all three trades.
 2. Price saved rights and separately booked financial hedges under one captured
    market/scenario context. Report gross sides, separate base measures and
    operating/hedge/net price changes using ordinary holdings; hedges do not
@@ -4300,18 +4314,19 @@ first publication commits.
 Implemented bounded support includes published product splices, daily-to-monthly
 location lookups, curve-owned hourly captures, sparse TOU demand, explicit DA
 release replay, activation-owned actual history, booked native Side valuation,
-firm hourly MW profiles and daily additive price shapes. The close comparison
-separates fixing, remaining forward marks and capture corrections. Daily
-sections deliver the selected product's own peak hours (D638). For prices
-published after delivery, an output can hold an ended hour's live mark until a
-stated number of minutes has passed, and the one-day delivery settlement can
-settle named collected intervals of a day that is not yet complete (D639).
-The captured-price product inspection reports the mean of daily averages as
-well as the pooled-hour mean (D640).
+firm hourly MW profiles and daily additive price shapes. Flat monthly products
+can preserve their quoted average after daily marks and hourly fixings. The
+close comparison separates fixing, remaining forward marks and capture
+corrections. Daily sections deliver the selected product's own peak hours
+(D638). For prices published after delivery, an output can hold an ended hour's
+live mark until a stated number of minutes has passed, and the one-day delivery
+settlement can settle named collected intervals of a day that is not yet
+complete (D639). The captured-price product inspection reports the mean of
+daily averages as well as the pooled-hour mean (D640).
 
 See [supported behavior and limits](power-curve-composition.md) and
 [the booked numerical examples](power-booked-roll.md). Monthly shaping,
-residual/nested calibration, subhourly graph products, an hourly profile editor,
+overlapping quotes across products, subhourly graph products, an hourly profile editor,
 graph worker execution, ISO finality integration and cash/accounting remain
 separate work. An affine compiled optimization remains unmeasured. Also
 remaining: a due rule that follows a market operator's publication timetable
@@ -4753,4 +4768,4 @@ executable PJM and ERCOT acceptance suites:
 | 1a | Scheduled PJM component LMP (energy, congestion, loss) and ERCOT settlement point price collection for operator-linked component sources through the fenced power collector | Implemented on branch `claude/iso-component-collection` (D581, migration `0546_iso_component_collection.sql`; [contract](iso-topology-and-lmp.md#4a-scheduled-component-collection-d581)); pending review, merge and deployment |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
-| 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
+| 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | [PJM generation](iso-generation.md) on this branch (D610, Core 0561, Power 0562–0565 and 0567) covers booking, receipt-controlled interval facts, cutoff replay, unpaid revenue in the blotter and portfolio, open deviation risk, daily determinations, line adjustments and a monthly settlement read with settled basis, trading P&L across monthly payment dates and separate operator-supplied amounts. The fuel API compares commitments, cuts and hourly metered burn with selected gas-day receipts. Intraday gas shaping, receipt of funds, other markets and IBTs remain open. |

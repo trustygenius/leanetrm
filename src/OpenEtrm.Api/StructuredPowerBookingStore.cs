@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Trading;
+using OpenEtrm.MarketData.Power.Structured;
 
 namespace OpenEtrm.Api;
 
@@ -41,12 +42,19 @@ public sealed partial class StructuredPowerBookingStore(PreviewDatabase database
         var canonical=CanonicalPlan(request.Plan);
         var identity=new Guid(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{
             Catalog,facility.Id,facility.Version,Plan=canonical},Json))).AsSpan(0,16));
-        var prepared=StructuredPowerPreview.Prepare(data,frame,facility,knownAt,request.Plan,identity);
-        var clock=data.References["clock_rules"].Single(row=>row.Text("code")==prepared.Resolved.Clock.Code);
-        if(clock.Text("kind")!="fixed_offset"||clock.Number("fixed_offset_seconds")!=default)
-            throw new MarketDataException("operating_booking_clock","Saved operating-right booking for this clock requires separately qualified native grid admission.");
-        if(prepared.Grid[0].Start<=frame.At)throw new MarketDataException("operating_delivery_lifecycle","Only an unstarted complete supplied-plan horizon can be booked.");
-        return new(request,prepared,JsonSerializer.Serialize(request,Json));
+        return PreparePlan(data,frame,facility,knownAt,request,identity);
+    }
+
+    internal static StructuredPowerBookingPrepared PreparePlan(PreviewData data, InputFrame frame,
+        StructuredPowerFacilityVersion facility, DateTimeOffset knownAt, StructuredPowerBookRequest request, Guid identity)
+    {
+        var clock = StructuredPowerPreview.Reference(data, "clock_rules", facility.Terms.ClockCode);
+        if (!StructuredPowerPreview.SupportsBookingClock(data, facility.Terms.Kind, clock))
+            throw new MarketDataException("operating_booking_clock", "Select a fixed UTC clock or a published IANA clock for a thermal plan.");
+        var prepared = StructuredPowerPreview.Prepare(data, frame, facility, knownAt, request.Plan, identity);
+        if (prepared.Grid[0].Start <= frame.At)
+            throw new MarketDataException("operating_delivery_lifecycle", "Only an unstarted complete supplied-plan horizon can be booked.");
+        return new(request, prepared, JsonSerializer.Serialize(request, Json));
     }
 
     // Economic identity excludes calculation coordinates and market levels. All
@@ -271,5 +279,30 @@ public sealed partial class StructuredPowerBookingStore
         }
         return new(StructuredPowerPreview.RemainingValueMeasure,StructuredPowerPreview.RightHolderPerspective,position.Currency,
             new(ExactDecimal.Parse("1"),position.Quantity),total,sides.ToImmutable(),BookedSideEvaluation.NumericalPolicy);
+    }
+}
+
+// Rebuild only the retained physical plan. Delivery has its own revenue handoff
+// and must never run the unstarted operating-right valuation on elapsed hours.
+public static partial class StructuredPowerPreview
+{
+    internal static ThermalTollResult DeliveryPlan(PreviewData data, StructuredPowerFacilityVersion facility,
+        StructuredPowerPreviewRequest plan)
+    {
+        var resolved = ResolveTerms(data, facility.Terms, Instant(facility.EffectiveFrom), Instant(facility.EffectiveTo));
+        if (resolved.Thermal is null || plan.ThermalState is not { } state ||
+            plan.Valuation is not { Perspective: RightHolderPerspective, AccessPrice: null } ||
+            state.TerminalPolicy != "require_minimum_times_satisfied")
+            throw Error("thermal_toll_delivery", "Choose a saved thermal holder without a one-time access fee.");
+        var grid = Grid(resolved, plan.Grid, plan.ThermalDispatch.Length);
+        var fuel = Fuel(state.GuaranteedHeatRate, state.GuaranteedNoLoadFuelPerHour, state.GuaranteedStartupFuel,
+            resolved.Fuel!, resolved.Energy);
+        var terms = new ThermalTollTerms(resolved.Thermal, fuel, ThermalTerminalPolicy.RequireMinimumTimesSatisfied,
+            state.NumericalPolicy);
+        var opening = new ThermalInitialState(Instant(state.At), Commitment(state.Commitment), Minutes(state.ElapsedMinutes),
+            Q(state.PreviousOutputMw, resolved.Power!), state.StartsUsed);
+        return ThermalToll.Evaluate(terms, opening, [.. plan.ThermalDispatch.Select((x, i) =>
+            new ThermalDispatchInterval(grid[i], Commitment(x.Commitment), Q(x.OutputMw, resolved.Power!),
+                Q(x.AvailableMw, resolved.Power!), x.StartupInstructionAt is { } at ? Instant(at) : null))]);
     }
 }

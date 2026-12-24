@@ -66,6 +66,10 @@ export class StructuredPowerPendingStore {
 export type OperatingPriceContract={curveCode:string;contractId:string;quoteCode:string;quantityCode:string;currencyCode:string;deliveryFrom:string;deliveryTo:string;label:string;definitionRevisionId:string;curveName?:string;priceUnitLabel?:string};
 export function operatingPrice(mode:string,quoteCode:string,fixedPrice:string,selected:Pick<OperatingPriceContract,'curveCode'|'contractId'|'quoteCode'>|null){
  if(mode==='fixed')return {mode,quoteCode,fixedPrice,curveCode:null,contractId:null};
+ if(mode==='gas_day_0900_central_v1'){
+  if(!selected?.curveCode||!selected.quoteCode)throw Error('Select a dated fuel curve for this side.');
+  return {mode,quoteCode:selected.quoteCode,fixedPrice:null,curveCode:selected.curveCode,contractId:null};
+ }
  if(mode==='selected_contract_flat_v1'){
   if(!selected)throw Error('Select an exact market contract for this side.');
   return {mode,quoteCode:selected.quoteCode,fixedPrice:null,curveCode:selected.curveCode,contractId:selected.contractId};
