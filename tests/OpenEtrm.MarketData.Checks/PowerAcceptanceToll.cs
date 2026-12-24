@@ -1,11 +1,18 @@
+using System.Collections.Immutable;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Power.Structured;
+using OpenEtrm.MarketData.Risk;
+using OpenEtrm.MarketData.Trading;
+using OpenEtrm.Shared.Temporal;
 using static PpaAcceptanceFixture;
 
 internal sealed partial class PowerAcceptanceChecks
 {
     private void Toll()
     {
+        TollFeesAndWriter();
+
         Check("TL-08: available capacity limits generation to 400 MW", () =>
         {
             var result = Dispatch(Plant(), [50], availableMw: "400");
@@ -155,6 +162,128 @@ internal sealed partial class PowerAcceptanceChecks
             try { BookedToll(TollPolicies()[0], plant, 2, "0.5"); }
             catch (MarketDataException error) when (error.Code == "thermal_toll_extrinsic_terms") { return; }
             throw new InvalidOperationException("Expected refusal of a half-hour notice on an hourly grid.");
+        });
+    }
+
+    private void TollFeesAndWriter()
+    {
+        var payment = new PaymentRule(PaymentFrequency.Monthly, PaymentDateRule.DaysAfterPeriodEnd, 10, null,
+            PaymentDayBasis.CalendarDays, null, DateRoll.Unadjusted, null, PaymentRule.Implementation);
+        var capacity = new ThermalTollMonthlyCapacityFee(new(D("1000000"), thermal.Currency), payment);
+        ThermalTollExtrinsicInstrument Right(ThermalTollPerspective perspective, ThermalTollMonthlyCapacityFee? fee,
+            string available = "500", string volatility = "0", ThermalTollExtrinsicPolicy? policy = null,
+            ImmutableArray<ThermalTollFixedFeeItem> fixedFees = default)
+        {
+            var (grid, plan, initial) = thermal.BuildHorizon(2, availableMw: _ => available);
+            return ThermalTollExtrinsicInstrument.Compose(Guid.NewGuid(), Plant(), initial, plan,
+                thermal.RightSpec, thermal.PowerQuote, thermal.FuelQuote, "consumption", D("3"), grid,
+                fixedFees.IsDefault ? [] : fixedFees, policy ?? TollPolicies()[0], thermal.Marks(volatility, "0", "0"),
+                perspective, fee);
+        }
+
+        Check("TL-03: the full monthly toll is due during dispatch, derating and outage", () =>
+        {
+            foreach (var (mw, mwh, net) in new[] { ("500", "1000", "-981000"), ("400", "800", "-984800"), ("0", "0", "-1000000") })
+            {
+                var right = Right(ThermalTollPerspective.Holder, capacity, mw);
+                var detail = thermal.Evaluate(right);
+                Equal(D(mwh), detail.ExpectedTotalEnergyMwh, "generation");
+                Equal("-1000000", detail.AccessFeePresentValue.ToExactString(), "monthly fee");
+                Equal("-1000000", detail.SuppliedPlanPresentValue.ToExactString(), "idle supplied plan");
+                Equal(net, detail.TotalPresentValue.ToExactString(), "two hours at a 19 per MWh margin");
+                Equal(net, detail.IntrinsicPresentValue.ToExactString(), "intrinsic net of fee");
+                Equal("0", detail.ExtrinsicValue.ToExactString(), "fixed fee adds no optionality");
+            }
+        });
+
+        Check("TL-02: the writer owes the same dispatch and receives the toll across all three models", () =>
+        {
+            foreach (var policy in TollPolicies())
+            {
+                var held = Right(ThermalTollPerspective.Holder, capacity, volatility: "0.8", policy: policy);
+                var written = Right(ThermalTollPerspective.Writer, capacity, volatility: "0.8", policy: policy);
+                var holder = thermal.Evaluate(held);
+                var writer = thermal.Evaluate(written);
+                Equal(ThermalTollPerspective.Holder, held.Perspective, "holder perspective");
+                Equal(ThermalTollPerspective.Writer, written.Perspective, "writer perspective");
+                Equal(false, held.EconomicIdentity == written.EconomicIdentity, "membership direction");
+                Equal(true, writer.ExpectedIntervals.SequenceEqual(holder.ExpectedIntervals), "physical obligations");
+                Equal(holder.ExpectedTotalFuel, writer.ExpectedTotalFuel, "fuel requirement");
+                Equal(holder.ExpectedTotalStarts, writer.ExpectedTotalStarts, "start requirement");
+                Equal(true, writer.ExpectedTotalEnergyMwh.Sign > 0, "writer serves the holder's dispatch");
+                Equal("1000000", writer.AccessFeePresentValue.ToExactString(), "fee received");
+                Equal("1000000", writer.SuppliedPlanPresentValue.ToExactString(), "idle writer");
+                Equal("-19000", writer.IntrinsicOperatingPresentValue.ToExactString(), "intrinsic operating obligation");
+                Equal("981000", writer.IntrinsicPresentValue.ToExactString(), "writer intrinsic");
+                Equal("0", writer.OperatingPresentValue.Add(holder.OperatingPresentValue).ToExactString(), "operating PV");
+                Equal("0", writer.ExtrinsicValue.Add(holder.ExtrinsicValue).ToExactString(), "extrinsic PV");
+                Equal("0", writer.TotalPresentValue.Add(holder.TotalPresentValue).ToExactString(), "total PV");
+            }
+        });
+
+        Check("TL-02: signed memberships and valuation detail agree with discounted one-off and monthly fees", () =>
+        {
+            var writer = Right(ThermalTollPerspective.Writer, capacity, fixedFees:
+                [new("access", D("-1"), D("500"), At("2041-01-01T00:00:00Z"), ValueTimingKind.UtcPaymentDay)]);
+            var setup = new ValuationSetup(ValuationMeasure.PresentValue, ImmutableDictionary<Guid, FuturesMarketBinding>.Empty,
+                new ExplicitDiscounting(D("0.9"), DiscountFactorSource.Explicit));
+            var portfolio = ValuationPortfolio.FromTrades(
+                [new Trade(Guid.NewGuid(), Guid.NewGuid(), [new TradeInstrument(Guid.NewGuid(), writer, writer.UnitQuantity)])], setup);
+            var risk = RiskEngine.Prepare(thermal.Model, thermal.Snapshot, [portfolio]);
+            var context = new UnitValuationContext(thermal.Snapshot, setup, risk.Market.Pricing, risk.Contracts[0][0]).SideContext();
+            var value = writer.PV(context);
+            Equal("-17100", value.Sides[0].Contribution.ToExactString(), "dispatch obligation");
+            Equal("900450", value.Sides[1].Contribution.ToExactString(), "both fees");
+            Equal("883350", value.PresentValue.ToExactString(), "discounted PV");
+            Equal(value.PresentValue, writer.EvaluateDetail(context).TotalPresentValue, "detail");
+            Equal("-19000", thermal.Evaluate(Right(ThermalTollPerspective.Writer, null)).TotalPresentValue.ToExactString(),
+                "writer without fees");
+        });
+
+        Check("TL-02: a running supplied plan obliges the writer even with no further starts", () =>
+        {
+            var (grid, plan, initial) = thermal.BuildHorizon(2, ThermalCommitment.Online,
+                previousOutput: "400", availableMw: _ => "500");
+            var writer = ThermalTollExtrinsicInstrument.Compose(Guid.NewGuid(), Plant() with { MaximumStarts = 0 },
+                initial, plan, thermal.RightSpec, thermal.PowerQuote, thermal.FuelQuote, "consumption", D("3"),
+                grid, [], TollPolicies()[0], thermal.Marks("0", "0", "0"), ThermalTollPerspective.Writer, capacity);
+            var detail = thermal.Evaluate(writer);
+            Equal("984800", detail.SuppliedPlanPresentValue.ToExactString(), "writer supplies 800 MWh");
+            Equal("981000", detail.TotalPresentValue.ToExactString(), "holder dispatches 1,000 MWh");
+            Equal(D("0"), detail.ExpectedTotalStarts, "no new starts");
+        });
+
+        Check("TL-03: one payment per operating month, including partial months", () =>
+        {
+            // All four intervals start in February UTC, straddling midnight in New York.
+            var plant = Plant() with { Clock = thermal.Fixture.R("eastern"), OperatingClock = EasternClock() };
+            var hours = PowerHours.Compile(new(2041, 1, 31), new(2041, 2, 2), plant.OperatingClock,
+                TimeOfUse.All(60), [], 60).Skip(22).Take(4).Select(h => h.Delivery).ToArray();
+            var (grid, plan, initial) = thermal.BuildHorizon(4, availableMw: _ => "500");
+            var right = ThermalTollExtrinsicInstrument.Compose(Guid.NewGuid(), plant, initial with { At = hours[0].Start },
+                [.. plan.Select((r, i) => r with { Interval = hours[i] })], thermal.RightSpec, thermal.PowerQuote,
+                thermal.FuelQuote, "consumption", D("3"), [.. grid.Select((r, i) => r with { Interval = hours[i] })],
+                [], TollPolicies()[0], null, ThermalTollPerspective.Holder, capacity);
+            var fees = right.AccessFeeSide!.Fees;
+            Equal(2, fees.Length, "monthly payments");
+            Equal(At("2041-02-10T00:00:00Z"), fees[0].PaymentAt, "January due date");
+            Equal(At("2041-03-10T00:00:00Z"), fees[1].PaymentAt, "February due date");
+            foreach (var fee in fees)
+            {
+                Equal(ValueTimingKind.UtcPaymentDay, fee.Timing, "contractual payment day");
+                Equal(D("-1000000"), fee.Amount * fee.Coefficient, "full fee per month");
+            }
+        });
+
+        Check("TL-02/TL-03: refuse an unknown party or invalid monthly payment terms", () =>
+        {
+            Refused("thermal_toll_extrinsic_terms", () => Right(default, capacity));
+            Refused("thermal_toll_extrinsic_terms", () => Right(ThermalTollPerspective.Holder, capacity with { Amount = null! }));
+            Refused("thermal_toll_extrinsic_terms", () => Right(ThermalTollPerspective.Writer, capacity with { Payment = null! }));
+            Refused("thermal_toll_extrinsic_terms", () => Right(ThermalTollPerspective.Holder,
+                capacity with { Amount = new(D("-1"), thermal.Currency) }));
+            Refused("thermal_toll_extrinsic_terms", () => Right(ThermalTollPerspective.Holder,
+                capacity with { Amount = new(D("1000000"), thermal.Fixture.R("eur")) }));
         });
     }
 
