@@ -1340,7 +1340,7 @@ automatically enrolled or ready to net.
 - [Shared facility quantities, physical Side allocations and operating limits](docs/facility-quantity-ledger.md)
 - [Regional close sessions and historical-view policy](docs/regional-closes.md)
 - [Workspace assistant operations and human approval](docs/assistant-workspace.md)
-- [Ask view: full-screen assistant and usage cap](docs/ask-view.md) (decided; its setting is stored, no page uses it yet)
+- [Ask view: full-screen assistant](docs/ask-view.md) (decided; its setting is stored, no page uses it yet)
 - [Assistant digests and presentation walkthroughs](docs/assistant-walkthroughs.md)
 - [Connected-curve cutover prerequisites](docs/connected-calculation.md#adopting-the-schema-cutover)
 - [Jobs, workers and infrastructure](docs/automation.md) and [managed risk worker pools](docs/managed-risk-pool.md)

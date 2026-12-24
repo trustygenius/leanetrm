@@ -25,8 +25,8 @@ sequence is in §12; the checkpoint history below records how the current slice
 was assembled. The older tool/page inventory and direct curve-save description
 are historical contracts; the workspace extension records current admission and
 human-approved commands. Cards/Show card and agent notes remain unimplemented.
-The [Ask view](ask-view.md) (D641, D643) decides a full-screen form of the panel
-and a usage cap. Its installation record is stored; no page uses it yet.
+The [Ask view](ask-view.md) (D641) decides a full-screen form of the panel. Its
+installation record is stored; no page uses it yet.
 
 The following checkpoint history describes the original phase-1 implementation;
 references to saved context objects are superseded by the
@@ -183,7 +183,7 @@ xAI, Meta, DeepSeek and self-hosted local models) through four protocol adapters
 
 **Non-goals:** agent notes (phase 2) and any hosted operation (phase 3); day-over-day
 or period P&L comparison and P&L explain (D77, O12), the next slice; monthly spending
-caps, a later slice decided in D643 (phase 1 bounds cost per turn and by concurrency); sensitivities
+caps, a later slice (phase 1 bounds cost per turn and by concurrency); sensitivities
 and other calculations; agents that change business state; tools beyond the fixed set,
 external tool servers and sub-agents; agent-written code (architecture §12); embedded
 page views; HTML, links or images in answer text (tables, D247, are drawn); paging of tool reads;
