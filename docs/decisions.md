@@ -16046,8 +16046,10 @@ openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
   [pilot operations guide](hosted-pilot.md#startup-notice-generation-series-and-facility-activity-d577-d610-migrations-05690571)
   records its transition. Refuse a lead that is not a whole number of dispatch
   intervals instead of rounding it to another decision time. Keep the work limit
-  of the lattice models and state the horizons it allows for a short lead: a
-  higher limit would let one request exceed the API's time limit.
+  of the lattice models and state the horizons it allows for a short lead. With
+  the limit lifted, the two-factor lattice took 8.0 seconds for one week at a
+  one-hour lead and 0.6 seconds for each of about a dozen repricings behind the
+  Greeks, which together reach the API's 15-second limit.
 - **Upgrade path (D541).** Migration
   `0542_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
   `0541`, backfills zero rows, touches zero existing tables or functions, and
