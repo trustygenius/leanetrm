@@ -1212,6 +1212,18 @@ def run_checks(
         suite="ppa",
     )
     preview_check(
+        "PJM thermal operating week through corrected settlement (E2E-04)",
+        [
+            sys.executable,
+            "tools/check_e2e_04_operating_week.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
         "ISO virtuals & convergence bids (INC/DEC/UTC/ERCOT DAM PTP), DST slots, RiskEngine/Worker parity, award intake and browser",
         [
             *preview,
