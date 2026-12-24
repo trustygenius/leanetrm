@@ -86,6 +86,188 @@ internal sealed partial class PowerAcceptanceChecks
         });
 
         FinancialSwaps(january, peak, ReplayAt);
+        WholeMonthQuotes(january, peak, market);
+    }
+
+    private void WholeMonthQuotes(PpaAcceptanceFixture f, DeliveryHours peak, MarketInputs market)
+    {
+        var at = market.Snapshot.ValuationAt;
+        var key = f.C("synthetic_energy");
+        IntervalBlockDefinition Block(CurveKey source, BlockMembership membership) =>
+            new(source, membership, peak.Peak, [market.Model.ContractDefinition(market.Curves[source].Dependencies(f.Month).Single().Contract)]);
+        var monthly = Block(key, BlockMembership.Peak);
+        var offPeak = Block(f.C("synthetic_hub"), BlockMembership.OffPeak);
+        var curve = new FlatIntervalCurve(key, f.EnergyPrice, new(f.Clock, 60, peak.Holidays), [monthly, offPeak], FlatIntervalCurve.WholeMonth)
+        {
+            ActualRule = new("interval_end", 0, IntervalActualRule.SupportedVersion)
+        };
+        var profile = new ContractProfileQuantity(f.Clock, 60, peak, f.Capacity, f.Energy).Rows(f.Month);
+        var fixedHours = profile.Take(80).Select(r => new IntervalActual(r.Interval.Start, r.Interval.End,
+            new(D("90"), f.EnergyPrice), at, Guid.NewGuid(), 1)).ToArray();
+        PreparedCurve Prepare(FlatIntervalCurve definition, IntervalActual[] actuals) =>
+            PreparedCurve.Prepare(definition, [(f.From, f.To)], [], actuals, at, at);
+        ImmutableArray<IntervalPriceResolution> Prices(PreparedCurve prepared) =>
+            new IntervalPriceResolver(market.Build, new Dictionary<CurveKey, PreparedCurve> { [key] = prepared }).Prices(key, f.Month);
+
+        static void Reject(string code, Action operation)
+        {
+            try { operation(); }
+            catch (MarketDataException e) when (e.Code == code) { return; }
+            throw new InvalidOperationException($"Expected {code}.");
+        }
+
+        string Spread(ImmutableArray<IntervalPriceResolution> prices)
+        {
+            var byStart = prices.ToDictionary(p => p.Start);
+            var strike = ExactUnitPrice.Parse("50", f.EnergyPrice);
+            return profile.Select(r => r.PerUnit.Scale(D("50")).Times(byStart[r.Interval.Start].Price!.Subtract(strike)))
+                .Aggregate((a, b) => a.Add(b)).ToExactString();
+        }
+
+        void JanuaryValue(ImmutableArray<IntervalPriceResolution> prices, IntervalPriceState firstWeek)
+        {
+            var byStart = prices.ToDictionary(p => p.Start);
+            var selected = profile.Select(r => byStart[r.Interval.Start]).ToArray();
+            Equal(320, selected.Length, "eligible peak hours");
+            Equal(80, selected.Take(80).Count(p => p.State == firstWeek && p.Price!.ToExactString() == "90"), "first five days");
+            Equal(240, selected.Skip(80).Count(p => p.State == IntervalPriceState.Projected && p.Price!.ToExactString() == "50"),
+                "remaining fifteen days");
+            var mean = selected.Select(p => p.Price!).Aggregate((a, b) => a.Add(b)).Divide(320);
+            Equal("60", mean.ToExactString(), "reconstructed January peak");
+            Equal("160000", Spread(prices), "50 MW January spread");
+        }
+
+        Check("SW-13: five fixed peak days preserve the whole-month price and leave off-peak unchanged", () =>
+        {
+            var prices = Prices(Prepare(curve, fixedHours));
+            JanuaryValue(prices, IntervalPriceState.Actual);
+            Equal(424, prices.Count(p => p.Price!.ToExactString() == "30"), "independent off-peak hours");
+            Equal(80, prices.Count(p => p.Actual is not null && p.ForwardLineage.IsEmpty), "fixed hours without forward risk");
+            Equal(240, prices.Count(p => p.State == IntervalPriceState.Projected && p.ConstructionSource?.Curve == key &&
+                p.Anchor is null && p.ForwardLineage.Count == 1), "residuals cannot bind directly to the unadjusted market point");
+        });
+
+        Check("SW-13 SW-22: the same 4 January fixing has two explicit quote conventions", () =>
+        {
+            var firstDay = fixedHours.Take(16).Select(a => a with { Price = new(D("80"), f.EnergyPrice) }).ToArray();
+            Equal("176000", Spread(Prices(Prepare(curve with { Policy = FlatIntervalCurve.ReplaceActuals }, firstDay))),
+                "balance-of-month forecast at 60");
+            var whole = Prices(Prepare(curve, firstDay));
+            Equal("160000", Spread(whole), "whole-month forecast at 60");
+            Equal("1120", whole.Single(p => p.Start == profile[^1].Interval.Start).Price!.Scale(D("19")).ToExactString(),
+                "exact remaining price times 19");
+        });
+
+        Check("SW-13: sparse demand still calibrates the complete peak block using only eligible fixings", () =>
+        {
+            var last = profile[^1].Interval;
+            var later = fixedHours[0] with { KnownAt = at.AddMinutes(1) };
+            var window = ImmutableArray.Create((last.Start, last.End));
+            var sparse = PreparedCurve.Prepare(curve, window, [], fixedHours, at, at);
+            Equal(1, sparse.Dependencies(f.Month).Length, "no off-peak demand");
+            Equal("50", Prices(sparse).Single().Price!.ToExactString(), "whole-month residual on one hour");
+            var hindsight = PreparedCurve.Prepare(curve, window, [], [later], at, later.KnownAt);
+            Equal("60", Prices(hindsight).Single().Price!.ToExactString(), "unreleased hour excluded");
+            var one = PreparedCurve.Prepare(curve, window, [], [fixedHours[0]], at, at);
+            Equal("19110", Prices(one).Single().Price!.Scale(D("319")).ToExactString(), "one fixed hour leaves 319");
+            var fixedOnly = PreparedCurve.Prepare(curve, [(fixedHours[0].Start, fixedHours[^1].End)], [], fixedHours, at, at);
+            Equal(false, fixedOnly.Dependencies(f.Month).Any(d => d.Curve == key), "fixed peak has no live peak input");
+            Reject("interval_actual", () => PreparedCurve.Prepare(curve, window, [], [later], at, at));
+            Reject("interval_actual_missing", () => PreparedCurve.Prepare(curve, window, [], [], fixedHours[0].End, fixedHours[0].End));
+        });
+
+        Check("SW-13: negative residuals remain exact and a fully fixed product needs no monthly mark", () =>
+        {
+            var all = profile.Select(r => new IntervalActual(r.Interval.Start, r.Interval.End,
+                new(D("90"), f.EnergyPrice), at, Guid.NewGuid(), 1)).ToArray();
+            var negative = Prices(Prepare(curve, all[..224]));
+            Equal(96, negative.Count(p => p.Price!.ToExactString() == "-10"), "six days at negative ten");
+            var fixedMonth = Prepare(curve, all);
+            Equal(offPeak.Curve, fixedMonth.Dependencies(f.Month).Single().Curve, "only off-peak remains");
+            Equal("640000", Spread(Prices(fixedMonth)), "actuals supersede the whole quote");
+        });
+
+        Check("SW-13: the repeated hour contributes to the monthly duration", () =>
+        {
+            var fall = new PpaAcceptanceFixture(month: new(2027, 11, 1));
+            var observed = fall.Market(fall.From.AddDays(-1), energy: "60", flatReplacement: true);
+            var native = (FlatIntervalCurve)observed.Curves[fall.C("synthetic_energy")].Curve;
+            var instant = observed.Snapshot.ValuationAt;
+            var sunday = fall.Hours.Where(h => h.OperatingDate.Day == 7).Select(h => new IntervalActual(h.Start, h.End,
+                new(D("89"), fall.EnergyPrice), instant, Guid.NewGuid(), 1)).ToArray();
+            var prepared = PreparedCurve.Prepare(native with { Policy = FlatIntervalCurve.WholeMonth },
+                [(fall.From, fall.To)], [], sunday, instant, instant);
+            var prices = new IntervalPriceResolver(observed.Build, new Dictionary<CurveKey, PreparedCurve> { [native.Key] = prepared })
+                .Prices(native.Key, fall.Month);
+            Equal(25, prices.Count(p => p.State == IntervalPriceState.Actual), "fixed Sunday hours");
+            Equal(696, prices.Count(p => p.Price!.Scale(D("696")).ToExactString() == "41035"), "remaining 696 hours");
+        });
+
+        var daily = new IntervalBlockDefinition(f.C("synthetic_daily"), BlockMembership.DailyPeak, monthly.Peak,
+            [.. Enumerable.Range(4, 5).Select(day => new MarketContract(new(f.Definitions, Guid.NewGuid()), ContractKind.Forward,
+                new(2027, 1, day), new(2027, 1, day + 1), f.To, null))]);
+        var nested = curve with { Blocks = [daily, monthly, offPeak] };
+        Check("SW-11 SW-13: overlapping daily forwards constrain the month and reprice the residual", () =>
+        {
+            var quote = new QuoteSpecification(f.R("synthetic_quote"), QuoteKind.Outright, f.Currency, f.Energy.Key,
+                D("1"), D("0.01"), D("0.01"), D("-10000"), D("10000"));
+            var source = f.R("synthetic_source");
+            var curves = nested.Blocks.Select(b => new Curve(b.Curve, quote.Key, f.R("synthetic_node"), f.R(b.Curve.Code),
+                new(SettlementKind.Index, f.R("synthetic_index"), null), CurveRule.Direct, [.. b.Contracts.Select(c => c.Key)],
+                [], ObservationRole.TraderMark, source, null));
+            var contracts = nested.Blocks.SelectMany(b => b.Contracts).ToArray();
+            var series = contracts.Select(c => new MarketSeries(new(f.Definitions, Guid.NewGuid()), c.Key, quote.Key, null)).ToArray();
+            var model = new CurveModel(f.Definitions, f.Reference, [f.Energy], [quote], contracts, curves, [], [], series);
+            var snapshot = market.Snapshot with
+            {
+                Id = Guid.NewGuid(),
+                Selections = [.. series.Select(s => new SelectedObservation(new(s.Key, InputUse.Variable),
+                    new(new(f.Definitions.CatalogId, Guid.NewGuid()), s.Key, source, ObservationRole.TraderMark,
+                        PublicationState.Final, at, D(daily.Contracts.Any(c => c.Key == s.Contract) ? "90" : "60"))))]
+            };
+            var prepared = Prepare(nested, []);
+            var bump = new QuoteBump(new(series[0].Key, InputUse.Variable), quote.Key, f.EnergyPrice, D("1"), QuoteBump.Convention);
+            var scenarios = model.BuildScenarios(snapshot, prepared.Dependencies(f.Month), [bump]);
+            var inputs = new Dictionary<CurveKey, PreparedCurve> { [key] = prepared };
+            var resolver = new IntervalPriceResolver(scenarios.Base, inputs);
+            var prices = resolver.Prices(key, f.Month);
+            JanuaryValue(prices, IntervalPriceState.Projected);
+            var last = profile[^1].Interval.Start;
+            Equal(6, prices.Single(p => p.Start == last).ForwardLineage.Count, "month and five daily inputs");
+            var up = new IntervalPriceResolver(scenarios.Factors.Single().Up, inputs, resolver).Prices(key, f.Month);
+            Equal("91", up.Single(p => p.Start == fixedHours[0].Start).Price!.ToExactString(), "bumped first day");
+            Equal("749", up.Single(p => p.Start == last).Price!.Scale(D("15")).ToExactString(), "exact residual times 15");
+
+            var partial = Prepare(nested, [fixedHours[0] with { Price = new(D("210"), f.EnergyPrice) }]);
+            var mixed = new IntervalPriceResolver(scenarios.Base, new Dictionary<CurveKey, PreparedCurve> { [key] = partial })
+                .Prices(key, f.Month);
+            Equal("49.5", mixed.Single(p => p.Start == last).Price!.ToExactString(), "one actual replaces one hour of daily price");
+            Equal("160000", Spread(mixed), "partial fixing preserves January");
+            var replaced = Prepare(nested, fixedHours[..16]);
+            Equal(false, replaced.Dependencies(f.Month).Any(d => d.Contract == daily.Contracts[0].Key), "fully fixed daily input removed");
+            var sparse = PreparedCurve.Prepare(nested, [(last, last.AddHours(1))], [], [], at, at);
+            Equal(6, sparse.Dependencies(f.Month).Length, "one residual hour still needs all overlapping marks");
+            var selected = new IntervalPriceResolver(scenarios.Base, new Dictionary<CurveKey, PreparedCurve> { [key] = sparse });
+            Equal("50", selected.Prices(key, f.Month).Single().Price!.ToExactString(), "daily marks outside requested hour");
+        });
+
+        Check("SW-11: ambiguous overlaps and mixed monthly policies refuse", () =>
+        {
+            var stub = monthly with { Contracts = [monthly.Contracts[0] with { DeliveryFrom = new(2027, 1, 11) }] };
+            Reject("interval_flat_policy", () => Prepare(curve with { Policy = curve.Policy + "+" + FlatIntervalCurve.ReplaceActuals }, []));
+            Reject("interval_flat_policy", () => Prepare(curve with { Blocks = [daily, stub, offPeak] }, []));
+            Reject("interval_flat_policy", () => Prepare(curve with { ActualRule = null }, []));
+            var expired = daily with { Contracts = daily.Contracts.SetItem(0, daily.Contracts[0] with { Expiry = at }) };
+            Reject("interval_flat_delivered", () => Prepare(curve with { Blocks = [expired, monthly, offPeak] }, []));
+            Reject("interval_block_partition", () => Prepare(nested with { Policy = FlatIntervalCurve.ReplaceActuals }, []));
+            Reject("interval_block_partition", () => Prepare(nested with { Blocks = [daily, daily, monthly, offPeak] }, []));
+            Reject("interval_block_partition", () => Prepare(curve with { Blocks = [monthly, monthly, offPeak] }, []));
+            var crossing = daily with { Membership = BlockMembership.All, Peak = null };
+            Reject("interval_block_partition", () => Prepare(nested with { Blocks = [crossing, monthly, offPeak] }, []));
+            var allDaily = daily with { Contracts = [.. profile.Select(p => p.Interval.OperatingDate).Distinct().Select(day =>
+                new MarketContract(new(f.Definitions, Guid.NewGuid()), ContractKind.Forward, day, day.AddDays(1), f.To, null))] };
+            Reject("interval_block_partition", () => Prepare(curve with { Blocks = [allDaily, monthly, offPeak] }, []));
+        });
     }
 
     private void FinancialSwaps(PpaAcceptanceFixture january, DeliveryHours peak, Func<DateTimeOffset, MarketInputs> replay)
