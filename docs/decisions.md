@@ -490,7 +490,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
 | D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
-| D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and spending caps a later one (decided by D643); until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
+| D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
 | D154 | Re-grant on a provider or model change; replay on the user's own access | A version that changes provider or model needs a new grant, and every grant has a maximum duration. Stored conversation content replays when the asking user can currently read its sources; replay needs no grant |
 | D155 | Keep conversation memory and one agent per conversation | Follow-ups send earlier turns as labeled history (ai-assistant.md §7.6). A conversation keeps its agent; the last explicit agent choice is a browser-local preference (D45). A background indicator and an unread History marker show turns that finished while the panel was closed |
 | D156 | Agent notes add a common notebook alongside agent notebooks | Phase 2 designs agent notebooks plus one workspace notebook that every agent can read and write. P35 records the proposed note authority; whether agent notebooks are also per user is settled with that design |
@@ -17368,22 +17368,3 @@ and lose unsaved work and the selected close on each switch; and browser storage
 the choice, which would not follow the account.
 
 [The Ask view contract](ask-view.md) gives the behaviour in full.
-
-## D643 — One usage cap per account and period, in one currency
-
-Decided on 2026-12-24. Not built. Adds the spending cap that D153 left to a later
-slice.
-
-- One versioned, audited record per workspace, edited with `ManageAgents`, states the
-  amount, the currency, a calendar day or month in a named time zone, and how many
-  calls without a recorded cost are allowed. All are required. No record means no cap.
-- The recorded model calls are the only ledger. Costs in different currencies are
-  never added, and a call without a recorded cost is never counted as zero.
-- The cap is checked when a question is admitted and before each further model call. A
-  call's cost is known only when it ends, so an account can pass the cap by at most one
-  call.
-
-Rejected: estimating a call's cost in advance to stop short of the cap, because the
-estimate would be a figure no provider reported.
-
-[The contract](ask-view.md#usage-cap-d643) states the refusals.
