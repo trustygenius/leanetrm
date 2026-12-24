@@ -27,6 +27,7 @@ public sealed record HeatRateCallTerms(
     [property: IdentityField] ImmutableArray<HeatRateCallExercise> Exercises)
 {
     public const string DailyAutomaticCash = "daily_automatic_cash_exercise_v1";
+    public const string HourlyAutomaticCash = "hourly_automatic_cash_exercise_v1";
     public const string ActualOver365 = OptionNumericalPolicies.ActualOver365FixedInstant;
     public const int MaximumExercises = 3_660;
 
@@ -38,7 +39,7 @@ public sealed record HeatRateCallTerms(
             PowerQuote.Currency != FuelQuote.Currency || PowerQuote.Multiplier.CompareTo(default) <= 0 || FuelQuote.Multiplier.CompareTo(default) <= 0 ||
             HeatRate.NumeratorQuantity != FuelQuote.Quantity || HeatRate.DenominatorQuantity != PowerQuote.Quantity ||
             Strike.Unit != PriceUnit.FromQuote(PowerQuote) || Strike.Value.CompareTo(default) < 0 ||
-            ExerciseStyle != DailyAutomaticCash || Model != KirkSpreadCall.Implementation || DayCount != ActualOver365 ||
+            ExerciseStyle is not (DailyAutomaticCash or HourlyAutomaticCash) || Model != KirkSpreadCall.Implementation || DayCount != ActualOver365 ||
             Exercises.Any(e => e is null || e.EnergyPerUnit.CompareTo(default) <= 0 || e.MarkBucket == Guid.Empty ||
                 !TradingInstant.IsSupported(e.ExerciseAt) || !TradingInstant.IsSupported(e.PaymentAt) || e.PaymentAt < e.ExerciseAt) ||
             Exercises.Zip(Exercises.Skip(1)).Any(p => p.Second.ExerciseAt < p.First.ExerciseAt || p.Second.DeliveryDay <= p.First.DeliveryDay))
@@ -112,10 +113,12 @@ public sealed record HeatRateCallSide : ValueSide
     private SidePaymentKey Payment(int ordinal) =>
         new(Id, ordinal, CallTerms.Exercises[ordinal].PaymentAt, Currency) { Timing = ValueTimingKind.Instant };
 
-    // The first installed profile values days still ahead of the clock. A day at or
-    // past its exercise instant is a determined cash amount, which this profile does not own.
+    // The forward strip only values live daily options. The trade binding owns
+    // determinations and cash, independent of the shared unit instrument.
     private ImmutableDictionary<Guid, SpreadCallMark> RequireLive(DateTimeOffset at, bool lifecycle)
     {
+        if (CallTerms.ExerciseStyle == HeatRateCallTerms.HourlyAutomaticCash)
+            throw new MarketDataException("heat_rate_call_exercise", "Hourly calls require interval prices. A block forward cannot value them.");
         if (marks is null)
             throw new MarketDataException("heat_rate_call_marks", "The strip is unpriced until its volatility and correlation marks are selected.");
         if (lifecycle)
@@ -154,7 +157,7 @@ public sealed record HeatRateCallSide : ValueSide
             var exercise = CallTerms.Exercises[n]; var mark = selected[exercise.MarkBucket];
             var years = LatticeDecimal.Parse((exercise.ExerciseAt - scope.CalculationAt).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)) / TicksPerYear;
             // The forward premium is rounded once, half-even, to the working scale before energy is applied.
-            var premium = KirkSpreadCall.UnitPrice(new(Price(inputs, exercise.Power, CallTerms.PowerQuote),
+            var premium = KirkSpreadCall.PowerUnitPrice(new(Price(inputs, exercise.Power, CallTerms.PowerQuote),
                 Price(inputs, exercise.Fuel, CallTerms.FuelQuote) * heatRate, strike, Volatility(inputs, mark.PowerVolatility),
                 Volatility(inputs, mark.FuelVolatility), LatticeDecimal.Parse(mark.Correlation), years, One)).ToExact();
             var amount = ExactMoney.FromMoney(new Money(premium, Currency)).Scale(exercise.EnergyPerUnit);
@@ -201,7 +204,9 @@ public sealed record HeatRateCallSide : ValueSide
         var powerUnit = PriceUnit.FromQuote(CallTerms.PowerQuote);
         var fuelUnit = PriceUnit.FromQuote(CallTerms.FuelQuote);
         var heatRate = DeterministicBinary64.FromExact(CallTerms.HeatRate.Value);
-        var strike = DeterministicBinary64.FromExact(CallTerms.Strike.Value);
+        var powerMultiplier = DeterministicBinary64.FromExact(powerUnit.Multiplier);
+        var fuelMultiplier = DeterministicBinary64.FromExact(fuelUnit.Multiplier);
+        var strike = DeterministicBinary64.FromExact(CallTerms.Strike.Value) * powerMultiplier;
         var ticksPerYear = 365.0 * TimeSpan.TicksPerDay;
 
         var exercises = new Binary64ExerciseSpec[CallTerms.Exercises.Length];
@@ -246,14 +251,14 @@ public sealed record HeatRateCallSide : ValueSide
                 var fVol = DeterministicBinary64.FromRatio(market.Volatility(ex.FuelVol));
                 var discount = DeterministicBinary64.FromExact(market.Discount(ex.DiscountInput).DiscountFactor);
                 var prem = DeterministicBinary64.KirkSpreadCallPrice(
-                    DeterministicBinary64.FromExact(pPrice.Value),
-                    DeterministicBinary64.FromExact(fPrice.Value) * heatRate,
+                    DeterministicBinary64.FromExact(pPrice.Value) * powerMultiplier,
+                    DeterministicBinary64.FromExact(fPrice.Value) * fuelMultiplier * heatRate,
                     strike,
                     pVol,
                     fVol,
                     ex.Correlation,
                     years,
-                    1.0);
+                    1.0, allowNonPositiveLong: true);
                 rowValues[n] = DeterministicBinary64.RequireFinite(prem * ex.EnergyPerUnit * discount, "HRCO exercise PV");
             }
             return DeterministicBinary64.CanonicalSum(rowValues);

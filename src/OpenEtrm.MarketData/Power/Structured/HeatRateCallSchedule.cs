@@ -21,6 +21,22 @@ public sealed record HeatRateCallDelivery(DateOnly From, DateOnly To, PowerClock
     QuantitySpecification Capacity, QuantitySpecification Energy);
 public sealed record HeatRateCallCurve(CurveKey Curve, ImmutableArray<MarketContract> Contracts);
 
+// Settlement retains the actual UTC grid (including both occurrences of a
+// repeated hour). A monthly forward can cover two distinct daily fuel indices.
+public sealed class HeatRateCallDay
+{
+    public HeatRateCallExercise Exercise { get; }
+    public ImmutableArray<DeliveryInterval> Intervals { get; }
+    public DateOnly? FuelIndexDay { get; }
+
+    internal HeatRateCallDay(HeatRateCallExercise exercise, ImmutableArray<DeliveryInterval> intervals, DateOnly? fuelIndexDay)
+    {
+        Exercise = exercise;
+        Intervals = intervals;
+        FuelIndexDay = fuelIndexDay;
+    }
+}
+
 // Expands a booking's delivery period into the exact exercises the Side retains.
 // Every date here is derived once, at booking; valuation never regenerates it.
 public static class HeatRateCallSchedule
@@ -30,6 +46,10 @@ public static class HeatRateCallSchedule
         OperationIdentity.For("heat_rate_call_month_bucket_v1", BucketScope, month.Year * 100 + month.Month);
 
     public static ImmutableArray<HeatRateCallExercise> Expand(HeatRateCallDelivery delivery, HeatRateCallExerciseRule exercise,
+        PaymentRule payment, HeatRateCallCurve power, HeatRateCallCurve fuel) =>
+        [.. ExpandDays(delivery, exercise, payment, power, fuel).Select(day => day.Exercise)];
+
+    public static ImmutableArray<HeatRateCallDay> ExpandDays(HeatRateCallDelivery delivery, HeatRateCallExerciseRule exercise,
         PaymentRule payment, HeatRateCallCurve power, HeatRateCallCurve fuel)
     {
         if (delivery is null || exercise is null || payment is null || power is null || fuel is null || delivery.From >= delivery.To ||
@@ -42,7 +62,7 @@ public static class HeatRateCallSchedule
         if (exercise.GasIndexLagDays is int lag && (lag < 0 || lag > delivery.From.DayNumber))
             throw Error("The gas index lag must select a valid date on or before power delivery.");
         var quantity = new ContractProfileQuantity(delivery.Clock, delivery.IntervalMinutes, delivery.Hours, delivery.Capacity, delivery.Energy);
-        var rows = ImmutableArray.CreateBuilder<HeatRateCallExercise>();
+        var rows = ImmutableArray.CreateBuilder<HeatRateCallDay>();
         for (var month = new DateOnly(delivery.From.Year, delivery.From.Month, 1); month < delivery.To; month = month.AddMonths(1))
         {
             DateTimeOffset? paymentAt = null;
@@ -53,25 +73,31 @@ public static class HeatRateCallSchedule
                 paymentAt ??= FixedSide.PaymentBoundary(payment.Generate(month, month.AddMonths(1)).Date);
                 var exerciseAt = delivery.Clock.AtLocal(PriorBusinessDay(day.Key, exercise), exercise.LocalCutoff).ToUniversalTime();
                 if (paymentAt < exerciseAt) throw Error("A day's payment cannot precede its exercise.");
-                rows.Add(new(day.Key, exerciseAt, paymentAt.Value, energy, Request(power, day.Key),
-                    FuelRequest(fuel, day, exercise), MonthBucket(month)));
+                var (fuelPrice, indexDay) = FuelRequest(fuel, day, exercise);
+                var row = new HeatRateCallExercise(day.Key, exerciseAt, paymentAt.Value, energy,
+                    Request(power, day.Key), fuelPrice, MonthBucket(month));
+                rows.Add(new(row, [.. day.Select(r => r.Interval)], indexDay));
             }
         }
         if (rows.Count == 0) throw Error("The delivery period contains no hour of the selected block.");
         return rows.ToImmutable();
     }
 
-    private static CurveRequest FuelRequest(HeatRateCallCurve fuel, IGrouping<DateOnly, UnitQuantityRow> day,
+    private static (CurveRequest Request, DateOnly? IndexDay) FuelRequest(HeatRateCallCurve fuel, IGrouping<DateOnly, UnitQuantityRow> day,
         HeatRateCallExerciseRule rule)
     {
-        if (rule.GasIndexLagDays is int lag) return Request(fuel, day.Key.AddDays(-lag));
-        if (rule.FuelGasDay is not { } gasDay) return Request(fuel, day.Key);
+        if (rule.GasIndexLagDays is int lag)
+        {
+            var date = day.Key.AddDays(-lag);
+            return (Request(fuel, date), date);
+        }
+        if (rule.FuelGasDay is not { } gasDay) return (Request(fuel, day.Key), day.Key);
 
         // A daily call retains one fuel request. Two flow dates can share a monthly
         // contract, but different contracts require an explicit daily index.
-        var requests = day.Select(row => gasDay.FlowDate(row.Interval)).Distinct()
-            .Select(date => Request(fuel, date)).Distinct().ToArray();
-        return requests.Length == 1 ? requests[0] :
+        var dates = day.Select(row => gasDay.FlowDate(row.Interval)).Distinct().ToArray();
+        var requests = dates.Select(date => Request(fuel, date)).Distinct().ToArray();
+        return requests.Length == 1 ? (requests[0], dates.Length == 1 ? dates[0] : null) :
             throw Error($"Delivery {day.Key:yyyy-MM-dd} spans different gas contracts. Specify the daily gas index lag.");
     }
 

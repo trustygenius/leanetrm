@@ -781,6 +781,11 @@ public static class DeterministicBinary64
 
     // Kirk spread call price on (long - short - strike) in deterministic_binary64_v1,
     // matching KirkSpreadCall's validation contract and non-negative variance factorization.
+    public static double KirkSpreadCallPrice(double longPrice, double shortPrice, double strike, double longVolatility,
+        double shortVolatility, double correlation, double years, double discount) =>
+        KirkSpreadCallPrice(longPrice, shortPrice, strike, longVolatility, shortVolatility, correlation, years, discount,
+            allowNonPositiveLong: false);
+
     public static double KirkSpreadCallPrice(
         double longPrice,
         double shortPrice,
@@ -789,7 +794,8 @@ public static class DeterministicBinary64
         double shortVolatility,
         double correlation,
         double years,
-        double discount)
+        double discount,
+        bool allowNonPositiveLong)
     {
         RequireFinite(longPrice, "longPrice");
         RequireFinite(shortPrice, "shortPrice");
@@ -800,12 +806,15 @@ public static class DeterministicBinary64
         RequireFinite(years, "years");
         RequireFinite(discount, "discount");
         var floor = RequireFinite(shortPrice + strike, "Kirk short plus strike");
-        if (longPrice <= 0.0 || shortPrice <= 0.0 || floor <= 0.0 || longVolatility < 0.0 || shortVolatility < 0.0 ||
+        if (shortPrice <= 0.0 || floor <= 0.0 || longVolatility < 0.0 || shortVolatility < 0.0 ||
             correlation < -1.0 || correlation > 1.0 || years <= 0.0 || discount <= 0.0)
             throw new MarketDataException("spread_option_inputs",
-                "A spread call needs positive long and short prices, a positive short price plus strike, nonnegative " +
+                "A spread call needs a positive short price, a positive short price plus strike, nonnegative " +
                 "volatilities, a correlation from -1 to 1, time remaining and a positive discount factor.");
 
+        if (longPrice <= 0.0)
+            return allowNonPositiveLong ? 0.0 :
+                throw new MarketDataException("spread_option_inputs", "A lognormal spread call requires a positive long price.");
         var intrinsicFloor = RequireFinite(discount * Math.Max(longPrice - floor, 0.0), "Kirk intrinsic floor");
         var rawShare = shortVolatility * shortPrice / floor;
         if (!double.IsFinite(rawShare))
