@@ -16023,6 +16023,17 @@ openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
   recovery across remounts, paginated Valuation policy history with live
   display-timezone refresh, and collapsible **Audit & technical details**
   preserving verbatim UUIDs and exact rationals).
+- **Operating clock amendment.** A saved thermal right follows its exact
+  facility version and sealed reference revision. Use elapsed slots between
+  captured local midnights for both supplied dispatch and stochastic valuation.
+  Count occurrences from midnight even for a partial first day. Check each
+  retained Side against the local label and occurrence, bind flat contracts
+  by operating date and assign monthly payments by operating month. Keep
+  delivery instants and payment dates in UTC. A missing or out-of-range IANA
+  capture fails admission. A fixed nonzero offset cannot substitute for it.
+  Power migration `0568_thermal_operating_clocks.sql` extends the booking
+  checks after `0567` without changing existing rows, replay identities or
+  permissions. Battery and solar rights retain fixed UTC admission.
 - **Upgrade path (D541).** Migration
   `0542_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
   `0541`, backfills zero rows, touches zero existing tables or functions, and
@@ -17344,3 +17355,100 @@ Qualification: a native check compares both statistics on a Friday of 8
 off-peak hours at 20 and a Saturday of 24 at 40 (35 pooled, 30 by day), on
 uneven prices with exact fractions, on a single day and across a 23-hour day.
 The HTTP and browser checks read the same two days through the inspection.
+
+## D610 — A standing generation position owns two energy cash flows
+
+One whole resource participates at a pricing node for a term. Booking retains
+the exact market, payment and metering rules on two positive memberships.
+The day-ahead Side sells awarded energy. The real-time Side settles the signed
+difference between native metered energy and the award share. Both use exact
+amounts, with one payment per month per Side. Only unpaid months contribute
+to value. The first supported market is PJM.
+
+An award is a revisable observation. Making each award a trade amendment
+would require an artificial trade to represent a day with no cleared energy.
+Instead, bind four existing series to the trade revision. Preserve explicit
+zero awards, independent dispatch, availability and meter readings. Keep the
+first result of each command, including unchanged files, while appending only
+changed intervals under the publication lock. Read all inputs at one knowledge
+cutoff with current authority.
+
+Until allocation has its own contract, refuse a second claim at a PPA asset's
+location whichever booking comes first. The location comparison spans reference
+revisions within one catalog. A different code for the same physical unit cannot
+be detected by that comparison. See [PJM generation](iso-generation.md) for the
+implemented boundaries and remaining work.
+
+A revision of a bound series must commit with the generation command that
+authorized it. A deferred constraint checks the receipt after both inserts,
+under the existing publication lock. This preserves ordinary edits of unbound
+series and prevents catalog import authority alone from changing a holding.
+
+Value each unpaid operating month at par, as for ISO virtuals. Keep the
+node's revenue separate from any hub hedge. Only an open deviation consumes
+a forward mark. A missing required input in an unpaid month refuses the
+valuation or risk scope with the resource, interval and reason. The blotter
+can still identify that holding. Trading P&L requires accounting facts for
+every holding, including days already removed from value.
+
+Record settlement only by explicit command after the PJM day ends. Retain
+the native lines and their evidence with every determination so that a
+correction can be explained and the earlier result can still be read.
+Within a resource day, compare the input digest with the latest receipt
+before checking time order. A repeated determination returns that receipt.
+A change appends a sequence and records the differences from its predecessor.
+A comparison node explains settled basis independently of the receipt.
+The monthly read includes paid days and identifies stale determinations.
+
+For generation the booked monthly rule fixes when revenue becomes contractual
+cash in trading P&L. This product-specific convention makes no assertion about
+funds received. Each operating day keeps the identity of its first determination
+and the sequence of its latest visible determination. Use the publication
+receipt for knowledge time. The input cutoff on a determination can precede
+the decision to publish it. Include future-dated amounts at both endpoints.
+A due day without a complete latest determination refuses the report by name,
+even if an older revision had no gaps.
+
+A product valuation contribution can supply a ledger to reauthorize a saved
+report at the original trading context. Reuse the same projection for held
+accounting facts and this read. The shared report deals only in owned flows.
+State signed operator figures separately on the same monthly boundary.
+Keep them outside energy, estimated totals, commission payments, economic
+P&L and its currency conversion. Power migration 0565 adds the immutable
+operator amounts and extends the generation command receipt kinds. Existing
+determinations, booked terms and saved results remain unchanged.
+
+Power migration 0567 adds an optional, immutable fuel binding to a generation
+position. Pin the thermal desk profile version and an empty hourly fuel meter.
+Require a generation receipt for each revision. This adds no fuel cash flow
+and changes no booking or settlement. Read commitments from posted awards
+and availability at one cutoff. Resolve the selected receipt obligations
+through a host-supplied delivery reader so each product retains its own
+authority and history rules. Compare the facility's consumption heat rate
+times awarded energy with whole gas-day supply. A pipeline cut sets an
+energy limit. The desk records which hours lose output. Keep measured burn
+independent of the award and the operator's imbalance statement.
+
+## D611 — Reconcile a saved thermal holder with generation delivery
+
+Power migration 0569 adds an exclusive, ordered pair of saved trade
+revisions. A link requires a whole thermal holder and a covering PJM
+position already bound to the facility's fuel meter and profile. The
+existing operating and generation admission rules continue to prevent
+overlapping claims in each product. Either trade may be booked first.
+The pair identifies one physical output stream regardless of booking order.
+
+Keep the original bookings, programs and receipts unchanged. Pin a monthly
+capacity fee on the link and refuse a simultaneous one-time access charge.
+Each term correction covers the complete original horizon. Each outage
+assessment or start charge carries a source and a bounded effective span.
+Use trading publications for knowledge order and command receipts for
+retries. Withdrawing a fact preserves its history.
+
+Reuse the two generation Sides at the report instant and the complete
+native grid for slots that have no open award. Compare commitments through
+the same delivery reader used by generation. Keep measured burn separate
+from contract fuel, evidence of an owner outage separate from operational
+availability, and settlement determinations separate from the current
+estimate. Report corrections by interval and charge without posting them.
+The saved delivery read leaves operating valuation and accounting unchanged.

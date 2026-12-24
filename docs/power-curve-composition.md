@@ -45,6 +45,7 @@ records the full-month peak and shaped ATC examples.
 | Firm hourly quantities | A profile retains 24 local-hour MW factors; linked cash consumes the same exact MWh | Nonnegative, nonzero aggregate, hourly all-hours profile; no automatic normalization |
 | Hourly price shape | Explicit additive offsets calibrated over each full native daily 1x16/1x8 block | Monthly sources remain flat; no monthly shaping statistic is inferred |
 | Captured prices | Curve-owned PJM hourly DA/RT source with exact publication/index/location/units/clock | Captured prices are not an assertion of official finality |
+| Monthly quotes | The saved output declares balance-of-month or whole-month pricing | Whole-month residuals require complete flat monthly products and one settlement rule |
 | DA replay | Explicit normal prior-day 13:30 Eastern release rule | Modeled availability; real capture and correction knowledge times remain unchanged |
 | Held mark until due | An ended hour keeps its live mark as an estimate until a stated number of minutes after it ends | The lag is a required term of the output; a missing price after it refuses |
 | Actual-only history | An activation may enroll a month-start prefix before its forward domain | Selected prefix hours require captured actuals and have no forward dependency |
@@ -141,13 +142,48 @@ flat daily 1x8 price. December contains 744 intervals and 992 MWh. A flat 1 MW
 consumer has no price-shape premium. A nonuniform quantity can have a premium;
 mark preservation does not establish unique or market-replicable hourly prices.
 
+## Monthly quote convention
+
+In **Compose power intervals**, select physical settlement and set **Quote
+convention for unfixed hours**. One `projectionPolicy` applies to both native
+products of that version. The version retains it through save, publication,
+activation and valuation. Migration `0566` extends publication validation.
+Existing versions keep their original terms. Missing, unknown or combined
+conventions on a settled output refuse.
+
+- **Balance of month** (`flat_native_mark_replace_actual_v1`) keeps the native
+  forecast on each unfixed hour. Each eligible actual replaces its hour once.
+- **Whole month** (`flat_whole_month_residual_v1`) treats each monthly mark as
+  the duration-weighted mean of its complete product. Choose flat forwards
+  and first-of-month boundaries. Each peak or off-peak source must supply
+  one complete contract per month. An optional one-day contract on the same
+  source prices the corresponding product hours on that date. Two daily
+  marks on the same product date, partial monthly contracts, tenor splices,
+  price shapes and actual-only prefixes are incompatible with this policy.
+
+For each live monthly constraint, subtract the price times duration of
+eligible actuals and the remaining daily-quoted hours from the monthly mark
+times total product duration. Divide by the remaining unquoted duration.
+An actual supersedes its daily mark for that hour. A single requested residual
+hour still depends on fixings and daily marks elsewhere in the same product
+month. The two products calibrate independently. Repeated clock hours count
+separately, and a fully fixed product needs no live mark.
+
+For a synthetic January with 320 peak hours, five 16-hour days at 90 and a
+whole-month mark of 60 leave `(320 × 60 − 80 × 90) / 240 = 50`. The reconstructed
+mean is 60. At 50 MW against a strike of 50, the spread is 160,000 whether
+the five days are daily marks or eligible actuals. With just 4 January fixed at
+80, the whole-month residual is exactly 1,120/19 and the spread stays 160,000.
+Using 60 as the balance-of-month forecast instead gives 176,000.
+
 ## Forward-to-actual resolution
 
 `power_captured_hourly_v1` requires matching publication/index, PJM location,
 DA/RT statistic, exact reference bundle, hourly clock and quote unit. The curve
 replaces an eligible interval's complete forward price with its captured LMP;
 it does not add the LMP to futures or basis. Missing selected ended hours refuse.
-Unselected product hours require neither captures nor live marks.
+Whole-month pricing also requires due fixings outside a sparse request when
+they contribute to its residual. An unrelated product needs no marks or fixings.
 
 Under `flat_native_mark_replace_actual_v1`, unfixed live hours keep their existing
 forecast. A partially fixed shaped block keeps its original full-block
@@ -191,8 +227,8 @@ booking/retry, immutable hourly profiles, corrections and historical replay.
 The [close comparison](power-booked-roll.md) records additional populated preview
 qualification; that is not a production finality or accounting claim.
 
-Still separate: monthly price-shaping statistics, nested overlapping daily/monthly
-quote constraints, residual recalibration, subhourly graph products, an hourly
+Still separate: monthly price-shaping statistics, daily marks spanning multiple
+monthly products, subhourly graph products, an hourly
 quantity-profile authoring screen, observed ISO release/finality integration,
 graph worker custody, cash/invoices, physical accounting and futures margin.
 The proposed affine owner/gain/offset optimization has not been qualified or

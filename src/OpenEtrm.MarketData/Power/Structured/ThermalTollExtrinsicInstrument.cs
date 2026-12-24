@@ -83,7 +83,7 @@ public sealed record ThermalTollSuppliedDispatchIdentity(
     [property: IdentityField] DateTimeOffset? StartupInstructionAt);
 
 /// <summary>
-/// Concrete ValueSide owning any fixed whole-horizon right payments (such as an access fee)
+/// Concrete ValueSide owning fixed access and monthly capacity payments
 /// attached to an extrinsic thermal power tolling contract (D417 / D577).
 /// Declares and consumes every payment discount factor explicitly through PricingInputs.Discounts.
 /// </summary>
@@ -476,10 +476,9 @@ public sealed record ThermalTollExtrinsicSide : ValueSide
 }
 
 /// <summary>
-/// Held thermal power tolling contract valued under an explicit versioned stochastic extrinsic model
-/// (D512 Increment 8 Slice 8C / D577). Composes concrete ValueSides (D417):
-/// - Side 0 (+1): ThermalTollExtrinsicSide (stochastic unit-commitment/ramp dispatch optimization)
-/// - Side 1 (+1, optional): ThermalTollAccessFeeSide (fixed whole-horizon access fees discounted identically)
+/// Thermal power toll valued under an explicit stochastic model (D577). Both the operating
+/// right and optional fixed payments are defined for the holder. The writer reverses both
+/// memberships without changing dispatch, fuel consumption or startup obligations.
 /// </summary>
 [EconomicDefinition("thermal_toll_extrinsic_instrument_v1")]
 public sealed record ThermalTollExtrinsicInstrument : SidedInstrument
@@ -488,6 +487,8 @@ public sealed record ThermalTollExtrinsicInstrument : SidedInstrument
 
     public ThermalTollExtrinsicSide ExtrinsicSide => (ThermalTollExtrinsicSide)Sides[0].Side;
     public ThermalTollAccessFeeSide? AccessFeeSide => Sides.Length > 1 ? (ThermalTollAccessFeeSide)Sides[1].Side : null;
+    public ThermalTollPerspective Perspective => Sides[0].Coefficient.Sign > 0
+        ? ThermalTollPerspective.Holder : ThermalTollPerspective.Writer;
     public ThermalTollExtrinsicPolicy Policy => ExtrinsicSide.Policy;
     [IdentityField] public override ReferenceKey Currency => ExtrinsicSide.Currency;
     [IdentityField] public override Quantity UnitQuantity => ExtrinsicSide.UnitQuantity;
@@ -498,6 +499,24 @@ public sealed record ThermalTollExtrinsicInstrument : SidedInstrument
 
     private ThermalTollExtrinsicInstrument(Guid id, ImmutableArray<SideMembership> sides)
         : base(id, sides) { }
+
+    /// <summary>Compose a held right with its existing explicit fixed payment schedule.</summary>
+    public static ThermalTollExtrinsicInstrument Compose(
+        Guid id,
+        ThermalTollTerms tollTerms,
+        ThermalInitialState initialState,
+        ImmutableArray<ThermalDispatchInterval> suppliedDispatch,
+        QuantitySpecification rightQuantity,
+        QuoteSpecification powerQuote,
+        QuoteSpecification fuelQuote,
+        string fuelQuantityBasis,
+        ExactDecimal variableCostPerMwh,
+        ImmutableArray<ThermalTollExtrinsicIntervalSpec> intervals,
+        ImmutableArray<ThermalTollFixedFeeItem> fixedFees,
+        ThermalTollExtrinsicPolicy policy,
+        ThermalTollExtrinsicMarks? marks) =>
+        Compose(id, tollTerms, initialState, suppliedDispatch, rightQuantity, powerQuote, fuelQuote, fuelQuantityBasis,
+            variableCostPerMwh, intervals, fixedFees, policy, marks, ThermalTollPerspective.Holder, null);
 
     public static ThermalTollExtrinsicInstrument Compose(
         Guid id,
@@ -512,26 +531,35 @@ public sealed record ThermalTollExtrinsicInstrument : SidedInstrument
         ImmutableArray<ThermalTollExtrinsicIntervalSpec> intervals,
         ImmutableArray<ThermalTollFixedFeeItem> fixedFees,
         ThermalTollExtrinsicPolicy policy,
-        ThermalTollExtrinsicMarks? marks)
+        ThermalTollExtrinsicMarks? marks,
+        ThermalTollPerspective perspective,
+        ThermalTollMonthlyCapacityFee? monthlyCapacityFee)
     {
         if (tollTerms is null || initialState is null || rightQuantity is null || powerQuote is null || fuelQuote is null ||
             policy is null || intervals.IsDefaultOrEmpty || fixedFees.IsDefault)
             throw new MarketDataException("thermal_toll_extrinsic_terms",
                 "Supply complete thermal tolling terms, intervals, fixed fee list and explicit stochastic policy.");
 
+        var direction = perspective switch
+        {
+            ThermalTollPerspective.Holder => ExactDecimal.Parse("1"),
+            ThermalTollPerspective.Writer => ExactDecimal.Parse("-1"),
+            _ => throw new MarketDataException("thermal_toll_extrinsic_terms", "Select the holder or writer of the toll.")
+        };
         var extrinsicSide = new ThermalTollExtrinsicSide(
             OperationIdentity.For("thermal_toll_extrinsic_side_v1", id, 0),
             tollTerms, initialState, suppliedDispatch, rightQuantity, powerQuote, fuelQuote,
             fuelQuantityBasis, variableCostPerMwh, intervals, policy, marks);
 
-        var one = ExactDecimal.Parse("1");
+        if (monthlyCapacityFee is not null)
+            fixedFees = fixedFees.AddRange(monthlyCapacityFee.Payments(intervals.Select(i => i.Interval), powerQuote.Currency));
         if (fixedFees.IsEmpty)
-            return new ThermalTollExtrinsicInstrument(id, [new(extrinsicSide, one)]);
+            return new ThermalTollExtrinsicInstrument(id, [new(extrinsicSide, direction)]);
 
         var feeSide = new ThermalTollAccessFeeSide(
             OperationIdentity.For("thermal_toll_extrinsic_side_v1", id, 1),
             powerQuote.Currency, rightQuantity.Key, fixedFees);
-        return new ThermalTollExtrinsicInstrument(id, [new(extrinsicSide, one), new(feeSide, one)]);
+        return new ThermalTollExtrinsicInstrument(id, [new(extrinsicSide, direction), new(feeSide, direction)]);
     }
 
     public override UnitPricingContract Declare(UnitValuationContext context)
@@ -614,12 +642,14 @@ public sealed record ThermalTollExtrinsicInstrument : SidedInstrument
             throw new MarketDataException("operating_market_context", "Supply a valid side valuation context.");
         RequireBeforeValuation(context);
         var operating = ExtrinsicSide.SolveOperating(context, includeDetail: true);
+        ExactMoney OperatingContribution(ExactDecimal value) =>
+            ExactMoney.FromMoney(new Money(value, Currency)).Scale(Sides[0].Coefficient);
         var accessFeePv = AccessFeeSide is not null
-            ? AccessFeeSide.PV(context).PresentValue
-            : ExactMoney.FromMoney(new Money(default, Currency));
-        var opPv = ExactMoney.FromMoney(new Money(operating.OperatingPresentValue, Currency));
-        var intrOpPv = ExactMoney.FromMoney(new Money(operating.IntrinsicOperatingPresentValue, Currency));
-        var suppliedOpPv = ExactMoney.FromMoney(new Money(operating.SuppliedPlanOperatingPresentValue, Currency));
+            ? AccessFeeSide.PV(context).PresentValue.Scale(Sides[1].Coefficient)
+            : ExactMoney.Zero(Currency);
+        var opPv = OperatingContribution(operating.OperatingPresentValue);
+        var intrOpPv = OperatingContribution(operating.IntrinsicOperatingPresentValue);
+        var suppliedOpPv = OperatingContribution(operating.SuppliedPlanOperatingPresentValue);
         var totalPv = opPv.Add(accessFeePv);
         var intrPv = intrOpPv.Add(accessFeePv);
         var suppliedPv = suppliedOpPv.Add(accessFeePv);

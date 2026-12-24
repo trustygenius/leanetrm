@@ -159,6 +159,7 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
             DateSet d => ["date_set", d.From, d.To, d.Dates],
             Power.AssetKey k => ["asset", k.Revision, k.Code],
             Power.VolumeSourceKey k => ["volume_source", k.Revision, k.Code],
+            Power.MeterDeadline d => ["meter_deadline", d.Version, d.OffsetMinutes],
             Power.DeliveryCoverage c => ["coverage", c.From, c.To],
             Power.DeliveryHours h => ["delivery_hours_v2", h.Membership, h.Peak, h.Holidays, h.Product],
             Power.TouPeak p => ["tou_peak", p.StartHour, p.EndHour, p.Saturday],

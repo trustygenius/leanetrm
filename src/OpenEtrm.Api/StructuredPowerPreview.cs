@@ -43,7 +43,13 @@ public static partial class StructuredPowerPreview
         var clock=Reference(data,"clock_rules",terms.ClockCode);
         if(locationClock is not null&&locationClock!=terms.ClockCode)
             throw Error("structured_power_reference","The selected operating clock must match the retained facility location clock.");
-        var operatingClock=PowerClock.FromRule(ReferenceClockJson.Read(clock),TimeZoneDatabase.Installed());
+        // A booked thermal grid must replay the published offsets even after a local tzdb upgrade.
+        // An uncaptured clock can still be used for a hypothetical facility preview.
+        var capturedThermal = terms.Kind == "thermal" && clock.Text("kind") == "iana" &&
+            (locationVerified || data.References.GetValueOrDefault("clock_captures", []).Any(c => c.Text("clock_code") == terms.ClockCode));
+        var operatingClock = capturedThermal
+            ? PublishedClocks.Resolve(data, terms.ClockCode)
+            : PowerClock.FromRule(ReferenceClockJson.Read(clock), TimeZoneDatabase.Installed());
         if(terms.Kind=="solar"?terms.PowerQuantityCode is not null:terms.PowerQuantityCode is null)throw Union();
         var power=terms.PowerQuantityCode is {} powerCode?Quantity(data,powerCode):null;var energy=Quantity(data,terms.EnergyQuantityCode);
         var powerCommodities=data.References.TryGetValue("quantity_specifications",out var quantityRows)

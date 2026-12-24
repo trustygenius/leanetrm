@@ -7,5 +7,5 @@ namespace OpenEtrm.Api.Modules;
 // contracts and never reference product-module types directly.
 internal static class HostProductModules
 {
-    internal static ProductModuleRegistry Default { get; } = new([new PowerModule()]);
+    internal static ProductModuleRegistry Default { get; } = new([new PowerModule { DeliverySupply = GasDeliverySupply.Read }]);
 }

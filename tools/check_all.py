@@ -1188,6 +1188,42 @@ def run_checks(
         suite="ppa",
     )
     preview_check(
+        "PJM generation booking, settlement, risk and trading P&L (0561–0565)",
+        [
+            sys.executable,
+            "tools/check_iso_generation_http.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
+        "Saved thermal toll delivery and corrections (0569)",
+        [
+            sys.executable,
+            "tools/check_thermal_toll_delivery_http.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
+        "PJM thermal operating week through corrected settlement (E2E-04)",
+        [
+            sys.executable,
+            "tools/check_e2e_04_operating_week.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
         "ISO virtuals & convergence bids (INC/DEC/UTC/ERCOT DAM PTP), DST slots, RiskEngine/Worker parity, award intake and browser",
         [
             *preview,

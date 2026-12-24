@@ -16,6 +16,7 @@ export function setupOperatingSideCards(host:HTMLElement,o:Options){
  const input=(parent:HTMLElement,title:string)=>field(parent,title,el('input')) as HTMLInputElement;
  const choices=(n:HTMLSelectElement,rows:{value:string;label:string}[])=>{const selected=n.value;n.replaceChildren(new Option('Choose…',''),...distinctChoices(rows).map(r=>new Option(r.label,r.value)));n.value=rows.some(r=>r.value===selected)?selected:'';};
  const button=(title:string,work:()=>void)=>{const n=el('button',title);n.type='button';n.onclick=()=>{work();o.changed();};return n;};
+ const curveKey=(c:OperatingPriceContract)=>JSON.stringify([c.curveCode,c.quoteCode]);
  const key=(c:Pick<OperatingPriceContract,'curveCode'|'contractId'>)=>JSON.stringify([c.curveCode,c.contractId]);
  let nextKey=0,enabled=false;
  type Card=ReturnType<typeof create>;const cards:Card[]=[];
@@ -30,11 +31,11 @@ export function setupOperatingSideCards(host:HTMLElement,o:Options){
  });actions.append(preset);
  const presetNote=el('p','The preset replaces the cards with the displayed payment Sides. Prices and payment terms remain unselected.');presetNote.className='field-help';host.append(presetNote);
  function render(){const maximum=o.catalog()?.maximumSides,canAdd=enabled&&maximum!==undefined&&cards.length<maximum;limit.textContent=maximum===undefined?'Load the supported Side limit.':`Maximum ${maximum} Sides · ${cards.length} entered.`;addButton.disabled=!canAdd;list.replaceChildren(...cards.map(c=>c.root));for(const [i,c]of cards.entries()){c.up.disabled=!enabled||i===0;c.down.disabled=!enabled||i===cards.length-1;c.duplicate.disabled=!canAdd;}}
- function add(after?:Card,copy?:Card){const c=create();const index=after?cards.indexOf(after)+1:cards.length;cards.splice(index,0,c);c.refresh();if(copy){for(const name of ['name','source','coefficient'] as const)c[name].value=copy[name].value;c.refresh();c.kind.value=copy.kind.value;c.mode.value=copy.mode.value;c.refresh();for(const name of ['quote','price','contract','payment','days'] as const)c[name].value=copy[name].value;}render();c.refresh();return c;}
+ function add(after?:Card,copy?:Card){const c=create();const index=after?cards.indexOf(after)+1:cards.length;cards.splice(index,0,c);c.refresh();if(copy){for(const name of ['name','source','coefficient'] as const)c[name].value=copy[name].value;c.refresh();c.kind.value=copy.kind.value;c.mode.value=copy.mode.value;c.refresh();for(const name of ['quote','price','contract','fuelCurve','payment','days'] as const)c[name].value=copy[name].value;}render();c.refresh();return c;}
 
  function create(){
   const root=el('fieldset');root.dataset.operatingSide='';root.className='card';root.append(el('legend','Side'));const fields=el('div');fields.className='schedule-fields';root.append(fields);
-  const sideKey=input(fields,'Side key');sideKey.value=`side_${++nextKey}`;const name=input(fields,'Side name'),source=select(fields,'Quantity source'),coefficient=select(fields,'Sign'),kind=select(fields,'Side kind'),mode=select(fields,'Pricing'),quote=select(fields,'Fixed-price quote'),price=input(fields,'Fixed price'),contract=select(fields,'Market contract');
+  const sideKey=input(fields,'Side key');sideKey.value=`side_${++nextKey}`;const name=input(fields,'Side name'),source=select(fields,'Quantity source'),coefficient=select(fields,'Sign'),kind=select(fields,'Side kind'),mode=select(fields,'Pricing'),quote=select(fields,'Fixed-price quote'),price=input(fields,'Fixed price'),contract=select(fields,'Market contract'),fuelCurve=select(fields,'Gas-day fuel curve');
   choices(coefficient,[{value:'1',label:'Positive contribution (+1)'},{value:'-1',label:'Negative contribution (−1)'}]);
   choices(kind,[]);
   const payment=select(fields,'Monthly payment convention'),days=input(fields,'Payment days after delivery month');days.type='number';days.min='0';days.max='366';days.step='1';
@@ -42,7 +43,7 @@ export function setupOperatingSideCards(host:HTMLElement,o:Options){
   const actions=el('div');actions.className='schedule-actions';root.append(actions);
   const up=button('Move Side up',()=>move(-1)),down=button('Move Side down',()=>move(1));
   const duplicate=button('Duplicate Side',()=>add(card,card));
-  const card={root,duplicate,sideKey,name,source,coefficient,kind,mode,quote,price,contract,payment,days,up,down,refresh};
+  const card={root,duplicate,sideKey,name,source,coefficient,kind,mode,quote,price,contract,fuelCurve,payment,days,up,down,refresh};
   actions.append(up,down,duplicate,button('Remove Side',()=>{cards.splice(cards.indexOf(card),1);render();}));
   function move(offset:number){const i=cards.indexOf(card),next=i+offset;if(next<0||next>=cards.length)return;cards.splice(i,1);cards.splice(next,0,card);render();}
   function visible(control:HTMLInputElement|HTMLSelectElement,show:boolean){control.parentElement!.parentElement!.hidden=!show;control.disabled=!enabled||!show;}
@@ -57,14 +58,20 @@ export function setupOperatingSideCards(host:HTMLElement,o:Options){
    const contracts=(catalog?.priceContracts??[]).filter(row=>matches(row)&&(!curve||row.curveCode===curve));
    choices(quote,(catalog?.quotes??[]).filter(matches).map(q=>({value:q.code,label:operatingQuoteLabel(q)})));
    choices(contract,contracts.map(c=>({value:key(c),label:operatingContractLabel(c)})));
-   choices(mode,[{value:'fixed',label:'Fixed agreed value'},...(contracts.length?[{value:'selected_contract_flat_v1',label:'Selected market contract applied flat across supplied intervals'}]:[])]);
+   const fuels=context.kind==='thermal'&&quantityKind==='fuel'
+    ?[...new Map(contracts.map(c=>[curveKey(c),c])).values()]:[];
+   choices(fuelCurve,fuels.map(c=>({value:curveKey(c),label:[c.curveName??c.curveCode,c.priceUnitLabel??c.quoteCode].join(' · ')})));
+   choices(mode,[{value:'fixed',label:'Fixed agreed value'},...(contracts.length?[{value:'selected_contract_flat_v1',label:'Selected market contract applied flat across supplied intervals'}]:[]),
+    ...(fuels.length?[{value:'gas_day_0900_central_v1',label:'Dated fuel curve · gas day starts at 09:00 Central'}]:[])]);
+
    for(const n of root.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select'))n.disabled=!enabled;
+   visible(fuelCurve,mode.value==='gas_day_0900_central_v1');
    visible(quote,mode.value==='fixed');visible(price,mode.value==='fixed');visible(contract,mode.value==='selected_contract_flat_v1');visible(payment,kind.value==='payment');visible(days,kind.value==='payment');
   }
   root.oninput=()=>o.changed();root.onchange=()=>{refresh();o.changed();};return card;
  }
  function refresh(){const kind=o.context().kind;preset.textContent=kind==='battery'?'Use battery sale/purchase payment preset':kind==='thermal'?'Use thermal output/guaranteed-fuel payment preset':kind==='solar'?'Use solar payment-energy preset':'Use explicit payment Side preset';preset.disabled=!enabled||!kind||o.catalog()?.maximumSides===undefined;for(const c of cards)c.refresh();render();}
- function capture(){const catalog=o.catalog();if(!catalog?.compositionImplementation)throw Error('Load the explicit operating Side composition contract.');return cards.map(c=>({key:c.sideKey.value,name:c.name.value,quantitySource:c.source.value,coefficient:c.coefficient.value,kind:c.kind.value,price:operatingPrice(c.mode.value,c.quote.value,c.price.value,(catalog.priceContracts??[]).find(p=>key(p)===c.contract.value)??null),paymentRule:c.kind.value==='payment'?{frequency:'monthly',rule:'days_after_period_end',days:Number(c.days.value),dayOfMonth:null,dayBasis:'calendar_days',shortMonth:null,adjustment:'unadjusted',calendar:null,implementation:catalog.paymentImplementation}:null}));}
+ function capture(){const catalog=o.catalog();if(!catalog?.compositionImplementation)throw Error('Load the explicit operating Side composition contract.');return cards.map(c=>({key:c.sideKey.value,name:c.name.value,quantitySource:c.source.value,coefficient:c.coefficient.value,kind:c.kind.value,price:operatingPrice(c.mode.value,c.quote.value,c.price.value,(catalog.priceContracts??[]).find(p=>c.mode.value==='gas_day_0900_central_v1'?curveKey(p)===c.fuelCurve.value:key(p)===c.contract.value)??null),paymentRule:c.kind.value==='payment'?{frequency:'monthly',rule:'days_after_period_end',days:Number(c.days.value),dayOfMonth:null,dayBasis:'calendar_days',shortMonth:null,adjustment:'unadjusted',calendar:null,implementation:catalog.paymentImplementation}:null}));}
  function setEnabled(value:boolean){enabled=value;for(const button of actions.querySelectorAll('button'))button.disabled=!enabled;refresh();}
  function reset(){cards.splice(0);nextKey=0;render();}
  return {capture,refresh,setEnabled,reset};

@@ -19,6 +19,10 @@ public readonly record struct AccountingPositionKey(Guid TradeId,Guid BindingId,
     public AccountingPositionKey(AccountingOwnerKey owner,Guid bindingId,Guid bookId):this(owner.TradeId,bindingId,bookId){Owner=owner;}
     [System.Text.Json.Serialization.JsonIgnore] public bool IsValid=>Owner.Matches(TradeId)&&BindingId!=Guid.Empty&&BookId!=Guid.Empty;
 }
-// A commission payment (D496) is stated apart from economic cash and never enters economic P&L.
-public enum AccountingFlowKind { EconomicCash=1,NonEarningTransfer,Commission }
-public sealed record AccountingFlow(Guid AllocationId,int Revision,AccountingPositionKey Position,DateTimeOffset EffectiveAt,DateTimeOffset KnownAt,ExactMoney Amount,AccountingFlowKind Kind);
+// Commission payments and operator statements are disclosed separately from economic cash.
+public sealed record OperatorStatement(DateOnly OperatingDate,string Label);
+public enum AccountingFlowKind { EconomicCash=1,NonEarningTransfer,Commission,OperatorSupplied }
+public sealed record AccountingFlow(Guid AllocationId,int Revision,AccountingPositionKey Position,DateTimeOffset EffectiveAt,DateTimeOffset KnownAt,ExactMoney Amount,AccountingFlowKind Kind)
+{
+    public OperatorStatement? Statement{get;init;}
+}
