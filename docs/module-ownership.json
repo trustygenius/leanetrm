@@ -531,7 +531,8 @@
         "0533_iso_ftr_options_arrs_bids_credit.sql",
         "0538_iso_virtuals_and_utc.sql",
         "0542_thermal_tolling_extrinsic_valuation.sql",
-        "0543_battery_extrinsic_valuation.sql"
+        "0543_battery_extrinsic_valuation.sql",
+        "0560_thermal_gas_day.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",

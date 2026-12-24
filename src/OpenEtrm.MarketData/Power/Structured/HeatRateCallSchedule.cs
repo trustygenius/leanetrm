@@ -11,6 +11,11 @@ public sealed record HeatRateCallExerciseRule(int LeadBusinessDays, TimeOnly Loc
 {
     public const string BusinessDayLead = "business_day_lead_local_cutoff_v1";
     public const int MaximumLead = 10;
+
+    // A contractual calendar-day lag from power delivery overrides physical flow dating.
+    // Existing delivery-date strips have neither a gas clock nor a lag.
+    public ThermalGasDay? FuelGasDay { get; init; }
+    public int? GasIndexLagDays { get; init; }
 }
 public sealed record HeatRateCallDelivery(DateOnly From, DateOnly To, PowerClock Clock, int IntervalMinutes, DeliveryHours Hours,
     QuantitySpecification Capacity, QuantitySpecification Energy);
@@ -34,6 +39,8 @@ public static class HeatRateCallSchedule
             power.Contracts.IsDefaultOrEmpty || fuel.Contracts.IsDefaultOrEmpty)
             throw Error("Supply an ordered delivery period, a business-day exercise lead of at least one day with its calendar, " +
                 "a payment rule and the dated contracts of both curves.");
+        if (exercise.GasIndexLagDays is int lag && (lag < 0 || lag > delivery.From.DayNumber))
+            throw Error("The gas index lag must select a valid date on or before power delivery.");
         var quantity = new ContractProfileQuantity(delivery.Clock, delivery.IntervalMinutes, delivery.Hours, delivery.Capacity, delivery.Energy);
         var rows = ImmutableArray.CreateBuilder<HeatRateCallExercise>();
         for (var month = new DateOnly(delivery.From.Year, delivery.From.Month, 1); month < delivery.To; month = month.AddMonths(1))
@@ -46,11 +53,26 @@ public static class HeatRateCallSchedule
                 paymentAt ??= FixedSide.PaymentBoundary(payment.Generate(month, month.AddMonths(1)).Date);
                 var exerciseAt = delivery.Clock.AtLocal(PriorBusinessDay(day.Key, exercise), exercise.LocalCutoff).ToUniversalTime();
                 if (paymentAt < exerciseAt) throw Error("A day's payment cannot precede its exercise.");
-                rows.Add(new(day.Key, exerciseAt, paymentAt.Value, energy, Request(power, day.Key), Request(fuel, day.Key), MonthBucket(month)));
+                rows.Add(new(day.Key, exerciseAt, paymentAt.Value, energy, Request(power, day.Key),
+                    FuelRequest(fuel, day, exercise), MonthBucket(month)));
             }
         }
         if (rows.Count == 0) throw Error("The delivery period contains no hour of the selected block.");
         return rows.ToImmutable();
+    }
+
+    private static CurveRequest FuelRequest(HeatRateCallCurve fuel, IGrouping<DateOnly, UnitQuantityRow> day,
+        HeatRateCallExerciseRule rule)
+    {
+        if (rule.GasIndexLagDays is int lag) return Request(fuel, day.Key.AddDays(-lag));
+        if (rule.FuelGasDay is not { } gasDay) return Request(fuel, day.Key);
+
+        // A daily call retains one fuel request. Two flow dates can share a monthly
+        // contract, but different contracts require an explicit daily index.
+        var requests = day.Select(row => gasDay.FlowDate(row.Interval)).Distinct()
+            .Select(date => Request(fuel, date)).Distinct().ToArray();
+        return requests.Length == 1 ? requests[0] :
+            throw Error($"Delivery {day.Key:yyyy-MM-dd} spans different gas contracts. Specify the daily gas index lag.");
     }
 
     private static DateOnly PriorBusinessDay(DateOnly delivery, HeatRateCallExerciseRule rule)
@@ -65,12 +87,8 @@ public static class HeatRateCallSchedule
         catch (TemporalException) { throw Error("The exercise calendar does not cover every delivery day's lead."); }
     }
 
-    private static CurveRequest Request(HeatRateCallCurve curve, DateOnly day)
-    {
-        var covering = curve.Contracts.Where(c => c is not null && c.Interval is null && c.DeliveryFrom <= day && day < c.DeliveryTo).ToArray();
-        return covering.Length == 1 ? new(curve.Curve, covering[0].Key) :
-            throw Error($"Curve {curve.Curve.Code} needs exactly one dated contract delivering {day:yyyy-MM-dd}.");
-    }
+    private static CurveRequest Request(HeatRateCallCurve curve, DateOnly day) =>
+        DatedContract.ForDay(curve.Curve, curve.Contracts, day, Error);
 
     private static MarketDataException Error(string message) => new("heat_rate_call_schedule", message);
 }

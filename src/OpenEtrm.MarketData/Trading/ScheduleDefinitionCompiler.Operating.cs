@@ -5,6 +5,7 @@ namespace OpenEtrm.MarketData.Trading;
 public static class OperatingContractScheduleSource
 {
     public const string Operation="operating_contract_price";
+    public const string GasDaySelection="gas_day_0900_central_v1";
     public const string Selection="selected_contract_flat_v1";
     public const string DeliveryLifecycle="future_operating_delivery_v1";
 }
@@ -31,7 +32,8 @@ public static partial class ScheduleDefinitionCompiler
                 {
                     var unit=PriceUnit.FromQuote(operation.Quote);
                     price=Row(key+"/price","source",OperatingContractScheduleSource.Operation,"price",plan,unit.Quantity,unit.Currency,
-                        unit.Multiplier.ToString(),P(("selection",OperatingContractScheduleSource.Selection)));
+                        unit.Multiplier.ToString(),P(("selection",period is GasDayOperatingSidePeriod
+                            ? OperatingContractScheduleSource.GasDaySelection : OperatingContractScheduleSource.Selection)));
                     Binding(price,"market","contract_price",market:period.Projection!.Value);
                     Binding(price,"quote","quote",reference:operation.Quote.Key);
                 }

@@ -19,14 +19,17 @@ Verifies:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from fractions import Fraction
 from typing import Any
 from uuid import uuid4
 
+from check_booked_side_programs import runtime_query
+from exact_values import fraction
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
+from storage_facility_fixture import literal
 
 TIMEOUT = 180
 
@@ -110,8 +113,6 @@ def run_standalone(
     run_worker: Callable[[], object],
 ) -> None:
     """Run live HTTP + PostgreSQL + RiskWorker extrinsic thermal power tolling checks."""
-    del query  # Verified via HTTP API + RiskWorker parity; native SQL checks cover DB internals.
-
     def check(name: str, condition: bool, actual: object = None) -> None:
         assert condition, f"{name}: {actual}"
         print("PASS " + name, flush=True)
@@ -1198,5 +1199,321 @@ def run_standalone(
         and after_revert_pos["measure"] == "operating_contractual_present_value"
         and Fraction(after_revert_pos["presentValue"]) == expected_access_fee,
         (rec5, hist, after_revert_pos),
+    )
+    # Start at midnight Eastern on February 1. The first 10 hours use January gas.
+    # Keep the original facility, trades and valuation frame intact.
+    client.call("profile", {"profile": "editor"})
+    parameters = thermal_terms["thermal"]
+    assert isinstance(parameters, dict)
+    uprated = dict(
+        parameters,
+        maximumOutputMw="500",
+        rampUpMwPerHour="500",
+        rampDownMwPerHour="500",
+        startupMaximumOutputMw="500",
+        shutdownMaximumOutputMw="500",
+    )
+    enlarged = dict(
+        thermal_facility, version=2, terms=dict(thermal_terms, thermal=uprated)
+    )
+    client.call(
+        "physical/power-facilities/save",
+        {
+            "snapshotId": frame,
+            "requestId": str(uuid4()),
+            "expectedVersion": 1,
+            "facility": enlarged,
+        },
+        timeout=TIMEOUT,
+    )
+    # The synthetic December 15 base forwards are 3.07 and 3.125. Set only
+    # the regional basis to produce exact January and February prices of 3 and 5.
+    basis = client.call("evaluate", {"snapshotId": frame, "curve": "gas_basis"})[
+        "points"
+    ]
+    strip = frame
+    for point, amount in zip(basis[:2], ("-0.07", "1.875"), strict=True):
+        (observation,) = point["lineage"]
+        strip = client.call(
+            "corrections",
+            {"snapshotId": strip, "observationId": observation, "value": amount},
+        )["frame"]["id"]
+    points = client.call("evaluate", {"snapshotId": strip, "curve": "local_gas"})[
+        "points"
+    ]
+    assert [Fraction(p["value"]) for p in points[:2]] == [3, 5]
+    strip_context = dict(workspace, snapshotId=strip)
+    feb_power = next(
+        row["contractId"]
+        for row in fac_catalog["priceContracts"]
+        if row["curveCode"] == "local_power_all_in"
+        and row["deliveryFrom"] == "2021-02-01"
+    )
+    gas = dict(
+        thermal_plan["valuation"]["fuelPrice"],
+        mode="gas_day_0900_central_v1",
+        contractId=None,
+    )
+    power = dict(thermal_plan["valuation"]["energyPrice"], contractId=feb_power)
+    sides = [
+        {
+            "key": "output",
+            "name": "Power",
+            "coefficient": "1",
+            "quantitySource": "energy_output",
+            "kind": "payment",
+            "paymentRule": payment_rule,
+            "price": power,
+        },
+        {
+            "key": "input",
+            "name": "Gas",
+            "coefficient": "-1",
+            "quantitySource": "guaranteed_fuel",
+            "kind": "payment",
+            "paymentRule": payment_rule,
+            "price": gas,
+        },
+    ]
+    composition = {
+        k: thermal_plan["valuation"][k]
+        for k in (
+            "perspective",
+            "measure",
+            "currencyCode",
+            "rightQuantityCode",
+            "discounting",
+        )
+    }
+    composition.update(implementation="operating_side_composition_v2", sides=sides)
+    state = thermal_plan["thermalState"]
+    dispatch = thermal_plan["thermalDispatch"]
+    assert isinstance(state, dict) and isinstance(dispatch, list)
+    plan = dict(
+        thermal_plan,
+        snapshotId=strip,
+        facilityVersion=2,
+        grid={"operatingDate": "2021-02-01", "firstInterval": 6},
+        valuation=None,
+        composition=composition,
+        thermalState=dict(
+            state,
+            at="2021-02-01T05:00:00Z",
+            commitment="online",
+            previousOutputMw="500",
+            guaranteedHeatRate="7",
+            guaranteedNoLoadFuelPerHour="0",
+            guaranteedStartupFuel="0",
+        ),
+        thermalDispatch=[
+            dict(row, commitment="online", outputMw="500", availableMw="500")
+            for row in dispatch
+        ],
+    )
+    # The facility assigns local_gas. Both flat and gas-day prices must follow
+    # guaranteed_fuel even though the composed Side's display name is "Gas".
+    client.call("profile", {"profile": "operator"})
+    profile = client.call(
+        "desk/facility-profile",
+        {
+            "operationId": str(uuid4()),
+            "record": {
+                "kind": "thermal",
+                "code": "synthetic_thermal_strip",
+                "name": "Synthetic thermal strip",
+                "expectedRevision": 0,
+                "definitionRevisionId": manifest["revisionId"],
+                "effectiveAt": "2020-12-01T00:00:00Z",
+                "plantId": thermal_facility_id,
+                "plantVersion": 2,
+                "fuelPipeline": "test_pipeline_a",
+                "fuelZone": "synthetic_gas_zone_a",
+                "fuelPoint": "synthetic_gas_point_a",
+                "fuelProduct": "test_gas",
+                "powerLocation": "test_hub_a",
+                "powerAssignment": "local_power_all_in",
+            },
+        },
+        timeout=TIMEOUT,
+    )
+    request = dict(
+        book_req, operationId=str(uuid4()), plan=plan, facilityProfileId=profile["id"]
+    )
+    client.call("profile", {"profile": "trader"})
+
+    def with_price(slot: int, price: Mapping[str, object]) -> dict[str, object]:
+        changed = [
+            dict(side, price=price) if i == slot else side
+            for i, side in enumerate(sides)
+        ]
+        return dict(
+            request, plan=dict(plan, composition=dict(composition, sides=changed))
+        )
+
+    def refuse_booking(candidate: Mapping[str, object], code: str) -> None:
+        refused = client.call(
+            "physical/power-trades/book",
+            dict(candidate, operationId=str(uuid4())),
+            expected=422,
+            timeout=TIMEOUT,
+        )
+        assert refused["code"] == code, refused
+
+    # Exercise the native command separately. Invalid prices must fail before
+    # the missing schedule stage that a valid but unstaged request reaches.
+    def native_refusal(candidate: Mapping[str, object], code: str) -> None:
+        body = dict(candidate, operationId=str(uuid4()))
+        prepared = {"instrumentId": str(uuid4()), "members": []}
+        try:
+            runtime_query(
+                query,
+                manifest,
+                f"SELECT security.book_operating_right('{manifest['catalogId']}',"
+                f"{literal(body)},{literal(prepared)},'2020-12-15T16:00:00Z');",
+                commit=False,
+            )
+        except RuntimeError as error:
+            assert code in str(error).split(), error
+        else:
+            raise AssertionError(
+                f"Native booking accepted a request expected to fail with {code}"
+            )
+
+    native_refusal(request, "operating_schedule")
+    gas_on_power = dict(power, mode=gas["mode"], contractId=None)
+    battery_prices = battery_plan["valuation"]
+    assert isinstance(battery_prices, dict)
+    invalid_battery = dict(
+        battery_plan, valuation=dict(battery_prices, energyPrice=gas_on_power)
+    )
+    battery_request = dict(book_req, plan=invalid_battery)
+    refuse_booking(battery_request, "structured_power_price")
+    native_refusal(battery_request, "operating_booking_price")
+    for invalid in (
+        with_price(1, dict(gas, contractId=jan_gas_contract)),
+        with_price(1, dict(gas, fixedPrice="3")),
+        with_price(0, gas_on_power),
+    ):
+        refuse_booking(invalid, "structured_power_price")
+        native_refusal(invalid, "operating_booking_price")
+    print("PASS thermal gas-day HTTP and native price refusals", flush=True)
+
+    feb_base = next(
+        row["contractId"]
+        for row in fac_catalog["priceContracts"]
+        if row["curveCode"] == "base_forward" and row["deliveryFrom"] == "2021-02-01"
+    )
+    for mode, contract in (
+        (gas["mode"], None),
+        ("selected_contract_flat_v1", feb_base),
+    ):
+        mismatch = with_price(
+            1, dict(gas, mode=mode, curveCode="base_forward", contractId=contract)
+        )
+        refuse_booking(mismatch, "desk_facility")
+    saved = client.call("physical/power-trades/book", request, timeout=TIMEOUT)
+    assert (
+        query(
+            f"SELECT profile_id FROM desk.facility_trades WHERE catalog_id='{manifest['catalogId']}' "
+            f"AND trade_id='{saved['tradeId']}';"
+        )
+        == profile["id"]
+    )
+    print(
+        "PASS composed fuel follows the facility curve for flat and gas-day prices",
+        flush=True,
+    )
+    assert client.call("physical/power-trades/book", request, timeout=TIMEOUT) == saved
+    selection = {"snapshotId": strip, "tradeId": saved["tradeId"]}
+    read = client.call("physical/power-trades/get", selection, timeout=TIMEOUT)
+    assert read["terms"]["plan"]["composition"] == composition
+
+    # The UTC booking grid is aligned. Test the native cell check on the last
+    # January fuel price row, then extend just its exclusive end by one microsecond.
+    def cell_date(extra_micros: int) -> str:
+        return query(f"""
+            SELECT trading.thermal_cell_date(unit_catalog_id,unit_revision_id,
+                interval_from,interval_to + {extra_micros} * interval '1 microsecond')
+            FROM trading.side_schedule_rows
+            WHERE catalog_id='{manifest["catalogId"]}'
+              AND schedule_id='{read["sides"][1]["scheduleId"]}'
+              AND operation='operating_contract_price'
+              AND interval_to='2021-02-01T15:00:00Z';
+        """)
+
+    assert cell_date(0) == "2021-01-31"
+    try:
+        cell_date(1)
+    except RuntimeError as error:
+        assert "operating_schedule_price" in str(error).split(), error
+    else:
+        raise AssertionError("A fuel program cell crossed the Central gas-day boundary")
+    print("PASS native fuel program rejects a cell spanning two gas days", flush=True)
+
+    values = {
+        term["label"]: term["value"]
+        for section in read["sideGroups"][0]["sides"][1]["overviewSections"]
+        for term in section["values"]
+    }
+    assert (
+        values["Price policy"] == gas["mode"] and values["Market curve"] == "local_gas"
+    ), values
+    assert "Market contract" not in values, values
+    expense = client.call(
+        "physical/power-trades/valuation", selection, timeout=TIMEOUT
+    )["valuation"]["sides"][1]
+    rows = expense["rows"]
+    assert len(rows) == 24 and sum(fraction(r["quantity"]) for r in rows[:10]) == 35000
+    assert sum(fraction(r["quantity"]) for r in rows[10:]) == 49000
+    assert [fraction(r["amount"]) for r in rows] == [10500] * 10 + [17500] * 14
+    assert fraction(expense["contribution"]) == -350000
+    client.call("profile", {"profile": "editor"})
+    for curve in ("local_gas", "local_power_all_in"):
+        client.call(
+            "volatility-marks/record",
+            {
+                "context": strip_context,
+                "operationId": str(uuid4()),
+                "definitionRevisionId": manifest["revisionId"],
+                "curve": curve,
+                "reason": "Synthetic February volatility",
+                "marks": [
+                    {"month": "2021-02", "expectedRevision": 0, "volatility": "0.40"}
+                ],
+            },
+            timeout=TIMEOUT,
+        )
+    client.call(
+        "correlation-marks/record",
+        {
+            "context": strip_context,
+            "operationId": str(uuid4()),
+            "definitionRevisionId": manifest["revisionId"],
+            "firstCurve": "local_gas",
+            "secondCurve": "local_power_all_in",
+            "reason": "Synthetic February correlation",
+            "marks": [
+                {"month": "2021-02", "expectedRevision": 0, "correlation": "0.35"}
+            ],
+        },
+        timeout=TIMEOUT,
+    )
+    client.call("profile", {"profile": "trader"})
+    result = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": strip_context,
+            "tradeId": saved["tradeId"],
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": False,
+        },
+        timeout=TIMEOUT,
+    )
+    fuels = [Fraction(row["forwardFuelPrice"]) for row in result["expectedIntervals"]]
+    assert fuels == [3] * 10 + [5] * 14, fuels
+    print(
+        "PASS TM-02 HTTP saved composition, replay and booked valuation: 35000/49000 fuel units, 350000 expense",
+        flush=True,
     )
     print("Thermal toll extrinsic HTTP + RiskWorker checks passed.", flush=True)

@@ -43,9 +43,11 @@ those payments is not admitted.
 
 Guaranteed and modeled consumption use distinct typed ports even when they have
 the same native unit. Several Sides consuming one output do not create additional
-physical production, fuel use or stored energy. The initial price profile remains
-explicitly undiscounted, with fixed or selected-contract flat prices and monthly,
-unadjusted calendar-day payment rules; delivery Sides use native interval ends.
+physical production, fuel use or stored energy. Valuation is explicitly
+undiscounted. Payment Sides use monthly, unadjusted calendar-day rules and
+delivery Sides use native interval ends. Fixed and selected-contract flat
+prices are available across resources. Thermal fuel also supports a dated
+curve selected by gas day.
 
 Every member is a concrete subclass of abstract `Side`, owns its complete
 immutable schedule and implements Side PV. Shared fixed/floating mechanics may
@@ -147,6 +149,34 @@ have no curve exposure. `selected_contract_flat_v1` reads only the explicitly
 selected native quote/curve/contract, which must cover every operating date and
 have compatible exact quantity/currency references. There is no inferred price
 curve, fixing source or spread dependency.
+
+For guaranteed or consumption fuel, select **Dated fuel curve** and a gas
+curve. The API price mode `gas_day_0900_central_v1` requires `curveCode` and
+`quoteCode`, with `fixedPrice` and `contractId` both null. Each gas day starts
+at 09:00 in the reference revision's captured `America/Chicago` clock.
+Each power interval must lie wholly within one gas day. Each flow date must
+have exactly one covering dated contract on that curve. A missing or ambiguous
+clock or contract stops valuation. Saved Sides retain the selection policy and
+each interval's contract. Reopening shows the curve and boundary. Extrinsic
+valuation applies the same mapping to the booked plan.
+
+For example, a January power day beginning at midnight Eastern uses ten hours
+of the previous gas day and fourteen of the current one. At 500 MW and
+7 MMBtu/MWh, the fuel quantities are 35,000 and 49,000 MMBtu. Prices of $3
+and $5 per MMBtu give a $350,000 expense. The spring and autumn clock changes
+give nine and eleven hours respectively before the boundary. Power delivery
+and payment dates stay on the original grid.
+
+For a [daily heat-rate call](heat-rate-call-option.md), select the gas-day
+convention in **Fuel date** to set `exerciseRule.fuelDateMode` to
+`gas_day_0900_central_v1`. Without a lag, all selected hours of a daily
+exercise must resolve to one fuel contract. If the block spans two contracts,
+specify `exerciseRule.gasIndexLagDays` or the booking is refused. This
+nonnegative calendar-day lag counts back from the power delivery date.
+Zero explicitly selects that date and one selects the preceding date.
+The option retains the rule and the resolved fuel contract for each exercise.
+Omitting both fields preserves power-delivery-date pricing. The fuel choice
+leaves the exercise cutoff, energy and payment schedule unchanged.
 
 The saved profile supports future, fixed-zero-offset UTC intervals, at most 1,024
 intervals, explicit undiscounted remaining operating value and the right-holder

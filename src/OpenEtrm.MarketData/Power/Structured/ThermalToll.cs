@@ -49,7 +49,85 @@ public sealed record ThermalOperatingRow(DeliveryInterval Interval,ThermalCommit
 
 public sealed record ThermalTollResult(ThermalTollTerms Terms,ThermalInitialState InitialState,
     ImmutableArray<ThermalOperatingRow> Rows,ThermalInitialState FinalState,int StartsInPlan,
-    ExactQuantity Energy,ExactQuantity GuaranteedFuel,ExactQuantity ConsumptionFuel);
+    ExactQuantity Energy,ExactQuantity GuaranteedFuel,ExactQuantity ConsumptionFuel)
+{
+    public ImmutableArray<ThermalGasDayFuel> FuelByGasDay(ThermalGasDay gasDay)
+    {
+        ArgumentNullException.ThrowIfNull(gasDay);
+        return [.. Rows.GroupBy(row => gasDay.FlowDate(row.Interval)).Select(group => new ThermalGasDayFuel(
+            group.Key, TimeSpan.FromTicks(group.Sum(row => (row.Interval.End - row.Interval.Start).Ticks)),
+            group.Select(row => row.GuaranteedFuel).Aggregate((a, b) => a.Add(b)),
+            group.Select(row => row.ConsumptionFuel).Aggregate((a, b) => a.Add(b))))];
+    }
+}
+
+public sealed record ThermalGasDayFuel(DateOnly GasDay, TimeSpan Elapsed, ExactQuantity GuaranteedFuel, ExactQuantity ConsumptionFuel);
+
+internal static class DatedContract
+{
+    internal static CurveRequest ForDay(CurveKey curve, ImmutableArray<MarketContract> contracts, DateOnly day,
+        Func<string, MarketDataException> error)
+    {
+        var covering = contracts.Where(c => c is { Interval: null } && c.DeliveryFrom <= day && day < c.DeliveryTo)
+            .Take(2).ToArray();
+        if (covering.Length != 1 || covering[0].Key.Revision != curve.Revision)
+            throw error($"Curve {curve.Code} needs exactly one dated contract in its revision delivering {day:yyyy-MM-dd}.");
+        return new(curve, covering[0].Key);
+    }
+}
+
+// The gas flow date labels the day beginning at 09:00 Central. Keep the original
+// power grid for quantities, exercise, payment and interval identity.
+public sealed class ThermalGasDay
+{
+    public const string CentralZone = "America/Chicago";
+    private readonly PowerClock central;
+
+    public ThermalGasDay(PowerClock central)
+    {
+        if (central?.Id != CentralZone) throw Error("Select the Central clock for 09:00 gas flow days.");
+        this.central = central;
+    }
+
+    public DateOnly FlowDate(DeliveryInterval interval)
+    {
+        DateOnly DateAt(DateTimeOffset at)
+        {
+            var local = central.LocalAt(at);
+            var date = DateOnly.FromDateTime(local.DateTime);
+            return local.Hour < 9 ? date.AddDays(-1) : date;
+        }
+        if (interval is null || interval.Start >= interval.End)
+            throw Error("Supply a nonempty power interval.");
+        var day = DateAt(interval.Start);
+        if (DateAt(interval.End.AddTicks(-1)) != day)
+            throw Error("Split the power interval at the gas-day boundary before assigning fuel.");
+        return day;
+    }
+
+    public ImmutableArray<CurveRequest> FuelRequests(IEnumerable<DeliveryInterval> grid, CurveKey curve,
+        ImmutableArray<MarketContract> contracts)
+    {
+        if (grid is null || contracts.IsDefaultOrEmpty)
+            throw Error("Supply a power grid and dated fuel contracts.");
+        var requests = ImmutableArray.CreateBuilder<CurveRequest>();
+        var byDay = new Dictionary<DateOnly, CurveRequest>();
+        foreach (var interval in grid)
+        {
+            var day = FlowDate(interval);
+            if (!byDay.TryGetValue(day, out var request))
+            {
+                request = DatedContract.ForDay(curve, contracts, day, Error);
+                byDay.Add(day, request);
+            }
+            requests.Add(request);
+        }
+        if (requests.Count == 0) throw Error("Supply at least one power interval.");
+        return requests.ToImmutable();
+    }
+
+    private static MarketDataException Error(string message) => new("thermal_gas_day", message);
+}
 
 public static class ThermalToll
 {

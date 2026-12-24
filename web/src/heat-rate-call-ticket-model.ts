@@ -7,10 +7,10 @@ export type Choice={value:string;label:string};
 export type TollCurve={code:string;name:string;commodity:string;currency:string;priceUnit:string;quantityUnit:string};
 export type TollCatalog={facilityProfiles?:FacilityProfile[];definitionRevisionId:string;referenceCatalogId:string;referenceRevisionId:string;curves:TollCurve[];
  capacityQuantities:{code:string;commodity:string;unit:string}[];blocks:{id:string;version:number;name:string;clock:string}[];clocks:string[];calendars:string[];
- intervalMinutes:number[];memberships:string[];
+ intervalMinutes:number[];memberships:string[];fuelDateModes?:string[];
  paymentOptions:{frequencies:Choice[];rules:Choice[];dayBases:Choice[];shortMonths:Choice[];adjustments:Choice[];implementation:string};
  policies:{exerciseStyles:string[];models:string[];dayCounts:string[];exerciseRules:string[]}};
-export const tollFields=['facilityProfileId','book','legalEntity','counterparty','reason','direction','capacity','capacityQuantity','powerCurve','fuelCurve','heatRate','strike','deliveryFrom','deliveryTo',
+export const tollFields=['facilityProfileId','book','legalEntity','counterparty','reason','direction','capacity','capacityQuantity','powerCurve','fuelCurve','fuelDateMode','gasIndexLagDays','heatRate','strike','deliveryFrom','deliveryTo',
  'clock','intervalMinutes','membership','block','holidayCalendar','exerciseStyle','model','dayCount','exerciseRule','leadBusinessDays','localCutoff','exerciseCalendar',
  'paymentFrequency','paymentRule','paymentNumber','paymentDayBasis','paymentShortMonth','paymentAdjustment','paymentCalendar'] as const;
 export type TollField=typeof tollFields[number];
@@ -69,6 +69,9 @@ export function tollCommand(catalog:TollCatalog,entry:TollEntry):{ok:true;body:B
  const lacking=required.find(([given])=>!given);if(lacking)return no(lacking[1]);
  if(!/^\d/.test(e.capacity))return no('Enter the capacity as a positive number; buy or sell gives its direction.');
  const lead=whole(e.leadBusinessDays),number=whole(e.paymentNumber),interval=whole(e.intervalMinutes);
+ if(e.fuelDateMode&&!catalog.fuelDateModes?.includes(e.fuelDateMode))return no('Choose a listed fuel date convention.');
+ const gasLag=e.gasIndexLagDays?whole(e.gasIndexLagDays):null;
+ if(e.gasIndexLagDays&&(!e.fuelDateMode||gasLag===null||!Number.isSafeInteger(gasLag)))return no('Choose gas-day pricing and enter a whole nonnegative calendar-day lag.');
  if(lead===null)return no('Enter the exercise lead as a whole number of business days.');
  if(number===null)return no('Enter the payment days as a whole number.');
  if(interval===null)return no('Choose the delivery interval.');
@@ -79,7 +82,8 @@ export function tollCommand(catalog:TollCatalog,entry:TollEntry):{ok:true;body:B
   quantity:e.direction==='sell'?`-${e.capacity}`:e.capacity,capacityQuantity:e.capacityQuantity,powerCurve:e.powerCurve,fuelCurve:e.fuelCurve,heatRate:e.heatRate,strike:e.strike,
   exerciseStyle:e.exerciseStyle,model:e.model,dayCount:e.dayCount,deliveryFrom:e.deliveryFrom,deliveryTo:e.deliveryTo,clock:e.clock,intervalMinutes:interval,
   hours:{membership:e.membership,touProduct,touVersion,calendar:e.holidayCalendar},
-  exerciseRule:{implementation:e.exerciseRule,leadBusinessDays:lead,localCutoff:e.localCutoff,calendar:e.exerciseCalendar},
+  exerciseRule:{implementation:e.exerciseRule,leadBusinessDays:lead,localCutoff:e.localCutoff,calendar:e.exerciseCalendar,
+   ...(e.fuelDateMode?{fuelDateMode:e.fuelDateMode}:{}),...(gasLag!==null?{gasIndexLagDays:gasLag}:{})},
   paymentRule:{frequency:e.paymentFrequency,rule:e.paymentRule,days:lag?number:null,dayOfMonth:lag?null:number,dayBasis:lag?e.paymentDayBasis:null,
    shortMonth:lag?null:e.paymentShortMonth,adjustment:e.paymentAdjustment,calendar:e.paymentCalendar||null,implementation:catalog.paymentOptions.implementation}}}};
 }

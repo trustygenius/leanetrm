@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Power;
+using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Temporal;
 
@@ -81,6 +82,33 @@ public static partial class StructuredPowerPreview
         ValidateValuationProfile(input.Perspective,input.Measure,input.Discounting);
     }
 
+    internal const string GasDayProjection = OperatingContractScheduleSource.GasDaySelection;
+
+    internal static ThermalGasDay FuelClock(PreviewData data)
+    {
+        var clocks = data.References["clock_rules"].Where(row => row.Text("kind") == "iana" &&
+            row.OptionalText("iana_zone") == ThermalGasDay.CentralZone).Take(2).ToArray();
+        if (clocks.Length != 1)
+            throw Error("structured_power_price", "Gas-day pricing requires one published Central clock in the reference revision.");
+        return new(PublishedClocks.Resolve(data, clocks[0].Text("code")));
+    }
+
+    // The frame selects the dated strip. A separately selected flat contract would
+    // conflict with that instruction. Both valuation paths use the same clock capture.
+    internal static ImmutableArray<CurveRequest> GasDayFuelRequests(PreviewData data, InputFrame frame,
+        StructuredPowerPriceInput price, QuoteSpecification quote, DeliveryInterval[] grid)
+    {
+        if (price.Mode != GasDayProjection || price.FixedPrice is not null || price.ContractId is not null ||
+            price.CurveCode is not { } curve || data.DefinitionRows("curves", "code", curve).Take(2).ToArray() is not [var definition] ||
+            definition.Text("quote_code") != quote.Key.Code)
+            throw Error("structured_power_price", "Select one gas-day fuel curve in the native quote without a fixed price or flat contract.");
+        var gasDay = FuelClock(data);
+        var contracts = data.Requests(frame, curve).Select(request =>
+            data.HasCurveMember(curve, request.Contract.Id) && data.ContractRows(request.Contract.Id).Take(2).ToArray() is [var contract]
+                ? contract : throw Error("structured_power_price", "Each selected gas contract must be an exact member of the fuel curve."));
+        return gasDay.FuelRequests(grid, new(data.DefinitionRevision, curve), [.. contracts]);
+    }
+
     static ValuedPlan Assemble(PreviewData data,InputFrame frame,DateTimeOffset knownAt,Guid id,
         StructuredPowerResolvedTerms resolved,DeliveryInterval[] grid,IReadOnlyDictionary<string,OperatingOutputPort> ports,
         ImmutableArray<OperatingScenarioQuantityCell> cells,string currencyCode,string rightCode,StructuredPowerOperatingSideInput[] definitions,bool legacy)
@@ -103,10 +131,13 @@ public static partial class StructuredPowerPreview
             var payment=definition.Kind=="payment"?OperatingPayment(definition.PaymentRule!):null;
             if(price is null)throw Error("structured_power_price","Supply an explicit price for every valued side.");
             var quote=Quote(price.QuoteCode,quantity);CurveRequest? projection=null;FixedPriceTerm? fixedPrice=null;
+            ImmutableArray<CurveRequest> gasDayRequests=[];
             switch(price.Mode)
             {
                 case "fixed" when price.FixedPrice is {} amount&&price.CurveCode is null&&price.ContractId is null:
                     fixedPrice=new FlatPrice(new(Decimal(amount),PriceUnit.FromQuote(quote)));break;
+                case GasDayProjection when portName is "fuel" or "guaranteed_fuel" or "consumption_fuel":
+                    gasDayRequests=GasDayFuelRequests(data,frame,price,quote,grid);break;
                 case "selected_contract_flat_v1" when price.FixedPrice is null&&price.CurveCode is {} curve&&price.ContractId is {} contract:
                 {
                     var requests=data.Requests(frame,curve);var selected=requests.Where(x=>x.Contract.Id==contract).Take(2).ToArray();
@@ -117,13 +148,16 @@ public static partial class StructuredPowerPreview
                         throw Error("structured_power_price","The explicitly selected price contract must be authorized and cover every operating date in this flat-contract model.");
                     projection=selected[0];break;
                 }
-                default:throw Error("structured_power_price","Select exactly one fixed price or an explicit selected-contract flat projection.");
+                default:throw Error("structured_power_price","Select a fixed price, a flat contract or a gas-day projection for thermal fuel.");
             }
             var sideId=legacy?Identity(new{id,name}):Identity(new{id,key=definition.Key});var selectedGrid=once?grid.Take(1):grid;
-            var periods=selectedGrid.Select(interval=>
+            var periods=selectedGrid.Select((interval,index)=>
             {
                 var month=new DateOnly(interval.OperatingDate.Year,interval.OperatingDate.Month,1);
-                return new OperatingSidePeriod(interval,month,month.AddMonths(1),once?new(null,new(One,right.Key)):new(ports[portName],null),projection);
+                OperatingQuantityTerm source=once?new(null,new(One,right.Key)):new(ports[portName],null);
+                return gasDayRequests.IsEmpty
+                    ? new OperatingSidePeriod(interval,month,month.AddMonths(1),source,projection)
+                    : new GasDayOperatingSidePeriod(interval,month,month.AddMonths(1),source,gasDayRequests[index]);
             }).ToImmutableArray();
             var terms=new OperatingSideTerms(unit,quote,payment,definition.Kind=="payment"?ComponentKind.Payment:ComponentKind.Delivery,periods,OperatingSideTerms.SupportedImplementation,
                 new SideCalendarPolicy(CalendarBinding.NotApplicable(),CalendarBinding.NotApplicable(),CalendarBinding.NotApplicable(),SideCalendarPolicy.Implementation));

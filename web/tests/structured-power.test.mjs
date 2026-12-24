@@ -56,5 +56,7 @@ test('side price transport distinguishes fixed values from explicitly selected m
  const selected={curveCode:'selected_curve',contractId:'selected_contract',quoteCode:'selected_quote'};
  assert.deepEqual(operatingPrice('selected_contract_flat_v1','old_fixed_quote','old_fixed_value',selected),{mode:'selected_contract_flat_v1',quoteCode:'selected_quote',fixedPrice:null,curveCode:'selected_curve',contractId:'selected_contract'});
  assert.throws(()=>operatingPrice('selected_contract_flat_v1','','',null),/Select an exact market contract/);
+ assert.deepEqual(operatingPrice('gas_day_0900_central_v1','','',selected),{mode:'gas_day_0900_central_v1',quoteCode:'selected_quote',fixedPrice:null,curveCode:'selected_curve',contractId:null});
+ assert.throws(()=>operatingPrice('gas_day_0900_central_v1','','',null),/fuel curve/);
  assert.throws(()=>operatingPrice('','','',null),/explicit side price mode/);
 });

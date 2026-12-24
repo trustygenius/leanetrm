@@ -335,6 +335,16 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
         return selected[0];
     }
 
+    private static ImmutableArray<CurveRequest> ResolveFuelRequests(PreviewData data, InputFrame frame,
+        StructuredPowerPriceInput price, QuoteSpecification quote, DeliveryInterval[] grid)
+    {
+        if (price.Mode == StructuredPowerPreview.GasDayProjection)
+            return StructuredPowerPreview.GasDayFuelRequests(data, frame, price, quote, grid);
+
+        var flat = ResolveFlatCurveRequest(data, frame, price, quote, grid, "fuel");
+        return [.. Enumerable.Repeat(flat, grid.Length)];
+    }
+
     private sealed record ThermalTollFacilityEnvelope(
         StructuredPowerFacilityVersion Facility,
         bool HasLocation,
@@ -361,18 +371,22 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
                 ? JsonSerializer.Deserialize<ThermalTollFacilityEnvelope>(facText, Json)!
                 : throw new MarketDataException("operating_position_unavailable", Refusal("operating_position_unavailable"));
         }
-        var facility = envelope.Facility;
         if (!envelope.HasLocation)
             throw new MarketDataException("structured_power_reference", "The retained facility location is not available in the pinned reference revision.");
+        return ResolveBookedPlan(data, frame, envelope.Facility, envelope.LocationClockCode, position.Terms(frame.Id).Plan);
+    }
+
+    internal static ResolvedThermalTollContract ResolveBookedPlan(PreviewData data, InputFrame frame,
+        StructuredPowerFacilityVersion facility, string? locationClock, StructuredPowerPreviewRequest plan)
+    {
         if (facility.Terms.Kind != "thermal")
             throw new MarketDataException("thermal_toll_extrinsic_kind", Refusal("thermal_toll_extrinsic_kind"));
 
         var from = StructuredPowerPreview.Instant(facility.EffectiveFrom);
         var to = StructuredPowerPreview.Instant(facility.EffectiveTo);
         var resolved = StructuredPowerPreview.ResolveTerms(
-            data, facility.Terms, from, to, locationVerified: true, verifiedLocationClock: envelope.LocationClockCode);
+            data, facility.Terms, from, to, locationVerified: true, verifiedLocationClock: locationClock);
 
-        var plan = position.Terms(frame.Id).Plan;
         if (plan.ThermalState is not { } state || plan.ThermalDispatch is not { Length: > 0 } dispatchInput)
             throw new MarketDataException("thermal_toll_extrinsic_terms", "The booked thermal operating right requires complete thermal state and dispatch intervals.");
 
@@ -433,7 +447,8 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
         QuoteSpecification powerQuote, fuelQuote;
         QuantitySpecification rightQuantity;
         ReferenceKey currency;
-        CurveRequest powerReq, fuelReq;
+        CurveRequest powerReq;
+        ImmutableArray<CurveRequest> fuelRequests;
         string fuelBasis;
         ExactDecimal variableCostPerMwh = default;
         var fixedFees = ImmutableArray.CreateBuilder<ThermalTollFixedFeeItem>();
@@ -458,7 +473,7 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
             powerPayRule = payRule;
             fuelPayRule = payRule;
             powerReq = ResolveFlatCurveRequest(data, frame, val.EnergyPrice, powerQuote, grid, "power");
-            fuelReq = ResolveFlatCurveRequest(data, frame, val.FuelPrice, fuelQuote, grid, "fuel");
+            fuelRequests = ResolveFuelRequests(data, frame, val.FuelPrice, fuelQuote, grid);
             if (val.VariablePrice is { } varPx)
             {
                 var parsedVar = ExactDecimal.Parse(varPx);
@@ -511,7 +526,8 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
                         throw new MarketDataException("thermal_toll_extrinsic_terms", "Extrinsic thermal tolling supports at most one short (-1) fixed variable O&M fee side on energy output.");
                     varSide = side;
                 }
-                else if (side.QuantitySource is "guaranteed_fuel" or "consumption_fuel" && side.Price.Mode == "selected_contract_flat_v1")
+                else if (side.QuantitySource is "guaranteed_fuel" or "consumption_fuel" &&
+                    side.Price.Mode is "selected_contract_flat_v1" or StructuredPowerPreview.GasDayProjection)
                 {
                     if (fuelSide is not null || side.Coefficient != "-1")
                         throw new MarketDataException("thermal_toll_extrinsic_terms", "Extrinsic thermal tolling requires exactly one short (-1) floating fuel input side.");
@@ -532,7 +548,7 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
             fuelQuote = RequireQuote(fuelSide.Price.QuoteCode, resolved.Fuel, currency);
             fuelBasis = fuelSide.QuantitySource == "guaranteed_fuel" ? "guaranteed" : "consumption";
             powerReq = ResolveFlatCurveRequest(data, frame, powerSide.Price, powerQuote, grid, "power");
-            fuelReq = ResolveFlatCurveRequest(data, frame, fuelSide.Price, fuelQuote, grid, "fuel");
+            fuelRequests = ResolveFuelRequests(data, frame, fuelSide.Price, fuelQuote, grid);
             if (powerSide.Kind == "payment")
             {
                 powerPayRule = StructuredPowerPreview.OperatingPayment(powerSide.PaymentRule!);
@@ -574,7 +590,7 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
             throw new MarketDataException("thermal_toll_extrinsic_terms", "The booked thermal right carries no recognized valuation or composition block.");
         }
 
-        if (powerReq.Curve == fuelReq.Curve)
+        if (powerReq.Curve == fuelRequests[0].Curve)
             throw new MarketDataException("thermal_toll_extrinsic_terms", "Extrinsic thermal tolling requires distinct power and fuel curves.");
 
         var specs = ImmutableArray.CreateBuilder<ThermalTollExtrinsicIntervalSpec>(grid.Length);
@@ -587,7 +603,7 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
                 interval,
                 suppliedDispatch[i].Available,
                 powerReq,
-                fuelReq,
+                fuelRequests[i],
                 pPayAt,
                 powerTiming,
                 fPayAt,

@@ -19,6 +19,7 @@ internal static class ThermalTollExtrinsicApiChecks
         ParseExtrinsicPolicyRoundTripAndRefusals();
         MeasureAndModelDescriptors();
         StrictRequestDeserialization();
+        ThermalGasDayApiChecks.Run();
         Console.WriteLine("Thermal toll extrinsic API checks passed.");
     }
 
