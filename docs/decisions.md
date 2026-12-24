@@ -17432,6 +17432,11 @@ independent of the award and the operator's imbalance statement.
 ## D611 — Reconcile a saved thermal holder with generation delivery
 
 Power migration 0569 adds an exclusive, ordered pair of saved trade
+Bind only empty series to a new position (migration 0570). Readings imported
+earlier carry no generation receipt, and catalog import authority must not
+decide settlement. Positions booked before that migration keep their series.
+The queued risk worker reads the same accounting as an interactive run.
+
 revisions. A link requires a whole thermal holder and a covering PJM
 position already bound to the facility's fuel meter and profile. The
 existing operating and generation admission rules continue to prevent

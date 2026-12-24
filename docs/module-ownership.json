@@ -544,7 +544,8 @@
         "0566_power_whole_month_quotes.sql",
         "0567_iso_generation_fuel.sql",
         "0568_thermal_operating_clocks.sql",
-        "0569_thermal_toll_delivery.sql"
+        "0569_thermal_toll_delivery.sql",
+        "0570_iso_generation_worker_and_series.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",

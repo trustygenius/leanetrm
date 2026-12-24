@@ -70,7 +70,11 @@ resource, Side, interval and reason. Selecting other trades remains possible.
 Use the current workspace and an explicit snapshot. Define each interval
 series first with `POST /api/interval-series/define` and market definition
 authority. Use the exact sealed PJM clock, reference revision and power or
-energy specification. Each series binds to one position only.
+energy specification. Each series binds to one position only and must be
+empty when the position is booked. A series that already holds readings is
+refused with 409 `iso_generation_series_conflict`, because those readings have
+no generation receipt. Positions booked before migration `0570` keep their
+series and readings.
 
 | Booking field | Series kind | Step | Unit |
 | --- | --- | --- | --- |
