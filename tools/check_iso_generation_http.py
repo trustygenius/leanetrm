@@ -286,6 +286,9 @@ def check_http(
         {"awardSeries": book["meterSeries"]},
     ):
         trader.call(ROOT + "book", {**book, **invalid}, expected=422)
+    calendar = {**book["payment"], "adjustment": "following", "calendar": "absent"}
+    error = trader.call(ROOT + "book", {**book, "payment": calendar}, expected=422)
+    assert error["code"] == "iso_generation_calendar", error
     # Readings already in a series have no generation receipt. Booking must not
     # turn catalog import authority into settlement authority.
     for key, kind, minutes in (
@@ -300,6 +303,7 @@ def check_http(
         )
         error = trader.call(ROOT + "book", {**book, key: imported}, expected=409)
         assert error["code"] == "iso_generation_series_conflict", error
+        assert "empty series" in error["message"], error
     position = trader.call(ROOT + "book", book)
     assert trader.call(ROOT + "book", book) == position
     ppa(True, 422)
@@ -359,6 +363,12 @@ def check_http(
         "bookId": RISK_BOOK,
         "deliveryFrom": "2020-12-18",
         "deliveryTo": "2020-12-20",
+        # A published payment calendar must reach the queued worker as well.
+        "payment": {
+            **book["payment"],
+            "adjustment": "following",
+            "calendar": "test_business",
+        },
         "actualRule": {
             **book["actualRule"],
             "version": "pjm_da_normal_release_replay_v1",

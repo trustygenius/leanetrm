@@ -147,7 +147,7 @@ internal sealed class PowerModule : IProductModule
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText == "trade_limit_reached"
             => (422, "trade_limit_reached", "This workspace has reached its active trade limit."),
         PostgresException p when p.MessageText == "iso_generation_series_conflict"
-            => (409, p.MessageText, "Record this series through its generation position."),
+            => (409, p.MessageText, "Book a generation position on empty series, then record its readings through that position."),
         PostgresException p when p.MessageText.StartsWith("iso_generation_", StringComparison.Ordinal)
             => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
                 p.MessageText, IsoGenerationRoutes.Refusal(p.MessageText)),

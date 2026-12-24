@@ -46,11 +46,11 @@ internal sealed partial class IsoGenerationStore(PreviewDatabase database)
         CalendarDefinition? calendar = null;
         if (p.Calendar is { } code)
         {
-            var key = new ReferenceKey(market.Reference, code);
-            var choice = (await SideCalendarPolicies.Catalog(connection, ct)).SingleOrDefault(x => x.Reference == key)
-                ?? throw new MarketDataException("iso_generation_calendar", "Choose a published calendar on the pinned reference revision.");
-            calendar = new(key, choice.CoverageFrom, choice.CoverageTo, choice.WeekendMask, choice.Exceptions,
-                CalendarDefinition.Implementation, choice.Publication);
+            try { calendar = await SideCalendarPolicies.Exact(connection, new(market.Reference, code), ct); }
+            catch (PostgresException error) when (error.MessageText == "calendar_reference")
+            {
+                throw new MarketDataException("iso_generation_calendar", "Choose a published calendar on the pinned reference revision.");
+            }
         }
         var payment = new PaymentRule(Parse(Frequencies, p.Frequency), Parse(Rules, p.Rule), p.Days, p.DayOfMonth,
             p.DayBasis is null ? null : Parse(DayBases, p.DayBasis), p.ShortMonth is null ? null : Parse(ShortMonths, p.ShortMonth),

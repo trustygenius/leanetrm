@@ -68,15 +68,22 @@ internal static class SideCalendarPolicies
         var resolved=data.CapturedCalendars.ToBuilder();
         foreach(var reference in references.Distinct())
         {
-            await using var query=ScheduleStore.Command(connection,"SELECT security.read_side_calendar($1,$2,$3)::text",
-                reference.Revision.CatalogId,reference.Revision.RevisionId,reference.Code);
-            if(await query.ExecuteScalarAsync(ct) is not string text)
-                throw new MarketDataException("calendar_reference","An exact selected calendar is unavailable under this operation's authority and historical context.");
-            using var document=JsonDocument.Parse(text);
-            var calendar=Read(reference,document.RootElement);resolved[reference]=calendar;
-            AsyncReadVisibility.Calendar(reference,calendar.Publication!);
+            resolved[reference]=await Exact(connection,reference,ct);
         }
         return data.WithCalendars(resolved.ToImmutable());
+    }
+    // Interactive and queued risk may both read one exact calendar. Only an
+    // interactive user may list the catalogue.
+    internal static async Task<CalendarDefinition> Exact(NpgsqlConnection connection,ReferenceKey reference,CancellationToken ct)
+    {
+        await using var query=ScheduleStore.Command(connection,"SELECT security.read_side_calendar($1,$2,$3)::text",
+            reference.Revision.CatalogId,reference.Revision.RevisionId,reference.Code);
+        if(await query.ExecuteScalarAsync(ct) is not string text)
+            throw new MarketDataException("calendar_reference","An exact selected calendar is unavailable under this operation's authority and historical context.");
+        using var document=JsonDocument.Parse(text);
+        var calendar=Read(reference,document.RootElement);
+        AsyncReadVisibility.Calendar(reference,calendar.Publication!);
+        return calendar;
     }
     internal static IEnumerable<SideCalendarPolicyInput?> Inputs(SwapWriteRequest input)=>input.Scheduled is {} scheduled?
         [scheduled.First?.CalendarPolicy,scheduled.Second?.CalendarPolicy]:[input.Fixed?.CalendarPolicy,input.Floating?.CalendarPolicy,input.FirstFloating?.CalendarPolicy];
