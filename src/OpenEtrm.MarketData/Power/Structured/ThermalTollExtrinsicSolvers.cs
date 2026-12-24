@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using OpenEtrm.MarketData.Options;
+using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Numerics;
 
 namespace OpenEtrm.MarketData.Power.Structured;
@@ -31,7 +32,34 @@ internal sealed record ThermalTollSolverOutput(
     ExactDecimal ExpectedTotalFuel,
     ExactDecimal ExpectedTotalStarts,
     ImmutableArray<ThermalTollExpectedInterval> ExpectedIntervals,
-    ThermalTollExtrinsicWork Work);
+    ThermalTollExtrinsicWork Work,
+    Func<ExactDecimal> PerfectForesightOperatingPv);
+
+/// <summary>
+/// Operating values excluding access fees. The benchmark re-optimizes with full path knowledge
+/// on the same physical graph and market paths. It never participates in pricing or risk.
+/// </summary>
+public sealed record ThermalTollBenchmark(string Model, ExactMoney PolicyOperatingPv,
+    ExactMoney PerfectForesightOperatingPv)
+{
+    public static ThermalTollBenchmark Evaluate(ThermalTollExtrinsicInstrument instrument, CurveBuild build,
+        ISideDiscounting discounting, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(instrument);
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(discounting);
+        ct.ThrowIfCancellationRequested();
+        var setup = new ValuationSetup(ValuationMeasure.PresentValue,
+            ImmutableDictionary<Guid, FuturesMarketBinding>.Empty, discounting);
+        var declaration = instrument.Declare(new UnitValuationContext(build.Snapshot, setup));
+        build.Pricing.RequireInputs([declaration]);
+        var context = new UnitValuationContext(build.Snapshot, setup, build.Pricing, declaration, ct).SideContext();
+        instrument.RequireBeforeValuation(context);
+        var result = instrument.ExtrinsicSide.SolveOperating(context, includeDetail: false);
+        ExactMoney Amount(ExactDecimal value) => ExactMoney.FromMoney(new Money(value, instrument.Currency));
+        return new(instrument.Policy.Model, Amount(result.OperatingPresentValue), Amount(result.PerfectForesightOperatingPv()));
+    }
+}
 
 /// <summary>
 /// Deterministic numerical solvers for D512 Increment 8 Slice 8C (D577):
@@ -48,11 +76,11 @@ internal static class ThermalTollExtrinsicSolvers
     private const double RidgeLambda = 1e-10;
     private const int OneFactorLeadNodesSingle = 512;
     private const int OneFactorLeadNodesMulti = 64;
-    private const int OneFactorMaxEpochs = 96;
+    private const int OneFactorTargetEpochs = 96;
     private const int TwoFactorLeadNodesSingle = 96;
     private const int TwoFactorLeadNodesMedium = 12;
     private const int TwoFactorLeadNodesMulti = 10;
-    private const int TwoFactorMaxEpochs = 8;
+    private const int TwoFactorTargetEpochs = 8;
 
     private static readonly (double[] Nodes, double[] Weights) LeadQuad1FSingle = BuildNormalMidpointQuadrature(OneFactorLeadNodesSingle, 5.5);
     private static readonly (double[] Nodes, double[] Weights) LeadQuad1FMulti = BuildNormalMidpointQuadrature(OneFactorLeadNodesMulti, 5.2);
@@ -60,7 +88,8 @@ internal static class ThermalTollExtrinsicSolvers
     private static readonly (double[] Nodes, double[] Weights) LeadQuad2FMedium = BuildNormalMidpointQuadrature(TwoFactorLeadNodesMedium, 4.4);
     private static readonly (double[] Nodes, double[] Weights) LeadQuad2FMulti = BuildNormalMidpointQuadrature(TwoFactorLeadNodesMulti, 4.2);
 
-    internal readonly record struct StateKey(bool Online, int Timer, int OutputIdx, int StartsUsed, bool InitialRun);
+    internal readonly record struct StateKey(bool Online, int Timer, int OutputIdx, int StartsUsed, bool InitialRun,
+        int Pending = 0);
 
     internal sealed record Transition(
         int NextState,
@@ -76,16 +105,52 @@ internal static class ThermalTollExtrinsicSolvers
 
     internal sealed record ThermalStateGraph(
         int Intervals,
+        int NoticeSteps,
+        TimeSpan StartupLeadTime,
         int DispatchLevels,
         int PeakStates,
         int TotalStates,
         int[] StateCounts,
-        Transition[][][] Transitions); // [t][state][action]
+        Transition[][][] Transitions) // [t][state][action]
+    {
+        // The graph is cached across valuations. State zero waits. Other opening states
+        // carry one irrevocable commitment made before the first market observation.
+        // Notice can follow later. Require the full lead even when the grid is shorter.
+        internal int OpeningChoices { get; private init; } = 1;
+
+        internal ThermalStateGraph AtValuation(double yearsToOpen)
+        {
+            if (StateCounts[0] == 1) return this;
+            bool canCommit = yearsToOpen >= StartupLeadTime.Ticks / TicksPerYearDouble;
+            return this with { OpeningChoices = canCommit ? StateCounts[0] : 1 };
+        }
+
+        // One market observation prices the whole block. A binding instruction and
+        // the start it commits must always fall in different blocks.
+        internal int BlockSize(int targetEpochs)
+        {
+            var size = CeilDiv(Intervals, targetEpochs);
+            return NoticeSteps > 0 ? Math.Min(size, NoticeSteps) : size;
+        }
+    }
 
     // =========================================================================
     // Exact Physical Unit-Commitment / Ramp / Min-Up-Down / Starts State Graph
-    // 100% Parity with ThermalToll.Evaluate (ThermalToll.cs)
     // =========================================================================
+    // Booked solvers share the same binding instructions in intrinsic, lattice and both LSMC passes.
+    // The supplied scenario tree has its own notice counter and requests only the physical graph.
+    internal static ThermalStateGraph BuildStateGraph(ThermalTollTerms terms, ThermalInitialState initial,
+        ImmutableArray<ThermalTollExtrinsicIntervalSpec> intervals, ThermalFuelTerms fuelTerms,
+        int dispatchLevels, CancellationToken ct)
+    {
+        var ticks = TimeSpan.FromMinutes(terms.IntervalMinutes).Ticks;
+        if (terms.StartupLeadTime.Ticks % ticks != 0)
+            throw new MarketDataException("thermal_toll_extrinsic_terms",
+                "Binding startup notice must span a whole number of dispatch intervals.");
+        var notice = (int)Math.Min(intervals.Length, terms.StartupLeadTime.Ticks / ticks);
+        return BuildStateGraph(terms, initial, intervals, fuelTerms, dispatchLevels, ct, null, null, notice);
+    }
+
     internal static ThermalStateGraph BuildStateGraph(
         ThermalTollTerms terms,
         ThermalInitialState initial,
@@ -93,8 +158,9 @@ internal static class ThermalTollExtrinsicSolvers
         ThermalFuelTerms fuelTerms,
         int dispatchLevels,
         CancellationToken ct,
-        int? rampUpMinutes = null,
-        int? rampDownMinutes = null)
+        int? rampUpMinutes,
+        int? rampDownMinutes,
+        int noticeSteps = 0)
     {
         ct.ThrowIfCancellationRequested();
         var n = intervals.Length;
@@ -107,7 +173,8 @@ internal static class ThermalTollExtrinsicSolvers
         var stepTicks = TimeSpan.FromMinutes(terms.IntervalMinutes).Ticks;
         var minUpSteps = CeilDiv(terms.MinimumUpTime.Ticks, stepTicks);
         var minDownTermSteps = CeilDiv(terms.MinimumDownTime.Ticks, stepTicks);
-        var minDownStartSteps = CeilDiv((terms.MinimumDownTime + terms.StartupLeadTime).Ticks, stepTicks);
+        var minDownPlusLead = terms.MinimumDownTime + terms.StartupLeadTime;
+        var minDownStartSteps = CeilDiv(minDownPlusLead.Ticks, stepTicks);
         var maxOfflineTimer = Math.Max(minDownTermSteps, minDownStartSteps);
         var minOut = terms.MinimumOutput.Amount;
         var maxOut = terms.MaximumOutput.Amount;
@@ -167,7 +234,6 @@ internal static class ThermalTollExtrinsicSolvers
 
         // Forward reachability from exact initial state at t = 0.
         var layerStates = new List<StateKey>[n + 1];
-        var layerIndex = new Dictionary<StateKey, int>[n + 1];
         var rawTransitions = new List<Transition>[n][];
 
         var initKey = new StateKey(
@@ -177,16 +243,24 @@ internal static class ThermalTollExtrinsicSolvers
             trackStarts ? initial.StartsUsed : 0,
             InitialRun: true);
         layerStates[0] = [initKey];
-        layerIndex[0] = new Dictionary<StateKey, int> { [initKey] = 0 };
 
-        var minDownPlusLead = terms.MinimumDownTime + terms.StartupLeadTime;
+        // Commit at valuation to a start whose notice falls before the grid.
+        // Count downtime through the start so notice can follow the minimum rest.
+        if (!initKey.Online && remainingStarts > 0)
+        {
+            var firstStart = CeilDiv((minDownPlusLead - initial.ElapsedInState).Ticks, stepTicks);
+            for (int t = firstStart; t < noticeSteps; t++)
+                if (onlineLevels[t].Length > 0)
+                    layerStates[0].Add(initKey with { Pending = t + 1 });
+        }
+
         var heatRateScaled = fuelTerms.IncrementalHeatRate.Value.ScaledValue;
         var noLoadPerIntervalExact = ExactQuantity.FromQuantity(fuelTerms.NoLoadFuelPerHour)
             .ScaleFraction(stepTicks, TimeSpan.TicksPerHour);
         var noLoadPerIntervalD = DeterministicBinary64.FromRatio(new SignedRatio(noLoadPerIntervalExact.NumeratorValue, noLoadPerIntervalExact.DenominatorValue));
         var startupFuelD = DeterministicBinary64.FromExact(fuelTerms.StartupFuel.Amount);
 
-        var totalForwardStates = 1;
+        var totalForwardStates = layerStates[0].Count;
         for (var t = 0; t < n; t++)
         {
             ct.ThrowIfCancellationRequested();
@@ -217,18 +291,37 @@ internal static class ThermalTollExtrinsicSolvers
             {
                 var st = states[s];
                 var actions = new List<Transition>(outputs.Length + 1);
+                var startsLeft = trackStarts ? st.StartsUsed < terms.MaximumStarts : remainingStarts > 0;
                 var elapsed = st.InitialRun ? elapsedIfInitial : TimeSpan.FromTicks(st.Timer * stepTicks);
                 var prevOutput = !st.Online
                     ? default
                     : (t == 0 ? initial.PreviousOutput.Amount : (trackOutput ? prevOutputs![st.OutputIdx] : default));
 
-                // 1) Offline action
+                // Pending 1 forces a start now. Larger counts force waiting, with no cancellation.
+                // A notice issued now consumes this offline interval, including a stop if downtime is zero.
+                void Offline(StateKey next)
+                {
+                    void Add(int pending)
+                    {
+                        var idx = GetOrAddNext(next with { Pending = pending });
+                        actions.Add(new Transition(idx, false, false, st.Online, 0, 0, 0, 0, 0, 0));
+                    }
+
+                    if (st.Pending > 0)
+                    {
+                        if (st.Pending > 1) Add(st.Pending - 1);
+                        return;
+                    }
+                    Add(0);
+                    var rested = st.Online ? terms.MinimumDownTime == TimeSpan.Zero : elapsed >= terms.MinimumDownTime;
+                    if (noticeSteps > 0 && t + noticeSteps < n && rested && startsLeft)
+                        Add(noticeSteps);
+                }
+
                 if (!st.Online)
                 {
                     var nextTimer = st.InitialRun ? 0 : Math.Min(maxOfflineTimer, st.Timer + 1);
-                    var nextKey = new StateKey(false, nextTimer, 0, st.StartsUsed, st.InitialRun);
-                    var nextIdx = GetOrAddNext(nextKey);
-                    actions.Add(new Transition(nextIdx, false, false, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+                    Offline(new StateKey(false, nextTimer, 0, st.StartsUsed, st.InitialRun));
                 }
                 else
                 {
@@ -239,17 +332,15 @@ internal static class ThermalTollExtrinsicSolvers
                     if (canStopTime && canStopOutput)
                     {
                         var nextTimer = Math.Min(maxOfflineTimer, 1);
-                        var nextKey = new StateKey(false, nextTimer, 0, st.StartsUsed, InitialRun: false);
-                        var nextIdx = GetOrAddNext(nextKey);
-                        actions.Add(new Transition(nextIdx, false, false, true, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+                        Offline(new StateKey(false, nextTimer, 0, st.StartsUsed, InitialRun: false));
                     }
                 }
 
-                // 2) Online actions across feasible discrete output levels
+                // A start is binding, but its feasible output can respond to the delivery price.
                 if (outputs.Length > 0)
                 {
                     var started = !st.Online;
-                    var canStart = !started || (elapsed >= minDownPlusLead && (trackStarts ? st.StartsUsed < terms.MaximumStarts : remainingStarts > 0));
+                    var canStart = !started || ((noticeSteps == 0 || st.Pending == 1) && elapsed >= minDownPlusLead && startsLeft);
                     if (canStart)
                     {
                         for (var k = 0; k < outputs.Length; k++)
@@ -297,7 +388,6 @@ internal static class ThermalTollExtrinsicSolvers
             }
 
             layerStates[t + 1] = nextStates;
-            layerIndex[t + 1] = nextIndex;
             rawTransitions[t] = tTrans;
         }
 
@@ -378,7 +468,8 @@ internal static class ThermalTollExtrinsicSolvers
             }
         }
 
-        return new ThermalStateGraph(n, dispatchLevels, peakStates, totalStates, stateCounts, compactTransitions);
+        return new ThermalStateGraph(n, noticeSteps, terms.StartupLeadTime, dispatchLevels,
+            peakStates, totalStates, stateCounts, compactTransitions);
     }
 
     private static ExactDecimal[] BuildBaseOutputLadder(ExactDecimal minOut, ExactDecimal maxOut, int levels)
@@ -459,6 +550,8 @@ internal static class ThermalTollExtrinsicSolvers
             tYears[t] = row.YearsToStart;
         }
 
+        graph = graph.AtValuation(tYears[0]);
+
         // Compute exact supplied-plan PV and deterministic intrinsic DP baseline when needed.
         var suppliedOpPv = includeDetail
             ? ComputeSuppliedPlanOperatingPv(suppliedResult, fuelQuantityBasis, intervals)
@@ -497,7 +590,7 @@ internal static class ThermalTollExtrinsicSolvers
                 DoubleToExact(intrFuel, 6),
                 DoubleToExact(intrStarts, 6),
                 includeDetail ? intrinsicExpected : [],
-                work);
+                work, () => intrinsicOpPv);
         }
 
         return policy.Model switch
@@ -534,6 +627,79 @@ internal static class ThermalTollExtrinsicSolvers
         return DoubleToExact(total, 12);
     }
 
+    // A spark price already includes incremental fuel. Startup and no-load fuel still cost cash.
+    private readonly record struct DispatchPrice(double NetPower, double Fuel, bool IsSpark = false)
+    {
+        public double Payoff(Transition tr) => tr.Online
+            ? NetPower * tr.EnergyMwh - Fuel * (IsSpark ? tr.NoLoadFuel + tr.StartupFuel : tr.TotalFuel)
+            : 0;
+    }
+
+    // Compare unconditional values at valuation. Keep the option to wait on a tie.
+    private static int BestOpening(ReadOnlySpan<double> values)
+    {
+        int best = 0;
+        for (int s = 1; s < values.Length; s++)
+            if (values[s] > values[best]) best = s;
+        return best;
+    }
+
+    // A deterministic optimum on one complete price path. Intrinsic uses forwards.
+    // Perfect foresight uses realizations, retaining every physical and notice constraint.
+    private static (double Value, int Opening) OptimizePath(ThermalStateGraph graph, DispatchPrice[] prices, CancellationToken ct,
+        int[][]? bestAction = null)
+    {
+        var n = graph.Intervals;
+        var nextV = new double[graph.PeakStates];
+        var curV = new double[graph.PeakStates];
+
+        for (var t = n - 1; t >= 0; t--)
+        {
+            ct.ThrowIfCancellationRequested();
+            var sCount = graph.StateCounts[t];
+            var actions = bestAction is null ? null : (bestAction[t] = new int[sCount]);
+            var price = prices[t];
+            var tTrans = graph.Transitions[t];
+
+            for (var s = 0; s < sCount; s++)
+            {
+                var trs = tTrans[s];
+                var best = double.NegativeInfinity;
+                var bestIdx = 0;
+                for (var a = 0; a < trs.Length; a++)
+                {
+                    var tr = trs[a];
+                    var val = price.Payoff(tr) + nextV[tr.NextState];
+                    if (val > best)
+                    {
+                        best = val;
+                        bestIdx = a;
+                    }
+                }
+                curV[s] = best;
+                if (actions is not null) actions[s] = bestIdx;
+            }
+            (nextV, curV) = (curV, nextV);
+        }
+
+        int opening = BestOpening(nextV.AsSpan(0, graph.OpeningChoices));
+        return (nextV[opening], opening);
+    }
+
+    internal static ExactDecimal SimulationPerfectForesight(ThermalStateGraph graph, TwoFactorPaths evaluation,
+        double[] costs, CancellationToken ct)
+    {
+        var prices = new DispatchPrice[graph.Intervals];
+        var values = new double[evaluation.SpotP[0].Length];
+        for (var m = 0; m < values.Length; m++)
+        {
+            for (var t = 0; t < prices.Length; t++)
+                prices[t] = new(evaluation.SpotP[t][m] - costs[t], evaluation.SpotF[t][m]);
+            values[m] = OptimizePath(graph, prices, ct).Value;
+        }
+        return DoubleToExact(DeterministicBinary64.CanonicalSum(values) / values.Length, 12);
+    }
+
     private static (double OpPv, ImmutableArray<ThermalTollExpectedInterval> Intervals, double TotalEnergy, double TotalFuel, double TotalStarts)
         SolveIntrinsic(
             ThermalStateGraph graph,
@@ -546,45 +712,14 @@ internal static class ThermalTollExtrinsicSolvers
             CancellationToken ct)
     {
         var n = graph.Intervals;
-        var nextV = new double[graph.StateCounts[n]];
         var bestAction = includeDetail ? new int[n][] : null;
-
-        for (var t = n - 1; t >= 0; t--)
-        {
-            ct.ThrowIfCancellationRequested();
-            var sCount = graph.StateCounts[t];
-            var curV = new double[sCount];
-            var actions = includeDetail ? (bestAction![t] = new int[sCount]) : null;
-            var netP = pEff[t] - varCostEff[t];
-            var fP = fEff[t];
-            var tTrans = graph.Transitions[t];
-
-            for (var s = 0; s < sCount; s++)
-            {
-                var trs = tTrans[s];
-                var best = double.NegativeInfinity;
-                var bestIdx = 0;
-                for (var a = 0; a < trs.Length; a++)
-                {
-                    var tr = trs[a];
-                    var val = (tr.Online ? netP * tr.EnergyMwh - fP * tr.TotalFuel : 0.0) + nextV[tr.NextState];
-                    if (val > best)
-                    {
-                        best = val;
-                        bestIdx = a;
-                    }
-                }
-                curV[s] = best;
-                if (actions is not null) actions[s] = bestIdx;
-            }
-            nextV = curV;
-        }
-
+        var prices = new DispatchPrice[n];
+        for (int t = 0; t < n; t++) prices[t] = new(pEff[t] - varCostEff[t], fEff[t]);
+        var (value, state) = OptimizePath(graph, prices, ct, bestAction);
         if (!includeDetail)
-            return (nextV[0], [], 0.0, 0.0, 0.0);
+            return (value, [], 0.0, 0.0, 0.0);
 
         var expected = ImmutableArray.CreateBuilder<ThermalTollExpectedInterval>(n);
-        var state = 0;
         double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
         for (var t = 0; t < n; t++)
         {
@@ -598,7 +733,7 @@ internal static class ThermalTollExtrinsicSolvers
                 tr.Online ? 1.0 : 0.0, tr.Started ? 1.0 : 0.0));
             state = tr.NextState;
         }
-        return (nextV[0], expected.MoveToImmutable(), sumEnergy, sumFuel, sumStarts);
+        return (value, expected.MoveToImmutable(), sumEnergy, sumFuel, sumStarts);
     }
 
     // =========================================================================
@@ -621,6 +756,66 @@ internal static class ThermalTollExtrinsicSolvers
         OneFactorOuStep[][] Transitions,
         double[][] NodeProbs,
         double[] EpochDiscreteVar);
+
+    // Recombining paths can reach the same price with different earlier optima. Enumerate
+    // complete histories only on explicit benchmark requests and bound the work before descent.
+    private static ExactDecimal LatticePerfectForesight(ThermalStateGraph graph, double[] weights,
+        int blockSize, DeliveryOuTree power, DeliveryOuTree? fuel, double[][]? joint,
+        Func<int, int, int, int, DispatchPrice> price, CancellationToken ct)
+    {
+        var work = (long)graph.TotalStates * weights.Length;
+        for (int step = 0; step < power.Transitions.Length; step++)
+        {
+            work *= fuel is null ? 3 : 9;
+            if (work > MaximumDpEvaluations)
+                throw new MarketDataException("thermal_toll_extrinsic_work",
+                    "Exact perfect-foresight path enumeration exceeds the lattice work bound. Shorten the benchmark horizon.");
+        }
+
+        static int Child(OneFactorOuStep row, int k) => k switch
+        {
+            0 => row.ChildDown, 1 => row.ChildMid, _ => row.ChildUp
+        };
+
+        var prices = new DispatchPrice[graph.Intervals];
+        double Visit(int q, int step, int i, int j)
+        {
+            if (step % power.SubStepsPerEpoch == 0)
+            {
+                var start = step / power.SubStepsPerEpoch * blockSize;
+                for (int t = start; t < Math.Min(prices.Length, start + blockSize); t++)
+                    prices[t] = price(t, q, i, j);
+            }
+            if (step == power.Transitions.Length) return OptimizePath(graph, prices, ct).Value;
+
+            var p = power.Transitions[step][i];
+            var sum = 0.0;
+            for (int r = 0; r < 3; r++)
+            {
+                int nextI = Child(p, r) - power.MinIdx[step + 1];
+                if (fuel is null)
+                {
+                    var weight = r switch { 0 => p.Pd, 1 => p.Pm, _ => p.Pu };
+                    sum += weight * Visit(q, step + 1, nextI, 0);
+                    continue;
+                }
+                var width = fuel.MaxIdx[step] - fuel.MinIdx[step] + 1;
+                var offset = (i * width + j) * 9 + r * 3;
+                for (int c = 0; c < 3; c++)
+                {
+                    var weight = joint![step][offset + c];
+                    if (weight == 0) continue;
+                    var nextJ = Child(fuel.Transitions[step][j], c) - fuel.MinIdx[step + 1];
+                    sum += weight * Visit(q, step + 1, nextI, nextJ);
+                }
+            }
+            return sum;
+        }
+
+        var values = new double[weights.Length];
+        for (int q = 0; q < weights.Length; q++) values[q] = weights[q] * Visit(q, 0, 0, 0);
+        return DoubleToExact(DeterministicBinary64.CanonicalSum(values), 12);
+    }
 
     private static DeliveryOuTree BuildDeliveryOuTree(
         int epochs,
@@ -651,6 +846,7 @@ internal static class ThermalTollExtrinsicSolvers
         nodeProbs[0] = [1.0];
 
         var elapsed = 0.0;
+        long epochNodes = 1;
         for (var step = 0; step < totalSteps; step++)
         {
             ct.ThrowIfCancellationRequested();
@@ -689,6 +885,12 @@ internal static class ThermalTollExtrinsicSolvers
             minIdx[step + 1] = nextLo;
             maxIdx[step + 1] = nextHi;
             var nextWidth = nextHi - nextLo + 1;
+            // A short notice can require many more epochs than the usual target.
+            // Stop oversized trees early, even assuming a single state and the smallest quadrature.
+            if ((step + 1) % subSteps == 0) epochNodes += nextWidth;
+            if (epochNodes * OneFactorLeadNodesMulti > MaximumDpEvaluations)
+                throw new MarketDataException("thermal_toll_extrinsic_work",
+                    "The notice-aware lattice exceeds its evaluation work bound. Shorten the horizon.");
             var nextProbs = new double[nextWidth];
             var curProbs = nodeProbs[step];
             for (var i = 0; i < width; i++)
@@ -725,6 +927,55 @@ internal static class ThermalTollExtrinsicSolvers
         return new DeliveryOuTree(epochs, subSteps, dy, epochStepIndex, minIdx, maxIdx, transitions, nodeProbs, epochVar);
     }
 
+    // A lead quadrature point is an observation at delivery. Average each
+    // commitment over all lead points before choosing the common opening state.
+    // When several openings compete, replay only for detail instead of retaining
+    // the action tables for every quadrature point simultaneously.
+    private static double PriceLatticeOpenings(ThermalStateGraph graph, double[] weights,
+        Func<int, int[][]?, double[]> backward, Action<int, double, int[][]> forward,
+        bool includeDetail, CancellationToken ct, bool twoFactor)
+    {
+        var values = new double[graph.OpeningChoices][];
+        for (int s = 0; s < values.Length; s++) values[s] = new double[weights.Length];
+        void Evaluate(int q)
+        {
+            ct.ThrowIfCancellationRequested();
+            var actions = includeDetail && values.Length == 1 ? new int[graph.Intervals][] : null;
+            var roots = backward(q, actions);
+            for (int s = 0; s < values.Length; s++) values[s][q] = weights[q] * roots[s];
+            if (actions is not null) forward(0, weights[q], actions);
+        }
+
+        // Preserve the serial 1F sum and the deterministic parallel 2F price reduction.
+        if (includeDetail || !twoFactor)
+        {
+            for (int q = 0; q < weights.Length; q++) Evaluate(q);
+        }
+        else
+        {
+            Parallel.For(0, weights.Length, new ParallelOptions { CancellationToken = ct }, Evaluate);
+        }
+
+        var expected = new double[values.Length];
+        for (int s = 0; s < values.Length; s++)
+        {
+            if (twoFactor) expected[s] = DeterministicBinary64.CanonicalSum(values[s]);
+            else foreach (double value in values[s]) expected[s] += value;
+        }
+        int opening = BestOpening(expected);
+        if (includeDetail && values.Length > 1)
+        {
+            for (int q = 0; q < weights.Length; q++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var actions = new int[graph.Intervals][];
+                backward(q, actions);
+                forward(opening, weights[q], actions);
+            }
+        }
+        return expected[opening];
+    }
+
     private static ThermalTollSolverOutput SolveOneFactorSparkLatticeDp(
         ThermalStateGraph graph,
         ThermalTollOneFactorSparkLatticeParameters parameters,
@@ -744,7 +995,7 @@ internal static class ThermalTollExtrinsicSolvers
     {
         var n = graph.Intervals;
         var alpha = DeterministicBinary64.FromExact(parameters.MeanReversionRate);
-        var blockSize = Math.Max(1, (n + OneFactorMaxEpochs - 1) / OneFactorMaxEpochs);
+        var blockSize = graph.BlockSize(OneFactorTargetEpochs);
         var epochs = (n + blockSize - 1) / blockSize;
         var intervalDt = (intervals[0].Spec.Interval.End - intervals[0].Spec.Interval.Start).Ticks / TicksPerYearDouble;
         var epochDt = blockSize * intervalDt;
@@ -793,28 +1044,29 @@ internal static class ThermalTollExtrinsicSolvers
             if (w > maxWidth) maxWidth = w;
             singleLeadEvals += (long)w * graph.StateCounts[t];
         }
-        var totalEvals = singleLeadEvals * leadCount;
+        var totalEvals = singleLeadEvals * leadCount * (includeDetail && graph.OpeningChoices > 1 ? 2 : 1);
         if (totalEvals > MaximumDpEvaluations)
             throw new MarketDataException("thermal_toll_extrinsic_work",
                 "The 1-factor spark-spread lattice exceeds its evaluation work bound; reduce dispatch levels or horizon.");
 
-        var totalPv = 0.0;
         var expOutput = includeDetail ? new double[n] : null;
         var expEnergy = includeDetail ? new double[n] : null;
         var expFuel = includeDetail ? new double[n] : null;
         var expOnline = includeDetail ? new double[n] : null;
         var expStart = includeDetail ? new double[n] : null;
 
-        for (var q = 0; q < leadCount; q++)
+        DispatchPrice Price(int t, int q, int node, int _)
         {
-            ct.ThrowIfCancellationRequested();
-            var xi = ghNodes[q];
-            var wq = ghWeights[q];
+            var lo = tree.MinIdx[tree.EpochStepIndex[intervalEpoch[t]]];
+            var spread = sparkBar[t] + leadCoeff[t] * ghNodes[q] + termCoeff[t] * ((lo + node) * tree.Dy);
+            return new(spread, fEff[t], IsSpark: true);
+        }
 
+        double[] EvaluateLeadPoint(int q, int[][]? optActions)
+        {
             var lastSIdx = tree.EpochStepIndex[epochs - 1];
             var lastWidth = tree.MaxIdx[lastSIdx] - tree.MinIdx[lastSIdx] + 1;
             var nextV = new double[lastWidth * graph.StateCounts[n]];
-            var optActions = includeDetail ? new int[n][] : null;
 
             for (var t = n - 1; t >= 0; t--)
             {
@@ -837,16 +1089,12 @@ internal static class ThermalTollExtrinsicSolvers
                 }
 
                 var curV = new double[width * sCount];
-                var actions = includeDetail ? (optActions![t] = new int[width * sCount]) : null;
-                var baseSpread = sparkBar[t] + leadCoeff[t] * xi;
-                var tCoeff = termCoeff[t];
-                var fuelFixed = fEff[t];
+                var actions = optActions is null ? null : (optActions[t] = new int[width * sCount]);
                 var tTrans = graph.Transitions[t];
 
                 for (var node = 0; node < width; node++)
                 {
-                    var yTilde = (lo + node) * tree.Dy;
-                    var spread = baseSpread + tCoeff * yTilde;
+                    var price = Price(t, q, node, 0);
                     var curOff = node * sCount;
                     var contOff = node * nextSCount;
 
@@ -858,10 +1106,7 @@ internal static class ThermalTollExtrinsicSolvers
                         for (var a = 0; a < trs.Length; a++)
                         {
                             var tr = trs[a];
-                            var payoff = tr.Online
-                                ? spread * tr.EnergyMwh - fuelFixed * (tr.NoLoadFuel + tr.StartupFuel)
-                                : 0.0;
-                            var val = payoff + contAfter[contOff + tr.NextState];
+                            var val = price.Payoff(tr) + contAfter[contOff + tr.NextState];
                             if (val > best)
                             {
                                 best = val;
@@ -875,54 +1120,53 @@ internal static class ThermalTollExtrinsicSolvers
                 nextV = curV;
             }
 
-            // At t = 0, epoch 0 has width = 1 (yTilde = 0) and single initial state s = 0.
-            totalPv += wq * nextV[0];
+            return nextV;
+        }
 
-            // Forward probability roll for expected dispatch intervals.
-            if (includeDetail)
+        void Forward(int opening, double weight, int[][] optActions)
+        {
+            var prob = new double[graph.StateCounts[0]];
+            prob[opening] = weight;
+            for (var t = 0; t < n; t++)
             {
-                var prob = new double[1 * graph.StateCounts[0]];
-                prob[0] = wq;
-                for (var t = 0; t < n; t++)
+                var e = intervalEpoch[t];
+                var sIdx = tree.EpochStepIndex[e];
+                var width = tree.MaxIdx[sIdx] - tree.MinIdx[sIdx] + 1;
+                var sCount = graph.StateCounts[t];
+                var nextSCount = graph.StateCounts[t + 1];
+                var actions = optActions[t];
+                var tTrans = graph.Transitions[t];
+                var post = new double[width * nextSCount];
+
+                for (var node = 0; node < width; node++)
                 {
-                    var e = intervalEpoch[t];
-                    var sIdx = tree.EpochStepIndex[e];
-                    var width = tree.MaxIdx[sIdx] - tree.MinIdx[sIdx] + 1;
-                    var sCount = graph.StateCounts[t];
-                    var nextSCount = graph.StateCounts[t + 1];
-                    var actions = optActions![t];
-                    var tTrans = graph.Transitions[t];
-                    var post = new double[width * nextSCount];
-
-                    for (var node = 0; node < width; node++)
+                    var curOff = node * sCount;
+                    var postOff = node * nextSCount;
+                    for (var s = 0; s < sCount; s++)
                     {
-                        var curOff = node * sCount;
-                        var postOff = node * nextSCount;
-                        for (var s = 0; s < sCount; s++)
+                        var p = prob[curOff + s];
+                        if (p <= 0.0) continue;
+                        var tr = tTrans[s][actions[curOff + s]];
+                        if (tr.Online)
                         {
-                            var p = prob[curOff + s];
-                            if (p <= 0.0) continue;
-                            var tr = tTrans[s][actions[curOff + s]];
-                            if (tr.Online)
-                            {
-                                expOutput![t] += p * tr.OutputMw;
-                                expEnergy![t] += p * tr.EnergyMwh;
-                                expFuel![t] += p * tr.TotalFuel;
-                                expOnline![t] += p;
-                                if (tr.Started) expStart![t] += p;
-                            }
-                            post[postOff + tr.NextState] += p;
+                            expOutput![t] += p * tr.OutputMw;
+                            expEnergy![t] += p * tr.EnergyMwh;
+                            expFuel![t] += p * tr.TotalFuel;
+                            expOnline![t] += p;
+                            if (tr.Started) expStart![t] += p;
                         }
+                        post[postOff + tr.NextState] += p;
                     }
-
-                    if (t < n - 1 && intervalEpoch[t + 1] > e)
-                        prob = Propagate1FForward(post, sIdx, tree.EpochStepIndex[e + 1], nextSCount, tree);
-                    else
-                        prob = post;
                 }
+
+                if (t < n - 1 && intervalEpoch[t + 1] > e)
+                    prob = Propagate1FForward(post, sIdx, tree.EpochStepIndex[e + 1], nextSCount, tree);
+                else
+                    prob = post;
             }
         }
 
+        var totalPv = PriceLatticeOpenings(graph, ghWeights, EvaluateLeadPoint, Forward, includeDetail, ct, twoFactor: false);
         var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
         double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
         if (includeDetail)
@@ -946,7 +1190,8 @@ internal static class ThermalTollExtrinsicSolvers
             DoubleToExact(sumFuel, 6),
             DoubleToExact(sumStarts, 6),
             expectedRows,
-            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, epochs, leadCount, maxWidth, totalEvals, 0, 0));
+            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, epochs, leadCount, maxWidth, totalEvals, 0, 0),
+            () => LatticePerfectForesight(graph, ghWeights, blockSize, tree, null, null, Price, ct));
     }
 
     private static double[] Propagate1FBackward(double[] values, int fromStep, int toStep, int stateCount, DeliveryOuTree tree)
@@ -1112,7 +1357,7 @@ internal static class ThermalTollExtrinsicSolvers
         var n = graph.Intervals;
         var alphaP = DeterministicBinary64.FromExact(parameters.PowerMeanReversionRate);
         var alphaF = DeterministicBinary64.FromExact(parameters.FuelMeanReversionRate);
-        var blockSize = Math.Max(1, (n + TwoFactorMaxEpochs - 1) / TwoFactorMaxEpochs);
+        var blockSize = graph.BlockSize(TwoFactorTargetEpochs);
         var epochs = (n + blockSize - 1) / blockSize;
         var intervalDt = (intervals[0].Spec.Interval.End - intervals[0].Spec.Interval.Start).Ticks / TicksPerYearDouble;
         var epochDt = blockSize * intervalDt;
@@ -1259,7 +1504,7 @@ internal static class ThermalTollExtrinsicSolvers
             if (mNodes > maxMarketNodes) maxMarketNodes = mNodes;
             singleLeadEvals += (long)mNodes * graph.StateCounts[t];
         }
-        var totalEvals = singleLeadEvals * leadCount;
+        var totalEvals = singleLeadEvals * leadCount * (includeDetail && graph.OpeningChoices > 1 ? 2 : 1);
         if (totalEvals > MaximumDpEvaluations)
             throw new MarketDataException("thermal_toll_extrinsic_work",
                 "The 2-factor correlated lattice exceeds its evaluation work bound; reduce dispatch levels, switch to 2-factor LSMC, or shorten the horizon.");
@@ -1287,14 +1532,16 @@ internal static class ThermalTollExtrinsicSolvers
             jointSteps[s] = table;
         }
 
-        var leadPvs = new double[leadCount];
         var expOutput = includeDetail ? new double[n] : null;
         var expEnergy = includeDetail ? new double[n] : null;
         var expFuel = includeDetail ? new double[n] : null;
         var expOnline = includeDetail ? new double[n] : null;
         var expStart = includeDetail ? new double[n] : null;
 
-        double EvaluateLeadPoint(int q, int[][]? optActions)
+        DispatchPrice Price(int t, int q, int i, int j) =>
+            new(pLeadFactor[t][q] * pTermFactor[t][i] - varCostEff[t], fLeadFactor[t][q] * fTermFactor[t][j]);
+
+        double[] EvaluateLeadPoint(int q, int[][]? optActions)
         {
             var lastSIdx = treeP.EpochStepIndex[epochs - 1];
             var lastWp = treeP.MaxIdx[lastSIdx] - treeP.MinIdx[lastSIdx] + 1;
@@ -1322,19 +1569,13 @@ internal static class ThermalTollExtrinsicSolvers
 
                 var curV = new double[wP * wF * sCount];
                 var actions = optActions is not null ? (optActions[t] = new int[wP * wF * sCount]) : null;
-                var pLead = pLeadFactor[t][q];
-                var fLead = fLeadFactor[t][q];
-                var pTerms = pTermFactor[t];
-                var fTerms = fTermFactor[t];
-                var varC = varCostEff[t];
                 var tTrans = graph.Transitions[t];
 
                 for (var i = 0; i < wP; i++)
                 {
-                    var netP = pLead * pTerms[i] - varC;
                     for (var j = 0; j < wF; j++)
                     {
-                        var fSpot = fLead * fTerms[j];
+                        var price = Price(t, q, i, j);
                         var nodeIdx = i * wF + j;
                         var curOff = nodeIdx * sCount;
                         var contOff = nodeIdx * nextSCount;
@@ -1347,8 +1588,7 @@ internal static class ThermalTollExtrinsicSolvers
                             for (var a = 0; a < trs.Length; a++)
                             {
                                 var tr = trs[a];
-                                var payoff = tr.Online ? netP * tr.EnergyMwh - fSpot * tr.TotalFuel : 0.0;
-                                var val = payoff + contAfter[contOff + tr.NextState];
+                                var val = price.Payoff(tr) + contAfter[contOff + tr.NextState];
                                 if (val > best)
                                 {
                                     best = val;
@@ -1362,70 +1602,55 @@ internal static class ThermalTollExtrinsicSolvers
                 }
                 nextV = curV;
             }
-            return leadW[q] * nextV[0];
+            return nextV;
         }
 
-        if (!includeDetail)
+        void Forward(int opening, double weight, int[][] optActions)
         {
-            Parallel.For(0, leadCount, new ParallelOptions { CancellationToken = ct }, q =>
+            var prob = new double[graph.StateCounts[0]];
+            prob[opening] = weight;
+            for (var t = 0; t < n; t++)
             {
-                leadPvs[q] = EvaluateLeadPoint(q, optActions: null);
-            });
-        }
-        else
-        {
-            for (var q = 0; q < leadCount; q++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var wq = leadW[q];
-                var optActions = new int[n][];
-                leadPvs[q] = EvaluateLeadPoint(q, optActions);
+                var e = intervalEpoch[t];
+                var sIdx = treeP.EpochStepIndex[e];
+                var wP = treeP.MaxIdx[sIdx] - treeP.MinIdx[sIdx] + 1;
+                var wF = treeF.MaxIdx[sIdx] - treeF.MinIdx[sIdx] + 1;
+                var totalNodes = wP * wF;
+                var sCount = graph.StateCounts[t];
+                var nextSCount = graph.StateCounts[t + 1];
+                var actions = optActions[t];
+                var tTrans = graph.Transitions[t];
+                var post = new double[totalNodes * nextSCount];
 
-                var prob = new double[1 * graph.StateCounts[0]];
-                prob[0] = wq;
-                for (var t = 0; t < n; t++)
+                for (var nodeIdx = 0; nodeIdx < totalNodes; nodeIdx++)
                 {
-                    var e = intervalEpoch[t];
-                    var sIdx = treeP.EpochStepIndex[e];
-                    var wP = treeP.MaxIdx[sIdx] - treeP.MinIdx[sIdx] + 1;
-                    var wF = treeF.MaxIdx[sIdx] - treeF.MinIdx[sIdx] + 1;
-                    var totalNodes = wP * wF;
-                    var sCount = graph.StateCounts[t];
-                    var nextSCount = graph.StateCounts[t + 1];
-                    var actions = optActions[t];
-                    var tTrans = graph.Transitions[t];
-                    var post = new double[totalNodes * nextSCount];
-
-                    for (var nodeIdx = 0; nodeIdx < totalNodes; nodeIdx++)
+                    var curOff = nodeIdx * sCount;
+                    var postOff = nodeIdx * nextSCount;
+                    for (var s = 0; s < sCount; s++)
                     {
-                        var curOff = nodeIdx * sCount;
-                        var postOff = nodeIdx * nextSCount;
-                        for (var s = 0; s < sCount; s++)
+                        var p = prob[curOff + s];
+                        if (p <= 0.0) continue;
+                        var tr = tTrans[s][actions[curOff + s]];
+                        if (tr.Online)
                         {
-                            var p = prob[curOff + s];
-                            if (p <= 0.0) continue;
-                            var tr = tTrans[s][actions[curOff + s]];
-                            if (tr.Online)
-                            {
-                                expOutput![t] += p * tr.OutputMw;
-                                expEnergy![t] += p * tr.EnergyMwh;
-                                expFuel![t] += p * tr.TotalFuel;
-                                expOnline![t] += p;
-                                if (tr.Started) expStart![t] += p;
-                            }
-                            post[postOff + tr.NextState] += p;
+                            expOutput![t] += p * tr.OutputMw;
+                            expEnergy![t] += p * tr.EnergyMwh;
+                            expFuel![t] += p * tr.TotalFuel;
+                            expOnline![t] += p;
+                            if (tr.Started) expStart![t] += p;
                         }
+                        post[postOff + tr.NextState] += p;
                     }
-
-                    if (t < n - 1 && intervalEpoch[t + 1] > e)
-                        prob = Propagate2FForward(post, sIdx, treeP.EpochStepIndex[e + 1], nextSCount, treeP, treeF, jointSteps);
-                    else
-                        prob = post;
                 }
+
+                if (t < n - 1 && intervalEpoch[t + 1] > e)
+                    prob = Propagate2FForward(post, sIdx, treeP.EpochStepIndex[e + 1], nextSCount, treeP, treeF, jointSteps);
+                else
+                    prob = post;
             }
         }
 
-        var totalPv = DeterministicBinary64.CanonicalSum(leadPvs);
+        var totalPv = PriceLatticeOpenings(graph, leadW, EvaluateLeadPoint, Forward, includeDetail, ct, twoFactor: true);
 
         var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
         double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
@@ -1450,7 +1675,8 @@ internal static class ThermalTollExtrinsicSolvers
             DoubleToExact(sumFuel, 6),
             DoubleToExact(sumStarts, 6),
             expectedRows,
-            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, epochs, leadCount, maxMarketNodes, totalEvals, 0, 0));
+            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, epochs, leadCount, maxMarketNodes, totalEvals, 0, 0),
+            () => LatticePerfectForesight(graph, leadW, blockSize, treeP, treeF, jointSteps, Price, ct));
     }
 
     private static double[] Propagate2FBackward(
@@ -1573,7 +1799,12 @@ internal static class ThermalTollExtrinsicSolvers
     //   - Ridge-stabilized polynomial regression (order 1 or 2) trained on Pass 1 paths
     //   - Independent out-of-sample antithetic Pass 2 forward policy rollout (derived seed) for unbiased lower-bound PV & smooth CRN Greeks
     // =========================================================================
-    private static (double[][] Up, double[][] Uf, double[][] SpotP, double[][] SpotF) SimulateTwoFactorPaths(
+    internal sealed record TwoFactorPaths(double[][] Up, double[][] Uf, double[][] SpotP, double[][] SpotF);
+    internal sealed record LsmcPolicy(int BasisOrder, double[][] Betas, int Opening);
+    internal sealed record LsmcRollout(double[] PathPvs, double[]? Output, double[]? Energy,
+        double[]? Fuel, double[]? Online, double[]? Starts);
+
+    internal static TwoFactorPaths SimulateTwoFactorPaths(
         int n,
         int paths,
         long seed,
@@ -1664,7 +1895,7 @@ internal static class ThermalTollExtrinsicSolvers
             spotF[t] = sFt;
         }
 
-        return (uP, uF, spotP, spotF);
+        return new(uP, uF, spotP, spotF);
     }
 
     private static ThermalTollSolverOutput SolveTwoFactorLsmc(
@@ -1687,7 +1918,6 @@ internal static class ThermalTollExtrinsicSolvers
         var n = graph.Intervals;
         var paths = parameters.PathCount;
         var basisOrder = parameters.BasisOrder;
-        var basisDim = basisOrder == 1 ? 3 : 6;
         var alphaP = DeterministicBinary64.FromExact(parameters.PowerMeanReversionRate);
         var alphaF = DeterministicBinary64.FromExact(parameters.FuelMeanReversionRate);
 
@@ -1696,11 +1926,58 @@ internal static class ThermalTollExtrinsicSolvers
             throw new MarketDataException("thermal_toll_extrinsic_work",
                 "The 2-factor LSMC simulation exceeds its evaluation work bound; reduce path count, dispatch levels or horizon.");
 
-        // 1. Simulate Pass 1 training paths (antithetic 2-factor OU with exact martingale drift matching).
-        var (uP, uF, spotP, spotF) = SimulateTwoFactorPaths(
+        var training = SimulateTwoFactorPaths(
             n, paths, parameters.Seed, alphaP, alphaF, pEff, fEff, sigP, sigF, rho, tYears, ct);
+        var policy = TrainLsmc(graph, training, varCostEff, basisOrder, ct);
 
-        // 2. Backward LSMC regression on Pass 1 training paths (realized continuation values, ridge-stabilized Cholesky OLS).
+        // Freeze the policy before drawing independent antithetic paths for the forward pass.
+        var evalSeed = parameters.Seed ^ 0x517CC1B727220A95L;
+        var evaluation = SimulateTwoFactorPaths(
+            n, paths, evalSeed, alphaP, alphaF, pEff, fEff, sigP, sigF, rho, tYears, ct);
+        var (pathPvs, expOutput, expEnergy, expFuel, expOnline, expStart) =
+            EvaluateLsmc(graph, evaluation, varCostEff, policy, includeDetail, ct);
+        var invPaths = 1.0 / paths;
+
+        var sumPv = DeterministicBinary64.CanonicalSum(pathPvs);
+        var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
+        double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
+        if (includeDetail)
+        {
+            var b = ImmutableArray.CreateBuilder<ThermalTollExpectedInterval>(n);
+            for (var t = 0; t < n; t++)
+            {
+                var o = expOutput![t] * invPaths;
+                var e = expEnergy![t] * invPaths;
+                var f = expFuel![t] * invPaths;
+                var on = expOnline![t] * invPaths;
+                var st = expStart![t] * invPaths;
+                sumEnergy += e;
+                sumFuel += f;
+                sumStarts += st;
+                b.Add(BuildExpectedRow(intervals[t], heatRateD, o, e, f, on, st));
+            }
+            expectedRows = b.MoveToImmutable();
+        }
+
+        return new ThermalTollSolverOutput(
+            DoubleToExact(sumPv * invPaths, 12),
+            intrinsicOpPv,
+            suppliedOpPv,
+            DoubleToExact(sumEnergy, 6),
+            DoubleToExact(sumFuel, 6),
+            DoubleToExact(sumStarts, 6),
+            expectedRows,
+            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, n, 0, paths, totalEvals, paths, basisOrder),
+            () => SimulationPerfectForesight(graph, evaluation, varCostEff, ct));
+    }
+
+    internal static LsmcPolicy TrainLsmc(ThermalStateGraph graph, TwoFactorPaths training,
+        double[] varCostEff, int basisOrder, CancellationToken ct)
+    {
+        var (uP, uF, spotP, spotF) = training;
+        var n = graph.Intervals;
+        var paths = spotP[0].Length;
+        var basisDim = basisOrder == 1 ? 3 : 6;
         // Store beta[t][nextState * basisDim + b] for t = 0 .. n-2 for out-of-sample forward policy rollout.
         var betas = new double[n][];
         var nextValues = new double[paths * graph.StateCounts[n]]; // terminal values = 0
@@ -1825,19 +2102,35 @@ internal static class ThermalTollExtrinsicSolvers
             nextValues = curValues;
         }
 
-        // 3. Independent out-of-sample antithetic Pass 2 forward policy rollout (zero foresight bias; deterministic CRN across bumps).
-        var evalSeed = unchecked(parameters.Seed ^ 0x517CC1B727220A95L);
-        var (evalUp, evalUf, evalSpotP, evalSpotF) = SimulateTwoFactorPaths(
-            n, paths, evalSeed, alphaP, alphaF, pEff, fEff, sigP, sigF, rho, tYears, ct);
+        // At valuation there are no observed price factors. Compare training
+        // means once and freeze the same opening choice for every held-out path.
+        var openingValues = new double[graph.OpeningChoices];
+        if (graph.OpeningChoices > 1)
+        {
+            for (int m = 0; m < paths; m++)
+                for (int s = 0; s < openingValues.Length; s++)
+                    openingValues[s] += nextValues[m * graph.StateCounts[0] + s];
+        }
+        return new(basisOrder, betas, BestOpening(openingValues));
+    }
 
+    internal static LsmcRollout EvaluateLsmc(ThermalStateGraph graph, TwoFactorPaths evaluation,
+        double[] varCostEff, LsmcPolicy policy, bool includeDetail, CancellationToken ct)
+    {
+        var (evalUp, evalUf, evalSpotP, evalSpotF) = evaluation;
+        var (basisOrder, betas, opening) = policy;
+        var basisDim = basisOrder == 1 ? 3 : 6;
+        var features = new double[basisDim];
+        var n = graph.Intervals;
+        var paths = evalSpotP[0].Length;
         var pathStates = new int[paths];
+        Array.Fill(pathStates, opening);
         var pathPvs = new double[paths];
         var expOutput = includeDetail ? new double[n] : null;
         var expEnergy = includeDetail ? new double[n] : null;
         var expFuel = includeDetail ? new double[n] : null;
         var expOnline = includeDetail ? new double[n] : null;
         var expStart = includeDetail ? new double[n] : null;
-        var invPaths = 1.0 / paths;
 
         for (var t = 0; t < n; t++)
         {
@@ -1894,36 +2187,7 @@ internal static class ThermalTollExtrinsicSolvers
             }
         }
 
-        var sumPv = DeterministicBinary64.CanonicalSum(pathPvs);
-        var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
-        double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
-        if (includeDetail)
-        {
-            var b = ImmutableArray.CreateBuilder<ThermalTollExpectedInterval>(n);
-            for (var t = 0; t < n; t++)
-            {
-                var o = expOutput![t] * invPaths;
-                var e = expEnergy![t] * invPaths;
-                var f = expFuel![t] * invPaths;
-                var on = expOnline![t] * invPaths;
-                var st = expStart![t] * invPaths;
-                sumEnergy += e;
-                sumFuel += f;
-                sumStarts += st;
-                b.Add(BuildExpectedRow(intervals[t], heatRateD, o, e, f, on, st));
-            }
-            expectedRows = b.MoveToImmutable();
-        }
-
-        return new ThermalTollSolverOutput(
-            DoubleToExact(sumPv * invPaths, 12),
-            intrinsicOpPv,
-            suppliedOpPv,
-            DoubleToExact(sumEnergy, 6),
-            DoubleToExact(sumFuel, 6),
-            DoubleToExact(sumStarts, 6),
-            expectedRows,
-            new ThermalTollExtrinsicWork(n, graph.DispatchLevels, graph.PeakStates, graph.TotalStates, n, 0, paths, totalEvals, paths, basisOrder));
+        return new(pathPvs, expOutput, expEnergy, expFuel, expOnline, expStart);
     }
 
     // =========================================================================
