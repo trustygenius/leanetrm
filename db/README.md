@@ -24,7 +24,7 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (560 contiguous migrations on this branch):
+Recent schema groups and their contracts (570 contiguous migrations on this branch):
 
 - [0570](migrations/0570_ask_view.sql) adds the versioned, audited
   [Ask view](../docs/ask-view.md) record of a workspace, with its two
