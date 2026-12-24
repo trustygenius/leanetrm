@@ -807,15 +807,16 @@ public static class DeterministicBinary64
         RequireFinite(discount, "discount");
         var floor = RequireFinite(shortPrice + strike, "Kirk short plus strike");
         if (shortPrice <= 0.0 || floor <= 0.0 || longVolatility < 0.0 || shortVolatility < 0.0 ||
-            correlation < -1.0 || correlation > 1.0 || years <= 0.0 || discount <= 0.0)
+            correlation < -1.0 || correlation > 1.0 || years < 0.0 || (!allowNonPositiveLong && years == 0.0) || discount <= 0.0)
             throw new MarketDataException("spread_option_inputs",
                 "A spread call needs a positive short price, a positive short price plus strike, nonnegative " +
-                "volatilities, a correlation from -1 to 1, time remaining and a positive discount factor.");
+                "volatilities, a correlation from -1 to 1, a valid time to expiry and a positive discount factor.");
 
-        if (longPrice <= 0.0)
-            return allowNonPositiveLong ? 0.0 :
-                throw new MarketDataException("spread_option_inputs", "A lognormal spread call requires a positive long price.");
+        var powerIntrinsic = allowNonPositiveLong && (years == 0.0 || (longVolatility == 0.0 && shortVolatility == 0.0));
+        if (longPrice <= 0.0 && !powerIntrinsic)
+            throw new MarketDataException("spread_option_inputs", "A lognormal spread call requires a positive long price.");
         var intrinsicFloor = RequireFinite(discount * Math.Max(longPrice - floor, 0.0), "Kirk intrinsic floor");
+        if (powerIntrinsic) return intrinsicFloor;
         var rawShare = shortVolatility * shortPrice / floor;
         if (!double.IsFinite(rawShare))
             rawShare = shortVolatility * (shortPrice / floor);

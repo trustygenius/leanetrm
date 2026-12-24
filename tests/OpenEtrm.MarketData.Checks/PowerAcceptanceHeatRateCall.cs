@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Power.Structured;
@@ -12,6 +13,9 @@ internal sealed partial class PowerAcceptanceChecks
     private void HeatRateCalls()
     {
         static LatticeDecimal Price(string value) => LatticeDecimal.Parse(value);
+        static HeatRateCallMarks ZeroVolatility(HeatRateCallChecks.Strip strip) => new([new(strip.Bucket,
+            new(strip.PowerVolatility.Id, "0", VolatilityInput.Annualized),
+            new(strip.FuelVolatility.Id, "0", VolatilityInput.Annualized), "0")], HeatRateCallMarks.HeldLogReturn);
         void Payoff(string name, string power, string perMwh, string total)
         {
             Check($"{name} (zero-volatility valuation only)", () =>
@@ -31,21 +35,77 @@ internal sealed partial class PowerAcceptanceChecks
         {
             var strip = new HeatRateCallChecks.Strip(discounted: false);
             var terms = strip.Terms with { Exercises = [strip.Exercise(2)], Strike = new(ExactDecimal.Parse("3"), strip.Terms.PowerQuote) };
-            var down = strip.Run(strip.Instrument(terms), "500", strip.PowerBump with { Size = ExactDecimal.Parse("60") })
+            var option = strip.Instrument(terms, ZeroVolatility(strip));
+            var down = strip.Run(option, "500", strip.PowerBump with { Size = ExactDecimal.Parse("60") })
                 .Groups.Single().Factors.Single().Positions.Single().Values.Down;
             Equal("0", down.ToExactString(), "strip at -10 power");
-            foreach (var price in new[] { "-10", "0" })
+        });
+        Payoff("HR-05: heat-rate call at power 100", "100", "69", "552000");
+
+        Check("HR-18: exact and binary64 strip valuation refuse live power shocks from 50 to zero or -10 (engine)", () =>
+        {
+            var strip = new HeatRateCallChecks.Strip(discounted: false);
+            var option = strip.Instrument();
+            var market = strip.Model.Build(strip.Snapshot, option.Dependencies);
+            var prepared = RiskEngine.PrepareConnected(market.Connected, market.PricingBindings, [strip.Portfolio(option)], market);
+            foreach (var size in new[] { "50", "60" })
+            {
+                var bump = new ConnectedRiskBump(CurveShockCoordinate.MarketQuote,
+                    new ContractCurveTarget(strip.Power.Curve, strip.Power.Contract), PriceUnit.FromQuote(strip.Terms.PowerQuote),
+                    ExactDecimal.Parse(size), ConnectedRiskBump.Convention);
+                RefuseFuel("spread_option_inputs", () => RiskEngine.CalculateExact(prepared, [bump], RiskEngine.ExactNumericalPolicy));
+                RefuseFuel("spread_option_inputs", () => RiskEngine.CalculateBinary64(prepared, [bump], DeterministicBinary64.PolicyId));
+            }
+        });
+        Check("HR-18: either volatile leg requires a positive power forward before expiry (engine)", () =>
+        {
+            foreach (var (price, power) in new[] { ("-10", -10d), ("0", 0d) })
+            {
+                var inputs = new SpreadCallInputs(Price(price), Price("28"), Price("3"), Price("0.4"), Price("0.1"),
+                    Price("0"), Price("1"), Price("1"));
+                RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(inputs));
+                RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(inputs with { ShortVolatility = Price("0") }));
+                RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(inputs with { LongVolatility = Price("0") }));
+                RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0.4, 0.1, 0, 1, 1,
+                    allowNonPositiveLong: true));
+                RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0.4, 0, 0, 1, 1,
+                    allowNonPositiveLong: true));
+                RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0, 0.1, 0, 1, 1,
+                    allowNonPositiveLong: true));
+            }
+        });
+        Check("HR-18: non-positive power pays zero at expiry or with both volatilities zero (engine)", () =>
+        {
+            foreach (var (price, power) in new[] { ("-10", -10d), ("0", 0d) })
             {
                 var inputs = new SpreadCallInputs(Price(price), Price("28"), Price("3"), Price("0"), Price("0"),
                     Price("0"), Price("1"), Price("1"));
                 Equal(Price("0"), KirkSpreadCall.PowerUnitPrice(inputs) * Price("8000"), "zero-volatility payoff");
-                Equal(0d, DeterministicBinary64.KirkSpreadCallPrice(price == "0" ? 0 : -10, 28, 3, 0.4, 0.1, 0, 1, 1,
-                    allowNonPositiveLong: true), "binary64 power policy");
+                Equal(0d, DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0, 0, 0, 1, 1,
+                    allowNonPositiveLong: true), "binary64 zero-volatility payoff");
+                var expired = inputs with { Years = Price("0"), LongVolatility = Price("0.4"), ShortVolatility = Price("0.1") };
+                Equal(Price("0"), KirkSpreadCall.PowerUnitPrice(expired), "expiry payoff");
+                Equal(0d, DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0.4, 0.1, 0, 0, 1,
+                    allowNonPositiveLong: true), "binary64 expiry payoff");
+                RefuseFuel("spread_option_inputs", () => KirkSpreadCall.UnitPrice(inputs));
+                RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(power, 28, 3, 0, 0, 0, 1, 1));
                 RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(inputs with { Short = Price("0") }));
                 RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(inputs with { LongVolatility = Price("-1") }));
             }
         });
-        Payoff("HR-05: heat-rate call at power 100", "100", "69", "552000");
+        Check("HR-18: only the power payoff admits expiry and still discounts positive intrinsic value (engine)", () =>
+        {
+            var expired = new SpreadCallInputs(Price("50"), Price("28"), Price("3"), Price("0.4"), Price("0.1"),
+                Price("0"), Price("0"), Price("0.5"));
+            Equal(Price("9.5"), KirkSpreadCall.PowerUnitPrice(expired), "discounted expiry payoff");
+            Equal(9.5d, DeterministicBinary64.KirkSpreadCallPrice(50, 28, 3, 0.4, 0.1, 0, 0, 0.5,
+                allowNonPositiveLong: true), "binary64 discounted expiry payoff");
+            RefuseFuel("spread_option_inputs", () => KirkSpreadCall.UnitPrice(expired));
+            RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(50, 28, 3, 0.4, 0.1, 0, 0, 0.5));
+            RefuseFuel("spread_option_inputs", () => KirkSpreadCall.PowerUnitPrice(expired with { Years = Price("-1") }));
+            RefuseFuel("spread_option_inputs", () => DeterministicBinary64.KirkSpreadCallPrice(50, 28, 3, 0.4, 0.1, 0, -1, 0.5,
+                allowNonPositiveLong: true));
+        });
 
         Check("HR-01: exact and binary64 valuation scale both quotes and the strike (engine)", () =>
         {
@@ -62,9 +122,7 @@ internal sealed partial class PowerAcceptanceChecks
                 f.Select(8, QuoteKind.Outright, fuel.Key.Code, "2")] };
             var terms = strip.Terms with { PowerQuote = power, FuelQuote = fuel,
                 Strike = new(ExactDecimal.Parse("6"), power), Exercises = [strip.Exercise(2)] };
-            var option = strip.Instrument(terms, new([new(strip.Bucket,
-                new(Guid.NewGuid(), "0", VolatilityInput.Annualized), new(Guid.NewGuid(), "0", VolatilityInput.Annualized),
-                "0")], HeatRateCallMarks.HeldLogReturn));
+            var option = strip.Instrument(terms, ZeroVolatility(strip));
             var market = model.Build(snapshot, option.Dependencies);
             var prepared = RiskEngine.PrepareConnected(market.Connected, market.PricingBindings, [strip.Portfolio(option, "500")], market);
             var exact = RiskEngine.CalculateExact(prepared, [], RiskEngine.ExactNumericalPolicy);

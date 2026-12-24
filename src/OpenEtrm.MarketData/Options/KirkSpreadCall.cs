@@ -18,26 +18,27 @@ public static class KirkSpreadCall
     private static readonly LatticeDecimal Zero = LatticeDecimal.Parse("0"), One = LatticeDecimal.Parse("1"),
         Two = LatticeDecimal.Parse("2");
 
-    public static LatticeDecimal UnitPrice(SpreadCallInputs inputs) => Price(inputs, allowNonPositiveLong: false);
+    public static LatticeDecimal UnitPrice(SpreadCallInputs inputs) => Price(inputs, power: false);
 
-    // The power contract extends the lower boundary by zero. Validate all other
-    // inputs before taking that branch and never pass a nonpositive price to Ln.
-    public static LatticeDecimal PowerUnitPrice(SpreadCallInputs inputs) => Price(inputs, allowNonPositiveLong: true);
+    // Only intrinsic power payoffs admit a nonpositive forward. Check the marks
+    // themselves so rounding a small variance to zero cannot change the domain.
+    public static LatticeDecimal PowerUnitPrice(SpreadCallInputs inputs) => Price(inputs, power: true);
 
-    private static LatticeDecimal Price(SpreadCallInputs inputs, bool allowNonPositiveLong)
+    private static LatticeDecimal Price(SpreadCallInputs inputs, bool power)
     {
         if (inputs is null || inputs.Short.CompareTo(Zero) <= 0 ||
             (inputs.Short + inputs.Strike).CompareTo(Zero) <= 0 || inputs.LongVolatility.CompareTo(Zero) < 0 ||
             inputs.ShortVolatility.CompareTo(Zero) < 0 || inputs.Correlation.CompareTo(One) > 0 ||
-            inputs.Correlation.CompareTo(Zero - One) < 0 || inputs.Years.CompareTo(Zero) <= 0 ||
-            inputs.Discount.CompareTo(Zero) <= 0)
+            inputs.Correlation.CompareTo(Zero - One) < 0 || inputs.Years.CompareTo(Zero) < 0 ||
+            (!power && inputs.Years == Zero) || inputs.Discount.CompareTo(Zero) <= 0)
             throw new MarketDataException("spread_option_inputs",
                 "A spread call needs a positive short price, a positive short price plus strike, nonnegative " +
-                "volatilities, a correlation from -1 to 1, time remaining and a positive discount factor.");
-        if (inputs.Long.CompareTo(Zero) <= 0)
-            return allowNonPositiveLong ? Zero :
-                throw new MarketDataException("spread_option_inputs", "A lognormal spread call requires a positive long price.");
+                "volatilities, a correlation from -1 to 1, a valid time to expiry and a positive discount factor.");
         var floor = inputs.Short + inputs.Strike;
+        if (power && (inputs.Years == Zero || (inputs.LongVolatility == Zero && inputs.ShortVolatility == Zero)))
+            return inputs.Long.CompareTo(floor) <= 0 ? Zero : inputs.Discount * (inputs.Long - floor);
+        if (inputs.Long.CompareTo(Zero) <= 0)
+            throw new MarketDataException("spread_option_inputs", "A lognormal spread call requires a positive long price.");
         var shortShare = inputs.ShortVolatility * inputs.Short / floor;
         // (σ₁ − ρ·s)² + s²·(1 − ρ²) is σ₁² − 2ρσ₁s + s², written so rounding cannot make it negative.
         var offset = inputs.LongVolatility - inputs.Correlation * shortShare;

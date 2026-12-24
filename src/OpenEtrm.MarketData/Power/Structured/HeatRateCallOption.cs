@@ -250,6 +250,7 @@ public sealed record HeatRateCallSide : ValueSide
                 var pVol = DeterministicBinary64.FromRatio(market.Volatility(ex.PowerVol));
                 var fVol = DeterministicBinary64.FromRatio(market.Volatility(ex.FuelVol));
                 var discount = DeterministicBinary64.FromExact(market.Discount(ex.DiscountInput).DiscountFactor);
+                // RequireLive excludes expiry, so only zero volatility on both legs permits nonpositive power.
                 var prem = DeterministicBinary64.KirkSpreadCallPrice(
                     DeterministicBinary64.FromExact(pPrice.Value) * powerMultiplier,
                     DeterministicBinary64.FromExact(fPrice.Value) * fuelMultiplier * heatRate,
@@ -258,7 +259,7 @@ public sealed record HeatRateCallSide : ValueSide
                     fVol,
                     ex.Correlation,
                     years,
-                    1.0, allowNonPositiveLong: true);
+                    1.0, allowNonPositiveLong: pVol == 0.0 && fVol == 0.0);
                 rowValues[n] = DeterministicBinary64.RequireFinite(prem * ex.EnergyPerUnit * discount, "HRCO exercise PV");
             }
             return DeterministicBinary64.CanonicalSum(rowValues);
