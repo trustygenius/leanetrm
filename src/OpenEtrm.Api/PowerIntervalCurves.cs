@@ -89,7 +89,10 @@ internal static class PowerIntervalCurves
         }
         ImmutableArray<IntervalBlockDefinition> blocks=[..sources.Select(source=>new IntervalBlockDefinition(new(data.DefinitionRevision,source.Curve.Text("code")),source.Membership,product.Peak,
             source.Contracts))];
-        if(terms.Cutover is {} cutover)
+        var settlement=RecipeEngine.PowerSettlementSettings(node);
+        if(settlement?.Projection==FlatIntervalCurve.WholeMonth)
+            blocks=[..blocks.Select(b=>IntervalBlocks.WholeMonthSection(b,terms.From,terms.To))];
+        else if(terms.Cutover is {} cutover)
             blocks=[..blocks.Select(b=>IntervalBlocks.Section(b,
                 b.Membership is BlockMembership.DailyPeak or BlockMembership.DailyOffPeak?terms.From:cutover,
                 b.Membership is BlockMembership.DailyPeak or BlockMembership.DailyOffPeak?cutover:terms.To,
@@ -104,7 +107,6 @@ internal static class PowerIntervalCurves
         ImmutableArray<DateOnly> holidays=data.CalendarDaysRead?[..PowerPreview.Holidays(data,calendar,from,to)]:[];
         var key=new CurveKey(data.DefinitionRevision,output is null?recipe.Code:ViewCode(output));
         var unit=PriceUnit.FromQuote(data.QuoteRows(first.Text("quote_code")).Single());
-        var settlement=RecipeEngine.PowerSettlementSettings(node);
         var curve=new FlatIntervalCurve(key,unit,new(clock,60,holidays),blocks,settlement?.Projection??"flat_forward_only_v1")
         {
             Output=output,
@@ -119,7 +121,9 @@ internal static class PowerIntervalCurves
                 _=>new("interval_end",0,IntervalActualRule.SupportedVersion)
             }
         };
-        if(data.CalendarDaysRead)
+        // Whole-month products admit nested daily marks. Their partition is compiled
+        // by PreparedCurve with the exact calendar and requested hours.
+        if(data.CalendarDaysRead&&curve.Policy!=FlatIntervalCurve.WholeMonth)
             _=BlockShaping.CompileFlat(curve.Grid,curve.Blocks,clock.StartOfDay(terms.From).ToUniversalTime(),clock.StartOfDay(terms.To).ToUniversalTime());
         if(RecipeEngine.PowerShapeSettings(node) is {} shape)
         {
@@ -143,7 +147,8 @@ internal static class PowerIntervalCurves
     internal static Definition WithActualPrefix(PreviewData data,Definition definition,DeliveryCoverage prefix)
     {
         var clock=definition.Curve.Grid.Clock;var day=clock.OperatingDate(prefix.From);
-        if(definition.Settlement?.Eligibility is not(PowerIntervalSettlement.PjmDayAheadReplay or PowerIntervalSettlement.HeldMarkUntilDue)||
+        if(definition.Curve.Policy==FlatIntervalCurve.WholeMonth||
+            definition.Settlement?.Eligibility is not(PowerIntervalSettlement.PjmDayAheadReplay or PowerIntervalSettlement.HeldMarkUntilDue)||
             prefix.To!=clock.StartOfDay(definition.Terms.From).ToUniversalTime()||
             day!=new DateOnly(definition.Terms.From.Year,definition.Terms.From.Month,1)||prefix.From!=clock.StartOfDay(day).ToUniversalTime())
             throw Invalid("An actual-only prefix must start at the forward front month's local boundary and retain the explicit DA replay or held-mark policy.");
@@ -191,6 +196,17 @@ internal static class PowerIntervalCurves
         var actuals=new List<IntervalActual>();var contexts=new HashSet<Guid>();
         if(definition.Settlement is {} terms)
         {
+            // Read the complete operating months needed for calibration, but keep the
+            // caller's sparse spans for price output and native dependency selection.
+            var reads=spans;
+            if(terms.Projection==FlatIntervalCurve.WholeMonth)
+            {
+                var clock=definition.Curve.Grid.Clock;
+                DateOnly Month(DateTimeOffset at)=>new(clock.OperatingDate(at).Year,clock.OperatingDate(at).Month,1);
+                reads=[..PpaReads.Union(spans.Select(s=>new DeliveryCoverage(
+                    clock.StartOfDay(Month(s.From)).ToUniversalTime(),
+                    clock.StartOfDay(Month(s.To.AddTicks(-1)).AddMonths(1)).ToUniversalTime()))).Select(s=>(s.From,s.To))];
+            }
             // Ended hours take corrections as known. Live/future hours must
             // retain the latest revision already known at valuation, rather
             // than losing an eligible DA original behind a later correction.
@@ -207,11 +223,11 @@ internal static class PowerIntervalCurves
                     var end=definition.Curve.Grid.Clock.StartOfDay(day.AddDays(1)).ToUniversalTime();
                     var released=definition.Curve.ActualRule!.ReleaseAt(day)<=at;
                     if(!released)continue;
-                    foreach(var span in spans.Where(s=>s.From<end&&start<s.To))
+                    foreach(var span in reads.Where(s=>s.From<end&&start<s.To))
                         windows.Add((span.From>start?span.From:start,span.To<end?span.To:end,null));
                 }
             }
-            else foreach(var span in spans)
+            else foreach(var span in reads)
             {
                 if(span.From<endedThrough)windows.Add((span.From,span.To<endedThrough?span.To:endedThrough,null));
                 if(span.To>endedThrough)windows.Add((span.From>endedThrough?span.From:endedThrough,span.To,at));

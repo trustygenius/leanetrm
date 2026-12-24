@@ -15,7 +15,7 @@ type Catalog=TollCatalog&PartyCatalog&{books:{id:string;name:string;portfolio:st
 // A request refused with one of these codes wrote nothing; any other failure leaves its outcome unknown until it is checked or retried.
 const definite=(code:string|undefined)=>!!code&&(code.startsWith('heat_rate_call_')||['access_denied','historical_read_only','numeric_format','request_format','trade_party','payment_rule','missing_curve','missing_curve_view'].includes(code));
 // A version this page has no words for is listed by its identifier, never hidden.
-const names:Readonly<Record<string,string>>={daily_automatic_cash_exercise_v1:'Daily, automatic, cash settled',spread_call_kirk_lognormal_v1:'Two-price spread call (Kirk)',
+const names:Readonly<Record<string,string>>={gas_day_0900_central_v1:'Gas day starting at 09:00 Central',daily_automatic_cash_exercise_v1:'Daily, automatic, cash settled',spread_call_kirk_lognormal_v1:'Two-price spread call (Kirk)',
  act_365_fixed_instant_v1:'Actual / 365 fixed',business_day_lead_local_cutoff_v1:'Business days ahead, at a local cutoff',all:'All hours',peak:'Peak',off:'Off-peak'};
 const named=(codes:readonly (string|number)[]):Choice[]=>codes.map(code=>({value:String(code),label:names[String(code)]??String(code)}));
 
@@ -32,7 +32,8 @@ const layout:readonly EntryGroup<TollField>[]=[
  {title:'Facility',area:'profile',fields:[['facilityProfileId','Thermal facility (optional)','select']]},
  {title:'Power reference',area:'input',fields:[['powerCurve','Power curve','select'],['strike','Strike','decimal']]},
  {title:'Cash-settled option',area:'contract',fields:[['direction','Buy / sell','select'],['capacityQuantity','Capacity unit','select'],['capacity','Capacity','decimal']]},
- {title:'Fuel reference',area:'output',fields:[['fuelCurve','Fuel curve','select'],['heatRate','Heat rate','decimal']]},
+ {title:'Fuel reference',area:'output',fields:[['fuelCurve','Fuel curve','select'],
+  ['fuelDateMode','Fuel date','select'],['gasIndexLagDays','Gas index lag from delivery (calendar days, optional)','whole'],['heatRate','Heat rate','decimal']]},
  {title:'Delivery',fields:[['deliveryFrom','First delivery day','date'],['deliveryTo','Delivery ends (day after the last)','date'],['clock','Delivery clock','select'],
   ['intervalMinutes','Delivery interval (minutes)','select'],['membership','Delivery hours','select'],['block','Block product','select'],['holidayCalendar','Delivery holiday calendar','select']]},
  {title:'Exercise',fields:[['exerciseStyle','Exercise style','select'],['exerciseRule','Exercise rule','select'],['leadBusinessDays','Business days ahead','whole'],
@@ -86,6 +87,8 @@ export function setupHeatRateCallTicket(o:{api:Api;source:()=>{snapshotId:string
   controls.powerCurve.disabled=controls.fuelCurve.disabled=!!p;
   withUnit('heatRate','Heat rate',shown.heatRateUnit);withUnit('strike','Strike',shown.strikeUnit);withUnit('capacity','Capacity',shown.capacityUnit);
   const rule=controls.paymentRule.value,lag=rule==='days_after_period_end';
+  lines.gasIndexLagDays.hidden=!kept.fuelDateMode;
+  if(!kept.fuelDateMode)controls.gasIndexLagDays.value='';
   lines.block.hidden=kept.membership===''||kept.membership==='all'||kept.membership===undefined;
   lines.paymentDayBasis.hidden=!rule||!lag;lines.paymentShortMonth.hidden=!rule||lag;
   captions.paymentNumber.node.textContent=!rule?'Days':lag?'Days after the last delivery day':'Day of the following month';
@@ -133,6 +136,7 @@ export function setupHeatRateCallTicket(o:{api:Api;source:()=>{snapshotId:string
    const pay=read.paymentOptions,partyChoices=(rows:Trader[])=>rows.map(p=>({value:JSON.stringify([p.id,p.revision]),label:`${referenceName(p.name,p.code)} · revision ${p.revision}`}));
    fill('facilityProfileId',(read.facilityProfiles??[]).filter(p=>p.kind==='thermal').map(p=>({value:p.id,label:displayName(p.name)+' · revision '+p.revision})),'Unlinked financial call');
    fill('direction',[{value:'buy',label:'Buy'},{value:'sell',label:'Sell'}]);
+   fill('fuelDateMode',named(read.fuelDateModes??[]),'Power delivery date');
    fill('clock',named(read.clocks));fill('intervalMinutes',named(read.intervalMinutes));fill('membership',named(read.memberships));
    fill('holidayCalendar',named(read.calendars));fill('exerciseCalendar',named(read.calendars));fill('paymentCalendar',named(read.calendars),'None');
    fill('exerciseStyle',named(read.policies.exerciseStyles));fill('exerciseRule',named(read.policies.exerciseRules));fill('model',named(read.policies.models));fill('dayCount',named(read.policies.dayCounts));

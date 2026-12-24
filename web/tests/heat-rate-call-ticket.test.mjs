@@ -97,3 +97,14 @@ test('capacity is entered unsigned and counts are whole numbers; other numbers a
  said({paymentNumber:'x'},'Enter the payment days as a whole number.');
  assert.equal(tollCommand(catalog,{...complete,heatRate:'seven'}).ok,true);
 });
+
+test('a gas-day call sends the chosen index lag, keeping an explicit zero distinct from no override',()=>{
+ const fuelDateMode='gas_day_0900_central_v1';
+ const gas={...catalog,fuelDateModes:[fuelDateMode]};
+ const command=gasIndexLagDays=>tollCommand(gas,{...complete,fuelDateMode,gasIndexLagDays});
+ const rule=tollCommand(catalog,complete).body.terms.exerciseRule;
+ assert.deepEqual(command('').body.terms.exerciseRule,{...rule,fuelDateMode});
+ for(const days of [0,1])assert.deepEqual(command(String(days)).body.terms.exerciseRule,{...rule,fuelDateMode,gasIndexLagDays:days});
+ for(const bad of ['1.5','-1'])assert.equal(command(bad).ok,false);
+ assert.equal(tollCommand(catalog,{...complete,fuelDateMode}).ok,false);
+});

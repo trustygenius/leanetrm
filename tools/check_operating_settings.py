@@ -287,7 +287,7 @@ def before_migration(query: Callable[[str], str], migration: Path) -> None:
             "user_preference_form_upgrade",
             {validator: ("VOLATILE", "DEFINER"), save: ("STABLE", "INVOKER")},
         ),
-        "0560_ask_view.sql": (
+        "0570_ask_view.sql": (
             "ask_view_upgrade",
             {
                 validator: ("VOLATILE", "DEFINER"),

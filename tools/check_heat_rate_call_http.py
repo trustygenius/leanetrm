@@ -1,12 +1,14 @@
 """Heat-rate call option over HTTP: managed booking, shared spread marks and the valued position."""
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
 
+from check_booked_side_programs import runtime_query
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
+from storage_facility_fixture import literal
 
 
 def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | None = None):
@@ -527,6 +529,125 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
     client.call('profile', {'profile': 'trader'})
     print(
         "PASS heat-rate call HTTP: legacy and explicit curve marks remain distinct; historical reads, risk replay, bucket vegas and Joint Vanna preserve their selected sources",
+        flush=True,
+    )
+    # February power starts before the first February gas day. One daily exercise
+    # cannot select two different monthly gas contracts without a contractual lag.
+    mode = "gas_day_0900_central_v1"
+    assert mode in choices["fuelDateModes"]
+
+    def gas_ticket(
+        change: Mapping[str, object], start: str = "2021-02-01"
+    ) -> dict[str, object]:
+        base = terms["exerciseRule"]
+        assert isinstance(base, dict)
+        updated = dict(terms, deliveryFrom=start, exerciseRule={**base, **change})
+        return dict(command, operationId=str(uuid4()), terms=updated)
+
+    ambiguous = gas_ticket({"fuelDateMode": mode})
+    refused = client.call("heat-rate-calls/book", ambiguous, expected=422, timeout=60)
+    assert refused["code"] == "heat_rate_call_schedule", refused
+    # HTTP binding and managed schedule preparation both precede native admission.
+    # Reuse the saved exercises as a positive control for the database checks.
+    prepared = {
+        "instrumentId": str(uuid4()),
+        "exercises": [
+            {
+                "deliveryDay": row["delivery_day"],
+                "exerciseAt": row["exercise_at"],
+                "paymentAt": row["payment_at"],
+                "energyPerUnit": row["energy_per_unit"],
+                "powerContractId": row["power_contract_id"],
+                "fuelContractId": row["fuel_contract_id"],
+            }
+            for row in exercises
+        ],
+    }
+
+    def native_booking(ticket: dict[str, object]) -> str:
+        body = dict(ticket, convention=context["convention"], operationId=str(uuid4()))
+        del body["context"]
+        return runtime_query(
+            query,
+            manifest,
+            f"SELECT security.book_heat_rate_call('{manifest['catalogId']}',"
+            f"{literal(body)},{literal(prepared)},'2020-12-15T16:00:00Z');",
+            commit=False,
+        )
+
+    control = json.loads(native_booking(gas_ticket({})))
+    assert not control["changed"] and control["tradeId"] == saved["tradeId"], control
+
+    def native_refusal(ticket: dict[str, object], code: str) -> None:
+        try:
+            native_booking(ticket)
+        except RuntimeError as error:
+            assert code in str(error).split(), error
+        else:
+            raise AssertionError(f"Native heat-rate call booking expected {code}")
+
+    # The original schedule has February gas throughout. It cannot settle the
+    # split block by assumption or satisfy an explicit prior-day index.
+    native_refusal(ambiguous, "heat_rate_call_contract")
+    flow = gas_ticket({"fuelDateMode": mode, "gasIndexLagDays": 1})
+    native_refusal(flow, "heat_rate_call_contract")
+    for change, status, code in (
+        ({"gasIndexLagDays": 1}, 422, "heat_rate_call_terms"),
+        ({"fuelDateMode": "unknown"}, 422, "heat_rate_call_terms"),
+        ({"fuelDateMode": mode, "gasIndexLagDays": -1}, 422, "heat_rate_call_schedule"),
+        ({"fuelDateMode": mode, "gasIndexLagDays": 0.5}, 400, "request_format"),
+    ):
+        # Avoid a second reason for a schedule refusal at the month boundary.
+        invalid = gas_ticket(change, "2021-02-02")
+        refused = client.call(
+            "heat-rate-calls/book", invalid, expected=status, timeout=60
+        )
+        assert refused["code"] == code, (change, refused)
+        native_refusal(gas_ticket(change), "heat_rate_call_input")
+    print(
+        "PASS HR-14 HTTP and native booking refuse invalid gas index modes and lags",
+        flush=True,
+    )
+    prior = client.call("heat-rate-calls/book", flow, timeout=60)
+    assert prior["instrumentId"] != saved["instrumentId"]
+    assert client.call("heat-rate-calls/book", flow, timeout=60) == prior
+    reopened = client.call(
+        "heat-rate-calls/get",
+        {"context": context, "tradeId": prior["tradeId"]},
+        timeout=60,
+    )
+    assert reopened["fuelDateMode"] == mode and reopened["gasIndexLagDays"] == 1
+    dated = reopened["exercises"]
+    january = query(f"""SELECT k.id FROM market_data.contracts k JOIN market_data.curve_members m
+        ON (m.catalog_id,m.revision_id,m.contract_id)=(k.catalog_id,k.revision_id,k.id)
+        WHERE k.catalog_id='{manifest["catalogId"]}' AND k.revision_id='{manifest["revisionId"]}'
+        AND m.curve_code='local_gas' AND k.delivery_from='2021-01-01'""")
+    assert january and dated == [
+        dict(exercises[0], fuel_contract_id=january),
+        *exercises[1:],
+    ], dated
+    flow = gas_ticket({"fuelDateMode": mode, "gasIndexLagDays": 0})
+    zero = client.call("heat-rate-calls/book", flow, timeout=60)
+    assert zero["instrumentId"] not in (prior["instrumentId"], saved["instrumentId"])
+    direct = client.call(
+        "heat-rate-calls/get",
+        {"context": context, "tradeId": zero["tradeId"]},
+        timeout=60,
+    )
+    assert direct["gasIndexLagDays"] == 0 and direct["exercises"] == exercises
+    flow = gas_ticket({"fuelDateMode": mode}, "2021-02-02")
+    same = client.call("heat-rate-calls/book", flow, timeout=60)
+    inferred = client.call(
+        "heat-rate-calls/get",
+        {"context": context, "tradeId": same["tradeId"]},
+        timeout=60,
+    )
+    assert inferred["fuelDateMode"] == mode and inferred.get("gasIndexLagDays") is None
+    assert inferred["exercises"] == [
+        dict(row, ordinal=i) for i, row in enumerate(exercises[1:])
+    ]
+    print(
+        "PASS HR-14 HTTP booking and read retain January fuel for February power with a one-day lag and refuse an ambiguous daily index",
         flush=True,
     )
     return dict(bought=saved['tradeId'], written=written['tradeId'], crossBook=cross_book['tradeId'])

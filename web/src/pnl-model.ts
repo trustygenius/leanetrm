@@ -11,7 +11,7 @@ export type Step=GreekEffect&{label:string;kind:'greek'|'residual'|'cash'|'adjus
 // What opening Greeks explain has no amount when none of the estimates is available; unavailableEstimates counts the missing ones.
 export type Values={openingUnassessedDays?:number;closingUnassessedDays?:number;incomplete?:boolean;openingValue:Money;closingValue:Money;valueMovement:Money;cash:Money;priorCash:Money;transfers:Money;economicPnl:Money;
  /** Commission payments recognized between the dates, apart from economic P&L (D496). A report saved before D496 states none. */
- commissions?:Money;explained:Money|null;residual:Money;
+ commissions?:Money;operatorSupplied?:Money|null;explained:Money|null;residual:Money;
  unavailableEstimates:number};
 // A price factor of the opening holdings. It has no closing price, and so no change, when the closing endpoint states none.
 export type Factor={unit:{currency:Currency;quantity:Currency;multiplier:string};unitLabel:string;axis:string;label:string;priceTick:string;opening:{price:string};closing:{price:string}|null;change:{price:string}|null;unavailableReason:string|null};
@@ -21,6 +21,7 @@ export type VolatilityFactor={axis:string;label:string;seriesCode:string;product
 export type RateFactor={axis:string;label:string;bump:{basisPoints:string;size:string};change:string|null;unavailableReason:string|null};
 export type MissingAssessment={sourceSlot:number;day:string;owner:string;ownerOrdinal:number;reason:string};
 export type Position={position:{tradeId:string;bindingId:string;bookId:string};tradeReference:string|null;instrumentReference:string|null;state:string;values:Values;
+ operatorLines?:{operatingDate:string;label:string;revision:number;stated:Money;amount:Money}[];
  openingMissingAssessments?:MissingAssessment[];closingMissingAssessments?:MissingAssessment[];contributions:Contribution[]};
 export type Total={currency:Currency;currencyLabel:string;values:Values;bridge:Step[];factorEffects:{axis:string;delta:GreekEffect;gamma:GreekEffect}[];
  volatilityFactorEffects?:{axis:string;vega:GreekEffect}[];rateFactorEffects?:{axis:string;rho:GreekEffect;rhoPerBasisPoint:GreekEffect}[];greekCoverage:string};
@@ -67,6 +68,9 @@ export type Report={id:string;version:string;scope:{books:{id:string;name:string
 export const reportVersion='trading_pnl_report_v2';
 
 export const isZero=(m:Money)=>compareDecimalStrings(m.amount,'0')===0;
+// Recorded charges remain visible even when they offset one another.
+export const quietPosition=(p:Position)=>!p.values.incomplete&&!p.operatorLines?.length&&
+ [p.values.valueMovement,p.values.cash,p.values.economicPnl,p.values.commissions,p.values.operatorSupplied].every(m=>!m||isZero(m));
 export const sign=(m:Money)=>isZero(m)?'flat':m.amount.startsWith('-')?'loss':'gain';
 export const moneyText=(m:Money)=>amountText(m.amount,'money');
 /** An amount as its display text, in its sign's ink, with the exact value as its title. */

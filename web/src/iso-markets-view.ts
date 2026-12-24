@@ -17,6 +17,7 @@ import {displayExactInstant,displayName,friendly,publicText} from './market-view
 import {refreshUserTimes,userTime} from './user-time-display.js';
 import {zonedField} from './user-time.js';
 import {createIsoFtrOpsTabs} from './iso-ftr-ops-view.js';
+import {createGenerationSettlement} from './iso-generation-settlement.js';
 import {createIsoVirtualsTabs} from './iso-virtuals-view.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
@@ -541,7 +542,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  root.classList.add('exchange-intake');
  root.dataset.isoView='auctions';
 
- type Tab='lmp'|'auctions'|'awards'|'funding'|'bids'|'arrs'|'options'|'virtuals'|'virtual-intake';
+ type Tab='lmp'|'auctions'|'awards'|'funding'|'bids'|'arrs'|'options'|'virtuals'|'virtual-intake'|'generation';
  let active=false;
  let activeTab:Tab='lmp';
  let topology:IsoTopologyResponse|null=null;
@@ -577,15 +578,18 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   ['options','FTR options & ERCOT §7.9.1.2'],
   ['virtuals','Virtuals & UTC'],
   ['virtual-intake','Virtual award intake'],
+  ['generation','Generation settlement'],
  ];
  const tabButtons=new Map<Tab,HTMLButtonElement>();
  for(const [id,label] of tabs){
   const btn=el('button',label,'tab');
   btn.type='button';btn.setAttribute('role','tab');btn.dataset.isoTab=id;
   btn.onclick=()=>{
-   if(activeTab===id)return;
+   if(activeTab===id||pending)return;
    activeTab=id;
-   if(opsTabs.has(id)&&topology){
+   if(id==='generation'&&topology){
+    void generation.load();
+   }else if(opsTabs.has(id)&&topology){
     void (async()=>{pending=true;try{await ftrOps.load();if(active)render();}finally{pending=false;}})();
    }else if(virtualTabs.has(id)&&topology){
     void (async()=>{pending=true;try{await virtualOps.load();if(active)render();}catch(e){message.textContent=errMsg(e);}finally{pending=false;}})();
@@ -646,6 +650,12 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   drawTable,
  });
 
+ const generation=createGenerationSettlement({
+  api:o.api,zone:o.zone,isDisabled,drawTable,request:createPendingRequest(),
+  setBusy:on=>{pending=on;},setMessage:text=>{message.textContent=text;},
+  redraw:()=>{if(active&&activeTab==='generation')render();},
+ });
+
  const virtualOps=createIsoVirtualsTabs({
   api:o.api,
   zone:o.zone,
@@ -684,6 +694,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    if(selectedAuctionId&&!topology.auctions.some(a=>a.id===selectedAuctionId)){selectedAuctionId=null;clearingPrices=null;}
    if(!selectedAuctionId&&topology.auctions.length)selectedAuctionId=topology.auctions[0].id;
    if(selectedAuctionId)await loadAuctionMarks(selectedAuctionId);
+   if(activeTab==='generation'){await generation.load();return;}
    if(opsTabs.has(activeTab))await ftrOps.load();
    else if(virtualTabs.has(activeTab))await virtualOps.load();
    if(active)render();
@@ -1136,6 +1147,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   else if(activeTab==='bids')ftrOps.renderBidsTab(body,topology);
   else if(activeTab==='arrs')ftrOps.renderArrsTab(body,topology);
   else if(activeTab==='options')ftrOps.renderOptionsTab(body,topology);
+  else if(activeTab==='generation')generation.render(body,topology);
   else if(activeTab==='virtuals')virtualOps.renderVirtualsTab(body,topology);
   else virtualOps.renderVirtualIntakeTab(body,topology);
  }
@@ -1152,6 +1164,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    pendingLmpImport.clear();pendingClearingImport.clear();pendingAuctionSave.clear();
    ftrOps.reset();
    virtualOps.reset();
+   generation.reset();
    topology=null;selectedSourceId=null;lmpPrices=null;spreadResult=null;selectedAuctionId=null;clearingPrices=null;normalizedResult=null;
    message.textContent='';tiles.replaceChildren();body.replaceChildren();
   },

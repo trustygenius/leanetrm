@@ -16,6 +16,12 @@ public sealed record DeliveryGrid(PowerClock Clock,int IntervalMinutes,Immutable
 // calendar day, holidays and weekends included; its off-peak is that day's complement.
 public sealed record IntervalBlockDefinition(CurveKey Curve,BlockMembership Membership,TouPeak? Peak,ImmutableArray<MarketContract> Contracts);
 
+// A daily mark may refine one monthly product. Keep both identities so that
+// projecting a narrow window still uses the complete monthly constraint.
+internal sealed record MonthlyProduct(CurveRequest Request,ImmutableArray<PowerInterval> Cells);
+internal sealed record MonthlyPartition(FlatBlockProjection Output,ImmutableArray<MonthlyProduct> Products,
+    ImmutableDictionary<DateTimeOffset,CurveRequest> Daily);
+
 public static class IntervalBlocks
 {
     public static TimeOfUse Mask(BlockMembership membership,int minutes,TouPeak? peak)=>membership switch
@@ -44,6 +50,64 @@ public static class IntervalBlocks
         }
         if(next!=to)throw new MarketDataException("power_forward_period","A product section must cover its complete range without gaps or overlaps.");
         return block with{Contracts=selected};
+    }
+
+    // Validate the retained native tenors even on metadata reads without calendar days.
+    // Daily quotes refine the same product. PartitionMonth checks exact TOU cells at valuation.
+    public static IntervalBlockDefinition WholeMonthSection(IntervalBlockDefinition block,DateOnly from,DateOnly to)
+    {
+        var selected=block.Contracts.Where(c=>c.DeliveryFrom<to&&from<c.DeliveryTo).ToImmutableArray();
+        var daily=selected.Where(c=>c.DeliveryTo==c.DeliveryFrom.AddDays(1)).ToArray();
+        if(daily.DistinctBy(c=>c.DeliveryFrom).Count()!=daily.Length)
+            throw new MarketDataException("power_forward_period","Only one daily quote may refine a product on each date.");
+        _=Section(block with{Contracts=[..selected.Where(c=>c.DeliveryTo!=c.DeliveryFrom.AddDays(1))]},from,to,false);
+        return block with{Contracts=selected};
+    }
+
+    internal static MonthlyPartition PartitionMonth(DeliveryGrid grid,ImmutableArray<IntervalBlockDefinition> blocks,
+        DateOnly month,ImmutableArray<PowerInterval> requested)
+    {
+        if(blocks.IsDefaultOrEmpty||blocks.Any(b=>b.Contracts.IsDefaultOrEmpty))
+            throw new MarketDataException("interval_block_partition","Supply monthly products and their optional daily marks.");
+        var anchors=ImmutableArray.CreateBuilder<(CurveRequest Request,MarketContract Contract)>();
+        var indexes=new Dictionary<CurveRequest,int>();
+        var products=ImmutableArray.CreateBuilder<MonthlyProduct>();
+        var parents=new Dictionary<DateTimeOffset,CurveRequest>();
+        var daily=ImmutableDictionary.CreateBuilder<DateTimeOffset,CurveRequest>();
+        var end=month.AddMonths(1);
+        foreach(var block in blocks)
+            foreach(var contract in block.Contracts.Where(c=>c.DeliveryFrom<end&&c.DeliveryTo>month))
+            {
+                if((block.Membership==BlockMembership.All)==(block.Peak is not null))
+                    throw new MarketDataException("interval_block","Every block except an all-hours block is bound to a TOU peak window.");
+                if(contract.Kind is not (ContractKind.Future or ContractKind.Forward)||contract.Interval is not null)
+                    throw new MarketDataException("interval_flat_source","Whole-month pricing requires date-only futures or forwards.");
+                var isDay=contract.DeliveryTo==contract.DeliveryFrom.AddDays(1);
+                if(!isDay&&(contract.DeliveryFrom!=month||contract.DeliveryTo!=end))
+                    throw new MarketDataException("interval_flat_policy","A whole-month quote cannot be combined with a partial-month quote.");
+                var request=new CurveRequest(block.Curve,contract.Key);
+                var cells=Compile(grid,block,contract);
+                if(cells.IsEmpty||!indexes.TryAdd(request,anchors.Count))throw Ambiguous();
+                anchors.Add((request,contract));
+                if(!isDay)products.Add(new(request,cells));
+                foreach(var cell in cells)
+                    if(!(isDay?daily.TryAdd(cell.Start,request):parents.TryAdd(cell.Start,request)))throw Ambiguous();
+            }
+        // Test containment by exact delivery cells, independent of declaration
+        // order, holidays, repeated hours and the names of the two products.
+        foreach(var day in daily.GroupBy(p=>p.Value))
+            if(day.Any(p=>!parents.ContainsKey(p.Key))||day.Select(p=>parents[p.Key]).Distinct().Count()!=1)
+                throw Ambiguous();
+        var owners=ImmutableArray.CreateBuilder<int>(requested.Length);
+        foreach(var cell in requested)
+        {
+            if(!parents.TryGetValue(cell.Start,out var parent))throw Ambiguous();
+            owners.Add(indexes[daily.TryGetValue(cell.Start,out var quote)?quote:parent]);
+        }
+        return new(new(requested,anchors.ToImmutable(),owners.MoveToImmutable()),products.ToImmutable(),daily.ToImmutable());
+
+        static MarketDataException Ambiguous()=>new("interval_block_partition",
+            "Each requested interval needs one monthly product. Daily marks must be disjoint and each must fit one product.");
     }
 
     // The intervals of one block constituent on the grid, in delivery order.

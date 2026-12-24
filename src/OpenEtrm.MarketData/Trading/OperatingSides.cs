@@ -32,6 +32,19 @@ public record OperatingSidePeriod
         OperatingQuantityTerm quantity,CurveRequest? projection)
     {Interval=interval;PaymentFrom=paymentFrom;PaymentTo=paymentTo;Quantity=quantity;Projection=projection;}
 }
+// Keep the policy in the economic identity even when a single contract covers the whole strip.
+[EconomicDefinition("gas_day_operating_side_period_v1")]
+public sealed record GasDayOperatingSidePeriod : OperatingSidePeriod
+{
+    public GasDayOperatingSidePeriod(DeliveryInterval interval, DateOnly paymentFrom, DateOnly paymentTo,
+        OperatingQuantityTerm quantity, CurveRequest projection)
+        : base(interval, paymentFrom, paymentTo, quantity, projection)
+    {
+        if (quantity?.Port?.Kind is not (OperatingOutputKind.FuelInput or OperatingOutputKind.GuaranteedFuelInput or OperatingOutputKind.ConsumptionFuelInput))
+            throw OperatingSchedules.Invalid("operating_price", "Gas-day pricing requires a thermal fuel quantity.");
+    }
+}
+
 [EconomicDefinition("locational_operating_side_period_v1")]
 public sealed record LocationalOperatingSidePeriod : OperatingSidePeriod
 {

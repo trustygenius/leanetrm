@@ -10,7 +10,7 @@ state, and the change that builds a part updates it here.
 
 | Part | Decision | State |
 | --- | --- | --- |
-| Installation record, suggested questions and remembered choice | D641 | Storage and API built (migration 0560); no page uses them |
+| Installation record, suggested questions and remembered choice | D641 | Storage and API built (migration 0570); no page uses them |
 | Settings form, full-screen panel and the Traditional and Ask controls | D641 | Not built |
 
 ## The view (D641)
