@@ -210,6 +210,8 @@ date, hour, minute and occurrence. The last hour of March in New York starts
 in April UTC and still uses March flat price contracts and March billing.
 The separate Central gas-day rule still applies when explicitly selected.
 Migration `0568` leaves existing UTC rights and their receipts unchanged.
+Facility activity counts planned output and fuel by the same operating day
+(migration `0571`).
 
 **Thermal valuation preview.** For an unstarted right, `monthly_capacity_v1`
 charges the nonnegative `accessPrice` per complete right once per operating
