@@ -3060,11 +3060,10 @@ the acceptance criteria below. Day-over-day and
 period P&L comparison is the next slice. Until the cap decided in D643 is built,
 the slice bounds cost per turn (D153) instead of the resource budgets below.
 
-The [Ask view](ask-view.md) (D641–D644) is delivered in order: the installation
+The [Ask view](ask-view.md) (D641, D643) is delivered in order: the installation
 record, the remembered choice and the full-screen panel (implemented on this branch
-with migration 0560), then, not built, cards with the Blotter as their first source,
-the other card kinds, the usage cap and saved cards. The cap comes
-before an installation enables Ask for many accounts.
+with migration 0560), then, not built, the usage cap. The cap comes before an
+installation enables Ask for many accounts.
 Voice input and model-written code are outside it.
 
 Deliver:
