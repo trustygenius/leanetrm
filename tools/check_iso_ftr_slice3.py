@@ -283,6 +283,14 @@ def run_checks(
                     "activeFrom": "2020-01-01",
                 },
                 {
+                    "nodeCode": "HB_SOUTH",
+                    "externalNodeId": "HB_SOUTH",
+                    "displayName": "ERCOT South Hub",
+                    "nodeKind": "trading_hub",
+                    "settlementPointType": "HU",
+                    "activeFrom": "2020-01-01",
+                },
+                {
                     "nodeCode": "GEN_RN_1",
                     "externalNodeId": "GEN_RN_1",
                     "displayName": "ERCOT Synthetic Generator RN",
@@ -376,6 +384,7 @@ def run_checks(
     node_c = nodes_by_code[("pjm", "NODE_C")]
     hb_west = nodes_by_code[("ercot", "HB_WEST")]
     hb_houston = nodes_by_code[("ercot", "HB_HOUSTON")]
+    hb_south = nodes_by_code[("ercot", "HB_SOUTH")]
     gen_rn = nodes_by_code[("ercot", "GEN_RN_1")]
     ny_west = nodes_by_code[("nyiso", "NY_WEST")]
     ny_hudv = nodes_by_code[("nyiso", "NY_HUDV")]
@@ -1292,20 +1301,18 @@ def run_checks(
     )
     assert pjm_direct["currencySummaries"][0]["inputSha256"] == pjm_sum["inputSha256"]
 
-    ercot_credit = risk_client.call(
-        "margin/evaluate",
-        {
-            "context": margin_ctx,
-            "methodology": "IsoErcotCrrCredit",
-            "bookIds": [book1_id],
-            "isoMarketCode": "ercot",
-            "parameterSetVersion": "ercot_proto_2026_r1",
-            "minimumPerMwhFloor": "0.15",
-            "forwardAuctionExposureMultiplier": "1.10",
-            "negativeObligationBufferMultiplier": "1.25",
-            "postedCreditLimit": "25000",
-        },
-    )
+    ercot_credit_req = {
+        "context": margin_ctx,
+        "methodology": "IsoErcotCrrCredit",
+        "bookIds": [book1_id],
+        "isoMarketCode": "ercot",
+        "parameterSetVersion": "ercot_proto_2026_r1",
+        "minimumPerMwhFloor": "0.15",
+        "forwardAuctionExposureMultiplier": "1.10",
+        "negativeObligationBufferMultiplier": "1.25",
+        "postedCreditLimit": "25000",
+    }
+    ercot_credit = risk_client.call("margin/evaluate", ercot_credit_req)
     assert ercot_credit["resultKind"] == "InternalEstimate", ercot_credit
     assert ercot_credit["methodFamily"] == "IsoErcotCrrCredit", ercot_credit
     assert ercot_credit["methodVersion"] == "ercot_crr_credit_v1", ercot_credit
@@ -1408,6 +1415,84 @@ def run_checks(
     assert report["unvaluedPositions"] == 2, report["unvaluedPositions"]
     print(
         "PASS Slice 3 unvalued option and ARR: fixed reason codes without message text, and the other positions keep their values",
+        flush=True,
+    )
+
+    # 9. D220: two day-ahead sources on a node leave only the option on that node unvalued; credit lists it as excluded and risk refuses
+    two_sources = trader.call(
+        "iso/ftr/options/book",
+        {
+            **ercot_hu_req,
+            "requestId": str(uuid4()),
+            "sinkNodeId": hb_south,
+            "memo": "Synthetic ERCOT option with two day-ahead sources",
+        },
+    )
+    for provider, dataset in (("ERCOT", "da_spp"), ("OPERATOR_FILE", "da_copy")):
+        editor.call(
+            "iso/lmp/sources/save",
+            {
+                "requestId": str(uuid4()),
+                "nodeId": hb_south,
+                "isoReferenceCatalogId": ref_cat,
+                "isoReferenceRevisionId": ref_rev,
+                "provider": provider,
+                "dataset": dataset,
+                "market": "DA",
+                "intervalMinutes": 60,
+                "seriesRole": "da_hourly_lmp",
+            },
+        )
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    row = rows[two_sources["tradeId"]]
+    assert (row["unavailableReason"], row["presentValue"]) == (
+        "iso_ftr_da_source_ambiguous",
+        None,
+    ), row
+    assert _exact(rows[opt1["tradeId"]]["presentValue"]) == opt1_pv
+    assert report["unvaluedPositions"] == 3, report["unvaluedPositions"]
+    detail = trader.call(
+        f"iso/ftr/options/trades/{two_sources['tradeId']}?snapshotId={snap_id}"
+    )
+    assert detail["valuation"] is None and "day-ahead" in detail["valuationError"], (
+        detail
+    )
+    credit = risk_client.call("margin/evaluate", ercot_credit_req)
+    excluded = {e["tradeId"]: e["reason"] for e in credit["excludedPositions"]}
+    assert "day-ahead" in excluded[two_sources["tradeId"]], excluded
+    assert (
+        credit["currencySummaries"][0]["portfolioInitialMargin"]
+        == ercot_sum["portfolioInitialMargin"]
+    )
+    current = risk_client.call(
+        "trading/blotter", {"context": ws_ctx, "view": TRADES_VIEW}
+    )
+    refused = risk_client.call(
+        "portfolio/risk/catalog",
+        {
+            "context": {
+                "snapshotId": snap_id,
+                "convention": "trading_workspace_v1",
+                "knowledgeMode": "retained",
+                "contextId": current["context"]["contextId"],
+            },
+            "bookIds": [book1_id],
+            "portfolioIds": [],
+        },
+        expected=422,
+    )
+    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    print(
+        "PASS Slice 3 node with two day-ahead sources: its option alone is unvalued, credit lists it as excluded, and risk refuses it",
         flush=True,
     )
 

@@ -15869,6 +15869,48 @@ Not run: hosted CI and the other `tools/check_all.py` groups. Only
 `iso_ftr_mta_missing` and `iso_arr_clearing_missing` were produced by a live
 read; the other codes are covered by the web tests.
 
-Known limitation: `iso_ftr_da_source_ambiguous` does not reach a position. When
-a pricing node has two visible day-ahead sources, the database raises it as its
-own error and the whole workspace read answers `422`, also before this change.
+Known limitation at that date: `iso_ftr_da_source_ambiguous` did not reach a
+position. When a pricing node had two visible day-ahead sources, the database
+raised it as its own error and the whole workspace read answered `422`, also
+before this change. The next record removes it.
+
+### ISO positions on a node with several price sources — 2026-12-25
+
+The database refuses price evidence for a pricing node with several visible
+sources, and that refusal aborts the transaction the whole trading read runs in.
+One FTR obligation or option on such a node failed the workspace read with
+`422 iso_ftr_da_source_ambiguous`, and one ISO virtual failed it with
+`500 preview_error`. The evidence read now runs inside a savepoint, so only the
+positions on that node are **Not valued**. Checked on Linux, 4 CPUs,
+PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and Chrome for Testing 159,
+over `master` `23757873`, synthetic data and owned disposable databases only.
+
+- **Before** the fix, `tools/run_preview.py --check` failed at the new checks
+  with `--iso-ftr-check` and `--iso-ftr-slice3-check` (`422`) and with
+  `--iso-virtuals-check` (`500`).
+- **After** it, all three passed with `--browser-check` (15, 13 and 6 browser
+  checks), including their durable risk worker runs. The position carries the
+  reason code and no value, and the other positions keep their values.
+- The same checks confirm what still refuses with the same `422` code: the risk
+  catalog for all three products, FTR account funding and the virtual DART
+  determination.
+- FTR credit estimates change: they answered `422` for such a node and now leave
+  the position out and list it in `excludedPositions`, as they do for any other
+  position the close cannot value. Checked for a PJM obligation and an ERCOT
+  option. Trade detail returns the trade with its valuation error instead of a
+  `422`.
+- `tools/run_preview.py --check --iso-topology-check`,
+  `tools/check_iso_topology.py`, `check_iso_ftr.py`, `check_iso_ftr_slice3.py`,
+  `check_iso_virtuals.py` and `check_iso_virtual_evidence_reads.py` passed.
+  `OpenEtrm.MarketData.Checks` passed with `--iso-topology`, `--iso-ftr`,
+  `--iso-ftr-slice3` and `--iso-virtuals`, and `OpenEtrm.Api.Checks` with
+  `--iso-topology`, `--iso-ftr` and `--product-modules`.
+- The web tests `valuation-status`, `iso-ftr`, `iso-ftr-slice3` and
+  `iso-virtuals` passed, as did `tools/check_module_boundaries.py`,
+  `tools/check_standalone.py`, `tests/test_check_all.py`,
+  `tests/test_decision_numbers.py`, `tests/test_documentation_check.py` and
+  `tests/test_module_boundaries.py`; ruff and ty pass on the three changed
+  Python checks.
+
+Not run: hosted CI, the rest of the web suite and the other
+`tools/check_all.py` groups. A durable risk job on such a node was not run.

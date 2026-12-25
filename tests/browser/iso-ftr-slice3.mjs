@@ -29,7 +29,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await check('An option without an auction mark and an ARR without clearing prices show Not valued with their reasons in plain words',
     `(()=>{
       const unvalued=[...document.querySelectorAll('#desk-positions .desk-unvalued')].map(cell=>({row:cell.closest('.tabulator-row').textContent,chip:cell.querySelector('.desk-chip').textContent,text:cell.textContent}));
-      const option=unvalued.find(u=>u.row.includes('FTR OPT')),arr=unvalued.find(u=>u.row.includes('Stage 2'));
+      const option=unvalued.find(u=>u.row.includes('FTR OPT')&&u.row.includes('HB_HOUSTON')),arr=unvalued.find(u=>u.row.includes('Stage 2'));
       return option?.chip==='Not valued'&&option.text.includes('No cleared auction mark for part of its delivery at this close')
         &&arr?.chip==='Not valued'&&arr.text.includes('Linked auction clearing prices are unavailable at this close')
         &&!unvalued.some(u=>u.row.includes('iso_ftr_mta_missing')||u.row.includes('iso_arr_clearing_missing'));

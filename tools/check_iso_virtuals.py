@@ -253,6 +253,13 @@ def run_checks(
                     "nodeKind": "hub",
                     "activeFrom": "2020-01-01",
                 },
+                {
+                    "nodeCode": "NODE_TWO_SOURCES",
+                    "externalNodeId": "41005",
+                    "displayName": "PJM Node Two Sources",
+                    "nodeKind": "hub",
+                    "activeFrom": "2020-01-01",
+                },
             ],
         },
     )
@@ -339,6 +346,7 @@ def run_checks(
     node_b = nodes_by_iso[("pjm", "NODE_B")]
     node_c = nodes_by_iso[("pjm", "NODE_C")]
     node_conflict = nodes_by_iso[("pjm", "NODE_CONFLICT")]
+    node_two_sources = nodes_by_iso[("pjm", "NODE_TWO_SOURCES")]
     hb_north = nodes_by_iso[("ercot", "HB_NORTH")]
     hb_houston = nodes_by_iso[("ercot", "HB_HOUSTON")]
     hb_incomplete = nodes_by_iso[("ercot", "HB_INCOMPLETE")]
@@ -1306,6 +1314,72 @@ def run_checks(
         expected=409,
     )
     assert conflict_cat["code"] == "iso_virtual_rt_source_conflict", conflict_cat
+
+    # 8c. D220: two real-time sources on a node leave only the virtual on that node unvalued, and risk refuses it
+    two_sources = trader.call(
+        "iso/virtuals/book",
+        {
+            **pjm_inc_req,
+            "requestId": str(uuid4()),
+            "sourceNodeId": node_two_sources,
+            "externalStripId": "PJM-20201101-INC-TWO",
+        },
+    )
+    for provider, dataset in (("PJM", "rt_hrl_lmps"), ("OPERATOR_FILE", "rt_copy")):
+        save_source(node_two_sources, provider, dataset, 60, "rt_virtual_hourly_lmp")
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    values = {
+        h["tradeId"]: (h["presentValue"], h["unavailableReason"])
+        for h in report["holdings"]
+    }
+    assert values.pop(two_sources["tradeId"]) == (
+        None,
+        "iso_virtual_rt_source_ambiguous",
+    )
+    assert values == {
+        h["tradeId"]: (h["presentValue"], h["unavailableReason"])
+        for h in ws_err["blotter"]["holdings"]
+    }
+    current = risk_client.call(
+        "trading/blotter", {"context": ws_ctx, "view": TRADES_VIEW}
+    )
+    refused = risk_client.call(
+        "portfolio/risk/catalog",
+        {
+            "context": {
+                "snapshotId": snap_id,
+                "convention": "trading_workspace_v1",
+                "knowledgeMode": "retained",
+                "contextId": current["context"]["contextId"],
+            },
+            "bookIds": [book1_id],
+            "portfolioIds": [],
+        },
+        expected=422,
+    )
+    assert refused["code"] == "iso_virtual_rt_source_ambiguous", refused
+    refused = trader.call(
+        "iso/virtuals/determinations/record",
+        {
+            "requestId": str(uuid4()),
+            "snapshotId": snap_id,
+            "tradeId": two_sources["tradeId"],
+        },
+        expected=422,
+    )
+    assert refused["code"] == "iso_virtual_rt_source_ambiguous", refused
+    print(
+        "PASS ISO virtual node with two real-time sources: its position alone is unvalued, and risk and determination refuse it",
+        flush=True,
+    )
 
     # 9. Daily cleared virtual award CSV intake + 1 MB cap + atomic multi-strip booking + 409 double-book guard
     csv_lines = [

@@ -403,19 +403,11 @@ internal static class IsoFtrPortfolio
             ? "settlement_point_price"
             : "congestion_component";
 
-        await using var cmd = new NpgsqlCommand(
-            "SELECT security.read_iso_ftr_node_evidence($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)::text", connection);
-        cmd.Parameters.AddWithValue(catalogId);
-        cmd.Parameters.AddWithValue(contract.Reference.CatalogId);
-        cmd.Parameters.AddWithValue(contract.Reference.RevisionId);
-        cmd.Parameters.AddWithValue(contract.Code);
-        cmd.Parameters.AddWithValue(nodeId);
-        cmd.Parameters.AddWithValue((object?)touClassCode ?? DBNull.Value);
-        cmd.Parameters.AddWithValue(measure);
-        cmd.Parameters.AddWithValue(fromUtc);
-        cmd.Parameters.AddWithValue(toUtc);
-        cmd.Parameters.AddWithValue(includeMta);
-        var json = (string)(await cmd.ExecuteScalarAsync(ct))!;
+        var json = await IsoPriceEvidence.Read(
+            connection, "security.read_iso_ftr_node_evidence",
+            [catalogId, contract.Reference.CatalogId, contract.Reference.RevisionId, contract.Code, nodeId,
+                (object?)touClassCode ?? DBNull.Value, measure, fromUtc, toUtc, includeMta],
+            "iso_ftr_da_source_ambiguous", IsoFtrStore.Refusal, ct);
         using var doc = JsonDocument.Parse(json);
 
         var actualBuilder = ImmutableArray.CreateBuilder<IsoFtrIntervalActualBinding>();
