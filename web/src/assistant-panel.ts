@@ -24,7 +24,7 @@ type Notice={moved:boolean;key?:string;reason?:string;confirm?:{action:'go'|'bac
 export type PanelOptions={launcherHidden?:()=>boolean;launcherMinimized?:()=>boolean;restoreLauncher?:()=>void;api:Api;root:string;identity:()=>string;zone:()=>string;available:()=>boolean;pageAvailable?:()=>boolean;pageBusy:()=>boolean;
   act:(work:()=>Promise<void>)=>Promise<void>;place:()=>Place;names:()=>Names;trade:()=>string|undefined;unsaved:()=>boolean;
   // Moves the page to a target in the context it shows; selects a target's context, then moves; and restores a place.
-  open:(target:Target)=>Promise<void>;go:(target:Target)=>Promise<void>;restore:(place:Place)=>Promise<void>;changed?:()=>Promise<void>;presentationRevision?:()=>string;presentationLocate?:(step:PresentationStep)=>HTMLElement|null;presentation?:(step:PresentationStep,signal:AbortSignal)=>Promise<HTMLElement>};
+  open:(target:Target)=>Promise<void>;go:(target:Target)=>Promise<void>;restore:(place:Place)=>Promise<void>;changed?:()=>Promise<void>;synced?:()=>void;presentationRevision?:()=>string;presentationLocate?:(step:PresentationStep)=>HTMLElement|null;presentation?:(step:PresentationStep,signal:AbortSignal)=>Promise<HTMLElement>};
 
 const streamed=['accepted','step','navigation','walkthrough','text','usage','completed','failed','cancelled','interrupted','replaced','refused'];
 const terminal=['completed','failed','cancelled','interrupted'];
@@ -62,6 +62,9 @@ export function setupAssistant(options:PanelOptions){
   let note:{text:string;resume:boolean;reload:boolean}|undefined,consent:UsableAgent|undefined,error='',moving=Promise.resolve();
   // An identity change ends everything this panel started; a conversation change ends what started for the one it left.
   let identity=0,conversationGeneration=0,agentsGeneration=0;
+  // Ask (D641): `full` is the panel over the whole workspace, whose page stays loaded beneath it and out of reach. `docked` is
+  // whether the panel was open beside the page before. `agentsRead` ends once an identity's agents are read.
+  let full=false,docked=false,agentsRead=Promise.resolve();
   const stepsOpen=new Set<string>(),items=new Map<string,HTMLLIElement>();
   const stored=(kind:'agent'|'panel'|'ask')=>`openetrm.assistant.${kind}.${options.identity()}`;
   const latest=()=>views.at(-1);
@@ -130,7 +133,7 @@ export function setupAssistant(options:PanelOptions){
     presented.add(key);takenOver.delete(key);presenting={turnId,sequence:item.sequence,value:item.value,key,autoKey:turnKey(turnId)};
     await walkthrough.start(item.value,from);
   }
-  function persist(){try{sessionStorage.setItem(stored('panel'),JSON.stringify({conversationId:conversation?.id??null,open:opened}));}catch{/* This visit keeps the panel in memory. */}}
+  function persist(){try{sessionStorage.setItem(stored('panel'),JSON.stringify({conversationId:conversation?.id??null,open:full?docked:opened}));}catch{/* This visit keeps the panel in memory. */}}
   // An ask whose outcome is unconfirmed is kept, through reloads too, until Retry confirms it or Discard forgets it.
   function keep(){
     try{const command=asking.command;if(command)sessionStorage.setItem(stored('ask'),JSON.stringify({operationId:command.operationId,path:command.path,body:command.body}));
@@ -165,10 +168,32 @@ export function setupAssistant(options:PanelOptions){
   function show(open:boolean,focus=true){
     if(open&&!available())return;
     if(!open)walkthrough.stop();
-    opened=open;panel.hidden=!open;document.body.classList.toggle('assistant-open',open);launcher.setAttribute('aria-expanded',String(open));
+    opened=open;panel.hidden=!open;arrange();launcher.setAttribute('aria-expanded',String(open));
     if(open){hideHistory();unread=false;void markRead();void readAgents();}
     persist();sync();
     if(focus)(open?picker.value?question:picker:launcher).focus();
+  }
+  function arrange(){
+    document.body.classList.toggle('assistant-open',opened&&!full);document.body.classList.toggle('assistant-ask',full);fit();
+  }
+  // Ask starts under the top bar and any message for the page, and keeps them in view: the page beneath may not scroll them away.
+  const above=[...document.querySelectorAll<HTMLElement>('main>header,#error,#notice')];
+  function fit(){
+    if(!full)return;
+    if(window.scrollY)window.scrollTo(0,0);
+    const bottom=Math.max(0,...above.map(node=>node.getBoundingClientRect().bottom));
+    panel.style.setProperty('--ask-top',bottom?`${Math.ceil(bottom)+12}px`:'0px');
+  }
+  function expand(){
+    if(full||!available())return;
+    docked=opened;full=true;walkthrough.stop();show(true);
+    if(views.length)render(true);
+  }
+  // Returns to the page, with the panel beside it as before, or `open` for what the person asked to see there.
+  function shrink(open=docked){
+    if(!full)return;
+    full=false;show(open,false);
+    if(views.length)render();
   }
 
   // The conversation: questions, collapsible steps, answers, targets, endings and usage.
@@ -202,7 +227,7 @@ export function setupAssistant(options:PanelOptions){
       }
       if(presenting?.key===key&&walkthrough.active())continue;
       const label=resume?'Resume walkthrough':presented.has(key)?'Replay walkthrough':'Start walkthrough';
-      const control=button(label,label,()=>{void present(view.id,item,resume).catch(error=>announce(message(error,'The walkthrough could not start.')));});control.dataset.assistantWalkthroughControl='true';control.disabled=walkthrough.active();parts.push(control);}
+      const control=button(full?'Open in Traditional':label,full?`Open in Traditional · ${label}`:label,()=>{shrink(true);void present(view.id,item,resume).catch(error=>announce(message(error,'The walkthrough could not start.')));});control.dataset.assistantWalkthroughControl='true';control.disabled=walkthrough.active();parts.push(control);}
 
     if(!view.hidden&&view.ending?.state==='completed')for(const step of view.steps)
       if('tool' in step&&step.tool==='propose_page_action'&&step.code===null)
@@ -222,6 +247,8 @@ export function setupAssistant(options:PanelOptions){
     const notice=notices.get(item.sequence)??{moved:false},box=el('div','assistant-target'),label=publicText(item.target.label);
     box.append(el('span','',notice.moved?`Took you to ${label}`:label));
     if(notice.reason)box.append(el('span','assistant-target-reason',notice.reason));
+    // Ask covers the page a target or Back would move, so its one action returns to the page first.
+    if(full){if(!notice.moved)box.append(button('Open in Traditional',`Open in Traditional · ${label}`,()=>{shrink(true);go(item);}));return box;}
     if(!notice.moved)box.append(notice.confirm?.action==='go'?button('Go anyway',`Leave unsaved changes and go to ${label}`,()=>go(item))
       :button(item.target.kind==='proposal'?'Review proposed curve':item.target.kind==='draft'?'Open saved draft':'Go',`Go to ${label}`,()=>go(item)));
     // A move that failed once it had changed the page keeps its Back too.
@@ -265,6 +292,7 @@ export function setupAssistant(options:PanelOptions){
     const started=conversationGeneration;
     moving=moving.then(async()=>{
       if(started!==conversationGeneration||notices.has(item.sequence))return;
+      if(full){notices.set(item.sequence,{moved:false});refresh(turnId);return;}
       if(suppressed.has(turnKey(turnId))){notices.set(item.sequence,{moved:false,reason:'You stopped this walkthrough. Choose Go to move yourself.'});refresh(turnId);return;}
       try{
         const place=options.place(),review=reviewed(item.target),context=!review&&changesContext(item.target.context,place.context),unsaved=options.unsaved();
@@ -285,7 +313,7 @@ export function setupAssistant(options:PanelOptions){
     if(after===before)return undefined;
     views[index]=after;
     if(after.hidden&&presenting?.turnId===after.id)walkthrough.stop('Stopped because access changed.');
-    if(live&&event.kind==='walkthrough'&&askedHere.has(after.id)&&!suppressed.has(turnKey(after.id))&&opened&&!presented.has(planKey(after.id,event.sequence))){const item=after.walkthroughs.at(-1);if(item)void present(after.id,item).catch(error=>announce(message(error,'The walkthrough could not start.')));}
+    if(live&&event.kind==='walkthrough'&&askedHere.has(after.id)&&!suppressed.has(turnKey(after.id))&&opened&&!full&&!presented.has(planKey(after.id,event.sequence))){const item=after.walkthroughs.at(-1);if(item)void present(after.id,item).catch(error=>announce(message(error,'The walkthrough could not start.')));}
     if(live&&event.kind==='navigation'&&after.targets.length>before.targets.length&&askedHere.has(after.id)&&!suppressed.has(turnKey(after.id)))consider(after.id,after.targets.at(-1)!);
     return after;
   }
@@ -503,9 +531,10 @@ export function setupAssistant(options:PanelOptions){
       text('assistant-looking-context','');get('assistant-looking-layout').hidden=true;text('assistant-looking-layout','');lookedAt='';askable=false;
     }
   }
-  function sync(){
-    if(!available()&&opened){show(false,false);return;}
-    launcher.hidden=!available()||!agents.length||!!options.launcherHidden?.();get('assistant-hide').hidden=launcher.hidden||opened||!!options.launcherMinimized?.();launcher.classList.toggle('is-minimized',!!options.launcherMinimized?.());launcher.disabled=false;get('assistant-dot').hidden=!unread;
+  function sync(){draw();options.synced?.();}
+  function draw(){
+    if(!available()&&opened){if(full)shrink(false);else show(false,false);return;}
+    launcher.hidden=full||!available()||!agents.length||!!options.launcherHidden?.();get('assistant-hide').hidden=launcher.hidden||opened||!!options.launcherMinimized?.();launcher.classList.toggle('is-minimized',!!options.launcherMinimized?.());launcher.disabled=false;get('assistant-dot').hidden=!unread;
     launcher.setAttribute('aria-label',unread?'Assistant · a new answer':'Assistant');
     if(panel.hidden)return;
     renderLooking();
@@ -583,10 +612,12 @@ export function setupAssistant(options:PanelOptions){
   const navigation=document.getElementById('app-sidebar');
   if(navigation)geometry.observe(navigation);
   setWidth(chosenWidth,false);
+  const covered=new ResizeObserver(fit);for(const node of above)covered.observe(node);
+  window.addEventListener('resize',fit);window.addEventListener('scroll',fit,{passive:true});
 
   launcher.onclick=()=>{if(options.launcherMinimized?.())options.restoreLauncher?.();show(!opened);};
   get('assistant-close').onclick=()=>show(false);
-  panel.addEventListener('keydown',event=>{if(event.defaultPrevented)return;if(event.key==='Escape'&&!event.isComposing&&!get('assistant-history').hidden)closeHistory();else if(event.key==='Escape'&&!event.isComposing)show(false);});
+  panel.addEventListener('keydown',event=>{if(event.defaultPrevented)return;if(event.key==='Escape'&&!event.isComposing&&!get('assistant-history').hidden)closeHistory();else if(event.key==='Escape'&&!event.isComposing&&!full)show(false);});
   picker.onchange=()=>{
     const agent=chosen();
     try{if(agent)localStorage.setItem(stored('agent'),JSON.stringify({agentId:agent.id,version:agent.version}));else localStorage.removeItem(stored('agent'));}
@@ -611,13 +642,23 @@ export function setupAssistant(options:PanelOptions){
   get('assistant-resume').onclick=()=>{note=undefined;reopened=false;if(running())openStream(lastSequence());else void reread();sync();};
   get('assistant-reload').onclick=()=>location.reload();
 
-  return {sync,working:()=>working,
+  return {sync,working:()=>working,expand,shrink,full:()=>full,
+    /** Settles once this identity's agents are read. */
+    ready:()=>agentsRead,
+    /** Whether the person has an agent to ask, on whichever page. */
+    usable:()=>options.available()&&agents.length>0,
+    /** Whether the conversation shown holds a question. */
+    started:()=>views.length>0,
+    /** Whether the question box is held by a question still being sent or unconfirmed. */
+    composing:()=>working||!!asking.command,
+    /** Puts a question in the box to edit or send, in place of an untouched `suggested` one and after anything the person wrote. */
+    compose(text:string,suggested:string[]){if(working||asking.command)return;const draft=question.value.trim();question.value=!draft||suggested.includes(draft)?text:`${draft}\n${text}`;if(error)error='';sync();question.focus();},
     /** Refreshes the usable agent list when an administrator saves, publishes, or retires an agent. */
     refreshAgents(){if(options.available())void readAgents();},
     /** Opens the panel with `text` in the composer to start from, unless it already holds a question. */
     draft(text:string){
       if(!available())return;
-      show(true,false);
+      if(!full)show(true,false);
       if(!question.value&&!asking.command)question.value=publicText(text);
       sync();question.focus();
     },
@@ -627,16 +668,17 @@ export function setupAssistant(options:PanelOptions){
       suppressed.clear();presented.clear();progress.clear();resumeReports.clear();takenOver.clear();
       agents=[];vendors=[];agentsError='';conversation=undefined;views=[];notices=new Map();askedHere=new Set();history.clear();stepsOpen.clear();
       granting.clear();consent=undefined;note=undefined;error='';unread=false;working=false;moving=Promise.resolve();live=undefined;
-      opened=false;panel.hidden=true;document.body.classList.remove('assistant-open');hideHistory();render();renderPicker(undefined);question.value='';
-      asking.clear();sync();if(!options.available())return;
+      full=docked=opened=false;panel.hidden=true;arrange();hideHistory();render();renderPicker(undefined);question.value='';
+      asking.clear();agentsRead=Promise.resolve();sync();if(!options.available())return;
       let saved:{conversationId?:unknown;open?:unknown}|null=null,kept:string|null=null;
       try{saved=JSON.parse(sessionStorage.getItem(stored('panel'))??'null');kept=sessionStorage.getItem(stored('ask'));}catch{/* Invalid browser state restores nothing. */}
       asking.command=keptAsk(kept);if(asking.command){question.value=String(asking.command.body.question);error=unconfirmedAsk;}
       const started=identity;
-      void readAgents().then(async()=>{
+      agentsRead=readAgents();void agentsRead.then(async()=>{
         if(started!==identity||!agents.length)return;
         if(isUuid(saved?.conversationId))await load(saved!.conversationId as string,false);
-        if(started===identity&&saved?.open===true)show(true,false);
+        // Ask may have opened over the page meanwhile, and gives way to what this tab kept.
+        if(started===identity&&saved?.open===true){if(full)docked=true;else show(true,false);}
       });
     }};
 }

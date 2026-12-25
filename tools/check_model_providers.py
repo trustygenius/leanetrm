@@ -67,7 +67,7 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
                 "WHERE p.permission='ManageModelProviders';") == 'access_administrator')
     tables = "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='assistant' AND c.relkind='r'"
     check('every page-assistant table forces row security',
-          query(f"SELECT count(*) {tables};") == query(f"SELECT count(*) {tables} AND c.relrowsecurity AND c.relforcerowsecurity;") == '43')
+          query(f"SELECT count(*) {tables};") == query(f"SELECT count(*) {tables} AND c.relrowsecurity AND c.relforcerowsecurity;") == '45')
     check('the runtime holds no privilege on any page-assistant table or column',
           query(f"SELECT count(*) {tables} AND(has_table_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
                 "OR has_any_column_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,REFERENCES'));") == '0')
@@ -88,6 +88,8 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         "agent_directory",
         "append_turn_text",
         "ask_turn",
+        "ask_view",
+        "ask_view_directory",
         "attest",
         "authorize_action",
         "call_endpoint",
@@ -137,6 +139,7 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         "retire_agent",
         "revoke_grant",
         "save_agent_version",
+        "save_ask_view",
         "save_issue_report_policy",
         "save_page_prompt",
         "save_page_setting",

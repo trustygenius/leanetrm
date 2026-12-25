@@ -3066,6 +3066,10 @@ period P&L comparison is the next slice and monthly spending caps a later one
 (D153); until caps exist, the slice bounds cost per turn instead of the resource
 budgets below.
 
+The [Ask view](ask-view.md) (D641) holds the installation record, the remembered
+choice and the full-screen panel, implemented with migration 0572.
+Voice input and model-written code are outside it.
+
 Deliver:
 
 - A discoverable versioned operation catalog with typed inputs/outputs, required

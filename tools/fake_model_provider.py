@@ -218,3 +218,11 @@ class Trap:
 
     def close(self):
         self.socket.close()
+
+
+PROXY_VARIABLES = ('http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')
+
+
+def provider_environment(fake: FakeProvider, trap: Trap) -> dict[str, str]:
+    """Return the variables that send an owned API's provider calls to `fake`, with every proxy setting naming `trap`."""
+    return {'OPENETRM_PROVIDER_CHECK_ENDPOINT': fake.url, 'no_proxy': '', 'NO_PROXY': '', **dict.fromkeys(PROXY_VARIABLES, trap.url)}

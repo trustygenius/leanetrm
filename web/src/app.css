@@ -2377,6 +2377,36 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 .assistant-launcher.is-minimized{width:44px;height:44px;padding:12px;justify-content:center}
 .assistant-launcher.is-minimized .assistant-launcher-text{display:none}
 
+/* Ask (docs/ask-view.md): the assistant panel over the whole workspace, under the top bar and any message for the page. The
+   page keeps its layout beneath it, so a return is immediate, and visibility keeps it from pointer, keyboard and screen reader. */
+#ask-title,#assistant-traditional{display:none}
+#ask-switch[aria-disabled=true]{opacity:.55}
+.assistant-ask{overflow:hidden;--ask-gutter:max(24px,calc(50vw - 480px))}
+.assistant-ask main{position:relative;z-index:4;visibility:hidden}
+.assistant-ask main>:is(header,#error,#notice,.status-bar){visibility:visible}
+.assistant-ask :is(#page-title,#page-section,#page-heading-slot,.reference-console,#sidebar-toggle){display:none}
+.assistant-ask .sidebar{overflow:hidden}
+.assistant-ask .sidebar>:not(.brand-row){visibility:hidden}
+.assistant-ask #ask-title{display:block}
+.assistant-ask .assistant-panel{inset:var(--ask-top) 0 0;width:auto;border:0;border-top:1px solid var(--border);box-shadow:none}
+.assistant-ask :is(.assistant-resize,#assistant-close){display:none}
+.assistant-ask .assistant-panel>:is(.assistant-header,.assistant-conversation,.assistant-history,.assistant-looking,.assistant-composer){padding-inline:var(--ask-gutter)}
+.assistant-ask .assistant-panel>:is(.assistant-stream,.assistant-consent){margin-inline:var(--ask-gutter)}
+.assistant-ask .assistant-header select{flex:0 1 460px}
+.assistant-ask .assistant-conversation{padding-block:24px}
+.assistant-ask .assistant-question{width:fit-content;max-width:min(100%,640px);margin-left:auto}
+.assistant-ask .assistant-looking{flex-flow:row wrap;align-items:baseline;gap:2px 12px}
+.assistant-suggestions{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px}
+.assistant-suggestions[hidden]{display:none}
+.assistant-suggestions button{width:100%;height:100%;padding:12px 14px;text-align:left;white-space:normal;font-weight:400;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .assistant-ask{--ask-gutter:14px}
+  .assistant-ask .assistant-panel{border:0}
+  .assistant-ask :is(.sidebar,main>header){display:none}
+  .assistant-ask #assistant-traditional{display:inline-flex}
+  .assistant-ask .assistant-header select{flex:1 1 100%}
+}
+
 /* Page layouts follow the space left by navigation and the assistant, including on wide displays. */
 body.assistant-open.assistant-overlay .assistant-panel{z-index:42}
 body.assistant-open.assistant-overlay .assistant-launcher,

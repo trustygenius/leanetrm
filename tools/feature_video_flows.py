@@ -19,6 +19,7 @@ RECORDER = frozenset(
         "tests/browser/feature-video.mjs",
         "tests/browser/owned-browser.mjs",
         "tools/check_reference_editing.py",
+        "tools/fake_model_provider.py",
         "tools/feature_video_flows.py",
         "tools/owned_lifecycle_browser.py",
         "tools/preview_fixture.py",

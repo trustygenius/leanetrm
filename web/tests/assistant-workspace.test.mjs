@@ -32,6 +32,14 @@ test('history search requires a saved boolean opt-in, new profiles start uncheck
   for(const value of [null,'true',1,{},[]])assert.throws(()=>parsePreferences(JSON.stringify({...initial,assistantSearchHistory:value})));
 });
 
+test('a profile without a chosen view reads as no choice made, a choice is kept, and an unknown view is not read',()=>{
+  const initial=newPreferences('UTC');
+  assert.equal('assistantView' in initial,false);
+  assert.equal('assistantView' in parsePreferences(JSON.stringify(initial)),false);
+  for(const view of ['ask','traditional'])assert.equal(parsePreferences(JSON.stringify({...initial,assistantView:view})).assistantView,view);
+  for(const view of [null,'','Ask','full',true,1,{},['ask']])assert.throws(()=>parsePreferences(JSON.stringify({...initial,assistantView:view})));
+});
+
 test('a settings save keeps only the choices made',()=>{
   assert.deepEqual(settingsRequest('options',2,{page:'allow',reads:undefined,tools:{navigate:'deny',read_trades:''},operations:{}}),
     {scope:'options',expectedVersion:2,settings:{page:'allow',tools:{navigate:'deny'}}});
