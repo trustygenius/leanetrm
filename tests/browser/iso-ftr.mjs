@@ -21,6 +21,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await check('Blotter renders booked ISO FTR/CRR rows with FTR badge and ISO FTR/CRR PV summary strip',
     "document.querySelector('#desk-positions').textContent.includes('NODE_A')&&document.querySelector('#desk-positions').textContent.includes('FTR')&&document.querySelector('#blotter-strip')?.textContent.includes('ISO FTR/CRR PV')&&document.querySelector('#error').hidden");
 
+  await check('An obligation without a cleared auction mark shows Not valued with its reason in plain words',
+    `(()=>{
+      const row=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].find(r=>r.textContent.includes('NODE_D')&&r.textContent.includes('NODE_B'));
+      const cell=row?.querySelector('.desk-unvalued');
+      return cell?.querySelector('.desk-chip').textContent==='Not valued'&&cell.textContent.includes('No cleared auction mark for part of its delivery at this close')&&!row.textContent.includes('iso_ftr_mta_missing');
+    })()`);
+
   // Open an ISO FTR row in the Blotter details pane
   await evaluate(`(()=>{
     const rows=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')];

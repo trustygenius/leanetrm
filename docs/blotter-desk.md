@@ -152,6 +152,10 @@ unvaluable position failed the whole Blotter read, for example with
   context, scope and catalog consistency.
 - The backend owns which codes are position-specific. The list is reviewed
   adversarially with the change.
+- `web/src/valuation-status.ts` words each code by instrument type. A type or
+  code without an entry there is refused, which fails the row list, so a product
+  that can leave a position unvalued adds its reasons in the same change. A web
+  test holds the types to this; it does not find a new code of a listed type.
 - A future whose exact booked source is absent from a recorded close remains
   visible with `market_inputs_missing` and its original booking facts. Its marks
   and P&L are blank, totals identify the exclusion, and covered sources still

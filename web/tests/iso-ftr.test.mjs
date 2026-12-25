@@ -47,7 +47,7 @@ test('iso_ftr_obligation is registered in tradingInstrumentTypes, desk-model and
 });
 
 test('desk-model projects ISO FTR/CRR obligation Blotter rows with exact pill, side and valuation',()=>{
- const rows=positionRows([{
+ const holding={
   instrumentType:'iso_ftr_obligation',
   contractIdentityKind:'iso_ftr_obligation',
   measure:'iso_ftr_contractual_present_value',
@@ -93,11 +93,18 @@ test('desk-model projects ISO FTR/CRR obligation Blotter rows with exact pill, s
   booking:{tradeDate:'2026-05-15',legalEntity:'North Power LLC',counterparty:'PJM Settlement'},
   amountFormat:{decimals:2,tie:'to_even',group:true,trim:false},
   fixedAmountFormat:{decimals:2,tie:'to_even',group:true,trim:false},
- }]);
+ };
+ const rows=positionRows([holding]);
  assert.equal(rows.length,1);
  assert.equal(rows[0].pill,'FTR');
  assert.equal(rows[0].side,'Long obligation');
  assert.equal(rows[0].exposure,'long');
  assert.equal(rows[0].value,'8425.5');
  assert.equal(rows[0].markNote,'Congestion & acquisition sides');
+
+ // One obligation the close cannot value states its reason in its own row and leaves the others listed.
+ const [unvalued,valued]=positionRows([{...holding,presentValue:null,unavailableReason:'iso_ftr_mta_missing'},holding]);
+ assert.equal(unvalued.value,null);
+ assert.equal(unvalued.unavailable,'No cleared auction mark for part of its delivery at this close');
+ assert.equal(valued.value,'8425.5');
 });

@@ -1815,6 +1815,40 @@ def run_checks(
         flush=True,
     )
 
+    # 11. D220: an obligation without a cleared auction mark states a fixed reason code, and the others keep their values
+    unmarked = trader.call(
+        "iso/ftr/book",
+        {
+            **{k: v for k, v in t1_req.items() if k != "periods"},
+            "requestId": str(uuid4()),
+            "sourceNodeId": node_d,
+            "sinkNodeId": node_b,
+            "valuationPolicy": "mark_to_auction_nodal_v1",
+            "memo": "Synthetic PJM D->B without auction marks",
+        },
+    )
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    assert (
+        rows[unmarked["tradeId"]]["unavailableReason"],
+        rows[unmarked["tradeId"]]["presentValue"],
+    ) == ("iso_ftr_mta_missing", None), rows[unmarked["tradeId"]]
+    assert rows[t1["tradeId"]]["unavailableReason"] is None
+    assert _exact(rows[t1["tradeId"]]["presentValue"]) == Fraction(13200)
+    assert report["unvaluedPositions"] == 1, report["unvaluedPositions"]
+    print(
+        "PASS ISO FTR unvalued obligation: fixed reason code without message text, and the other positions keep their values",
+        flush=True,
+    )
+
 
 def run_upgrade_check() -> None:
     """Verify live PostgreSQL 19 migration upgrade from 0526 -> 0527 on a populated database."""

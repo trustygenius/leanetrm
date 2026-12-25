@@ -4,7 +4,8 @@ export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlem
  'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_actuals_missing'|'gas_storage_actuals_breach'|'gas_storage_in_term_plan_breach'|'gas_storage_matured'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'gas_storage_extrinsic_marks'|'gas_storage_extrinsic_price'|'gas_storage_extrinsic_policy'|'gas_storage_extrinsic_correlation'|'gas_storage_extrinsic_numeric'|'gas_storage_infeasible'|'gas_storage_step'|'gas_storage_work'|'market_inputs_missing'|
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
  'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
- 'iso_generation_gap'|'iso_generation_source_ambiguous'|'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
+ 'iso_generation_gap'|'iso_generation_source_ambiguous'|'iso_ftr_mta_missing'|'iso_ftr_mta_ambiguous'|'iso_ftr_da_source_ambiguous'|'interval_actual_missing'|'iso_ftr_unresolved_interval'|'ercot_rn_option_determinants_missing'|'side_payment_due'|'market_inputs_not_effective'|'curve_not_selected'|'iso_arr_clearing_missing'|
+ 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
  'operating_delivery_lifecycle'|'thermal_toll_extrinsic_marks'|'thermal_toll_extrinsic_price'|'thermal_toll_extrinsic_policy'|'thermal_toll_extrinsic_terms'|'thermal_toll_extrinsic_kind'|'thermal_toll_extrinsic_infeasible'|'thermal_toll_extrinsic_numeric'|'thermal_toll_extrinsic_work'|
  'battery_extrinsic_marks'|'battery_extrinsic_price'|'battery_extrinsic_policy'|'battery_extrinsic_terms'|'battery_extrinsic_kind'|'battery_extrinsic_infeasible'|'battery_extrinsic_numeric'|'battery_extrinsic_work'|'battery_extrinsic_correlation';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
@@ -26,6 +27,22 @@ const atmSurfaceReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  vol_surface_atm_nonpositive:'The bound option surface evaluates to a non-positive ATM volatility',
  vol_surface_stale:'The bound option surface inputs were revised after it was fitted',
  vol_surface_arbitrage_refused:'The bound option surface failed static-arbitrage checks under its refuse policy',
+};
+// Reasons an FTR obligation or option and an ARR share: their auction marks and booked market inputs.
+const isoAuctionReasons:Readonly<Partial<Record<ValuationReason,string>>>={
+ iso_ftr_mta_missing:'No cleared auction mark for part of its delivery at this close',
+ iso_ftr_mta_ambiguous:'Multiple cleared auction marks tie for the same delivery period',
+ market_inputs_missing:'Booked market inputs are unavailable at this close',
+ market_inputs_not_effective:'Booked market inputs do not apply on this business date',
+};
+const isoFtrReasons:Readonly<Partial<Record<ValuationReason,string>>>={
+ ...isoAuctionReasons,
+ iso_ftr_da_source_ambiguous:'Multiple day-ahead LMP sources match the same pricing node',
+ interval_actual_missing:'Day-ahead LMP actuals are overdue for one or more elapsed delivery hours',
+ iso_ftr_unresolved_interval:'Day-ahead LMP actuals are not yet captured for one or more elapsed delivery hours',
+ side_payment_due:'A payment date has passed without its settlement recorded',
+ curve_not_selected:'A required forward curve is not part of this close',
+ missing_observation:'Missing curve price at this close',
 };
 // An expired source is a future's own contract, awaiting settlement, but for a swap an input of the
 // composite or custom curve it is projected from. A PPA booked under other reference or definition
@@ -92,6 +109,9 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
    iso_generation_source_ambiguous:'Multiple price sources match the same settlement node and market interval',
    market_inputs_missing:'The generation position needs a live real-time mark for its open deviation',
   },
+  iso_ftr_obligation:isoFtrReasons,
+  iso_ftr_option:{...isoFtrReasons,ercot_rn_option_determinants_missing:'ERCOT derating and hedge value determinants are missing for one or more settled hours'},
+  iso_arr:{...isoAuctionReasons,iso_arr_clearing_missing:'Linked auction clearing prices are unavailable at this close'},
   iso_virtual:{
    iso_virtual_actual_missing:'Settled real-time LMP actuals are missing for one or more elapsed operating hours',
    iso_virtual_rt_source_conflict:'Hourly integrated and 5-minute real-time LMP actuals disagree on a settled hour',

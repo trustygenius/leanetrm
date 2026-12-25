@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {tradingInstrumentTypes} from '../dist/trading-instrument-types.js';
 import {valuationReason,valuationNote,excludedPositions,valuationMeasure} from '../dist/valuation-status.js';
 
 test('a month-to-date cash-out with a transfer has a product-specific refusal label',()=>{
@@ -93,4 +95,49 @@ test('bounded swing valuation refusals remain readable on the physical gas holdi
  for(const [code,text] of [['swing_determination','election'],['swing_conflict','commercial'],['swing_model_scope','model'],['swing_numerical_scope','grid']]){
   assert.match(valuationReason(code,'physical_gas'),new RegExp(text,'i'));
  }
+});
+
+// The reasons IsoFtrBlotter, IsoFtrOptionBlotter and IsoArrBlotter can state for a position.
+const isoFtrReasons={
+ iso_ftr_mta_missing:'No cleared auction mark for part of its delivery at this close',
+ iso_ftr_mta_ambiguous:'Multiple cleared auction marks tie for the same delivery period',
+ iso_ftr_da_source_ambiguous:'Multiple day-ahead LMP sources match the same pricing node',
+ interval_actual_missing:'Day-ahead LMP actuals are overdue for one or more elapsed delivery hours',
+ iso_ftr_unresolved_interval:'Day-ahead LMP actuals are not yet captured for one or more elapsed delivery hours',
+ side_payment_due:'A payment date has passed without its settlement recorded',
+ market_inputs_missing:'Booked market inputs are unavailable at this close',
+ market_inputs_not_effective:'Booked market inputs do not apply on this business date',
+ curve_not_selected:'A required forward curve is not part of this close',
+ missing_observation:'Missing curve price at this close',
+};
+const isoReasons={
+ iso_ftr_obligation:isoFtrReasons,
+ iso_ftr_option:{...isoFtrReasons,ercot_rn_option_determinants_missing:'ERCOT derating and hedge value determinants are missing for one or more settled hours'},
+ iso_arr:{
+  iso_arr_clearing_missing:'Linked auction clearing prices are unavailable at this close',
+  iso_ftr_mta_missing:isoFtrReasons.iso_ftr_mta_missing,iso_ftr_mta_ambiguous:isoFtrReasons.iso_ftr_mta_ambiguous,
+  market_inputs_missing:isoFtrReasons.market_inputs_missing,market_inputs_not_effective:isoFtrReasons.market_inputs_not_effective,
+ },
+};
+test('each reason an ISO FTR obligation, FTR option or ARR cannot be valued reads in plain words',()=>{
+ for(const [instrumentType,reasons] of Object.entries(isoReasons))for(const [code,words] of Object.entries(reasons))
+  assert.equal(valuationReason(code,instrumentType),words,`${instrumentType} ${code}`);
+});
+test('an ISO FTR or ARR reason that is another product\'s code or an exception message is refused',()=>{
+ const refused={message:'The Blotter returned an unknown valuation status.'};
+ for(const code of ['iso_ftr_unit_mismatch','iso_virtual_actual_missing','Certified nodal MTA clearing mark is missing for period 2026-08-01 to 2026-09-01.'])
+  for(const instrumentType of Object.keys(isoReasons))assert.throws(()=>valuationReason(code,instrumentType),refused,`${instrumentType} ${code}`);
+ assert.throws(()=>valuationReason('ercot_rn_option_determinants_missing','iso_ftr_obligation'),refused);
+ assert.throws(()=>valuationReason('iso_arr_clearing_missing','iso_ftr_obligation'),refused);
+ assert.throws(()=>valuationReason('side_payment_due','iso_arr'),refused);
+});
+test('every instrument type the Blotter lists has its own reasons, unless its Blotter never leaves a position unvalued',()=>{
+ // A failed REC valuation fails the read, so no REC row states a reason; one that starts to needs an entry here.
+ const neverUnvalued=['rec_forward'];
+ assert.doesNotMatch(readFileSync(new URL('../../src/OpenEtrm.Api/RecBlotter.cs',import.meta.url),'utf8'),/unavailableReason/);
+ const missing=tradingInstrumentTypes.filter(type=>{
+  try{valuationReason('undefined_status',type);}catch(error){return error.message==='The Blotter returned an unknown instrument type.';}
+  throw Error(`${type} accepted a status no Blotter defines.`);
+ });
+ assert.deepEqual(missing,neverUnvalued);
 });
