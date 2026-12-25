@@ -210,6 +210,8 @@ date, hour, minute and occurrence. The last hour of March in New York starts
 in April UTC and still uses March flat price contracts and March billing.
 The separate Central gas-day rule still applies when explicitly selected.
 Migration `0568` leaves existing UTC rights and their receipts unchanged.
+Facility activity counts planned output and fuel by the same operating day
+(migration `0571`).
 
 **Thermal valuation preview.** For an unstarted right, `monthly_capacity_v1`
 charges the nonnegative `accessPrice` per complete right once per operating
@@ -518,9 +520,41 @@ authorized actor records an explicit stochastic valuation policy.
 
 The dispatch ladder keeps the opening output available in every interval
 where capacity allows it. This matters for a unit that cannot ramp or shut
-down. Startup lead time extends the minimum offline period before a start.
-The optimizer observes prices at the start of the dispatch interval. It does
-not model a binding notice decision at an earlier time.
+down.
+
+A startup lead is a binding notice. The optimizer commits each start that many
+intervals ahead, on the prices known at that time. The minimum offline period
+runs before the notice. Releases before migration `0569` chose the start on the
+prices of the starting interval. Values for tolls with a startup lead changed
+with that release and were lower in every case measured. Tolls without a lead
+keep their values.
+
+The lead must be a whole number of dispatch intervals. Saving a stochastic
+policy for another lead is refused with `thermal_toll_extrinsic_terms`. A toll
+that already has such a policy shows no value and gives that reason, and
+Portfolio Risk refuses a scope that includes it. Record
+`thermal_toll_supplied_plan_v1` to return it to its supplied dispatch.
+
+A lattice needs one price block for each notice period, so a short lead limits
+the horizon it can price. These cases were measured with two dispatch levels,
+four-hour minimum times and a plant that reaches full output in one hour:
+
+| Startup lead | Two-factor lattice, value in Blotter and risk | Two-factor lattice, trade detail | One-factor lattice, both |
+| --- | --- | --- | --- |
+| None | 336 hours priced | 336 hours priced | 336 hours priced |
+| 1 hour | 72 hours priced, 96 refused | 48 hours priced, 72 refused | 336 hours priced |
+| 4 hours | 96 hours priced, 120 refused | 72 hours priced, 96 refused | 336 hours priced |
+
+The detail also prices waiting at the opening, which doubles its work when a
+start can be committed before delivery. A toll near the limit can therefore
+have a value in the Blotter while its detail is refused.
+
+Slower ramps add output states and shorten these limits. With a ramp of 30 MW
+per hour to 100 MW, five dispatch levels and a one-hour lead, the two-factor
+lattice valued 48 hours and refused 72, and the one-factor lattice refused the
+detail at 336 hours. `thermal_toll_2f_lsmc_v1` priced that 336-hour detail with
+4,096 paths. A refused valuation returns `thermal_toll_extrinsic_work`. Use the
+LSMC model for those horizons.
 
 ### Selectable versioned models
 

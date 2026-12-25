@@ -30,6 +30,7 @@ internal static class ThermalTollExtrinsicChecks
         Check("Fréchet-Hoeffding 2F coupling and 1F spark DP stay valid across rho in [-1, 1], handle negative spark spreads natively, and refuse non-positive forwards", CorrelationVolMonotonicityAndNegativeSpark);
         Check("2F antithetic out-of-sample LSMC is bit-deterministic by seed and tracks 2F lattice DP closely across constrained multi-hour dispatch", TwoFactorLsmcDeterminismAndConvergence);
         Check("a one-hour binding notice prices a day on 24 hourly 2F price blocks without new grids for each block", HourlyNoticeWorkingMemory);
+        Check("a short binding notice limits the 2F lattice horizon, names the cause and leaves 2F LSMC available", ShortNoticeHorizonLimit);
         Check("shared ConnectedScenario and RiskEngine deliver Power/Fuel Delta/Gamma, monthly Power/Fuel Vegas, Joint Vanna/Volga and access-fee parity", SharedRiskEngineGreeksAndAccessFee);
         Check("D417 composition, InstrumentIdentityMap.Retain, payment/fee ValuationTimeDependency, started-term guard and zero-silent-default refusals", CompositionIdentityAndRefusals);
         Console.WriteLine("Thermal toll extrinsic checks passed.");
@@ -705,6 +706,60 @@ internal static class ThermalTollExtrinsicChecks
         var allocated = GC.GetTotalAllocatedBytes(true) - before;
         if (allocated > limit)
             throw new Exception($"One repricing allocated {allocated >> 20} MB, above {limit >> 20} MB.");
+    }
+
+    // A short notice needs many price blocks, so the 2F lattice reaches its work limit early. The detail
+    // also prices waiting at the opening, which doubles the work. docs/structured-power-trading.md states
+    // these limits for users who choose a model.
+    private static void ShortNoticeHorizonLimit()
+    {
+        var env = ThermalEnv.Create("55", "5");
+        var lattice = ThermalTollExtrinsicPolicy.ForTwoFactorLattice(new(D("2.5"), D("1.25"), 2));
+        var lsmc = ThermalTollExtrinsicPolicy.ForTwoFactorLsmc(new(D("2.5"), D("1.25"), 2, 256, 42, 1));
+        ThermalTollExtrinsicInstrument Toll(ThermalTollExtrinsicPolicy policy, int hours, int leadHours)
+        {
+            var terms = env.BuildTerms(leadHours: leadHours, minUpHours: 4, minDownHours: 4, maxStarts: 400,
+                rampUp: "100", rampDown: "100", startupMax: "100", shutdownMax: "100");
+            var (specs, supplied, initial) = env.BuildHorizon(hours, elapsedMinutes: 1440);
+            return ThermalTollExtrinsicInstrument.Compose(Guid.NewGuid(), terms, initial, supplied,
+                env.RightSpec, env.PowerQuote, env.FuelQuote, "guaranteed", default, specs, [], policy,
+                env.Marks("0.55", "0.40", "0.35"));
+        }
+        ThermalTollExtrinsicWork Work(ThermalTollExtrinsicPolicy policy, int hours, int leadHours) =>
+            env.Evaluate(Toll(policy, hours, leadHours)).Work;
+        // The blotter and Portfolio Risk read the present value alone.
+        void Value(int hours, int leadHours)
+        {
+            var toll = Toll(lattice, hours, leadHours);
+            var setup = new ValuationSetup(ValuationMeasure.PresentValue,
+                ImmutableDictionary<Guid, FuturesMarketBinding>.Empty,
+                new ExplicitDiscounting(D("1"), DiscountFactorSource.Undiscounted));
+            var portfolio = ValuationPortfolio.FromTrades(
+                [new Trade(Guid.NewGuid(), Guid.NewGuid(), [new TradeInstrument(Guid.NewGuid(), toll, toll.UnitQuantity)])], setup);
+            var prepared = RiskEngine.Prepare(env.Model, env.Snapshot, [portfolio]);
+            toll.ExtrinsicSide.PV(new UnitValuationContext(env.Snapshot, setup, prepared.Market.Pricing,
+                prepared.Contracts[0][0]).SideContext());
+        }
+
+        Value(72, 1);
+        Value(96, 4);
+        Reject("thermal_toll_extrinsic_work", () => Value(96, 1));
+        Reject("thermal_toll_extrinsic_work", () => Value(120, 4));
+        Equal(48, Work(lattice, 48, 1).LatticeEpochs, "two days with a one-hour notice");
+        Equal(18, Work(lattice, 72, 4).LatticeEpochs, "three days with a four-hour notice");
+        Equal(8, Work(lattice, 168, 0).LatticeEpochs, "a week without notice");
+        foreach (var (hours, leadHours) in new[] { (72, 1), (96, 4) })
+        {
+            try { Work(lattice, hours, leadHours); }
+            catch (MarketDataException error) when (error.Code == "thermal_toll_extrinsic_work")
+            {
+                if (!error.Message.Contains("startup notice") || !error.Message.Contains("thermal_toll_2f_lsmc_v1"))
+                    throw new Exception($"The refusal must name the notice and the alternative model: {error.Message}");
+                Equal(hours, Work(lsmc, hours, leadHours).Intervals, "2F LSMC prices the refused horizon");
+                continue;
+            }
+            throw new Exception($"Expected the work limit for {hours} hours with a {leadHours}-hour notice.");
+        }
     }
 
     private static void SharedRiskEngineGreeksAndAccessFee()

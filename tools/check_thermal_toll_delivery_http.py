@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -29,6 +30,7 @@ PATH = "physical/power-trades/delivery/"
 DAY = "2021-01-05"
 START = "2021-01-05T15:00:00Z"
 END = "2021-01-05T16:00:00Z"
+LOCAL_DAY = "2021-01-15"
 
 
 def plant_fixture(root: Path) -> tuple[str, str, str, dict[str, Any]]:
@@ -418,6 +420,67 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     print("PASS saved delivery link, authority, conflict, retry and cutoff", flush=True)
 
     start = datetime.fromisoformat(START)
+
+    # A full Eastern day runs from 05:00Z to 05:00Z: 24 hours at 500 MW, with
+    # 7 units of fuel for each MWh. Neither neighbouring local day holds any of it.
+    trader.call(
+        "physical/power-trades/book",
+        {
+            **booking,
+            "operationId": str(uuid4()),
+            "plan": {
+                **plan,
+                "grid": {"operatingDate": LOCAL_DAY, "firstInterval": 1},
+                "thermalState": {
+                    **plan["thermalState"],
+                    "at": f"{LOCAL_DAY}T05:00:00Z",
+                },
+                "thermalDispatch": plan["thermalDispatch"] * 24,
+            },
+        },
+    )
+
+    def planned(first: str, end: str) -> dict[str, Fraction]:
+        report = operator.call(
+            "desk/facility-activity",
+            {
+                "profileId": profile,
+                "context": {
+                    "effectiveOn": "2020-12-18",
+                    "knowledgeMode": "current",
+                    "retained": None,
+                    "convention": "facility_business_date_end_utc_v1",
+                },
+                "from": first,
+                "to": end,
+            },
+        )
+        return {
+            row["stage"]: Fraction(int(row["numerator"]), int(row["denominator"]))
+            for row in report["totals"]
+            if row["stage"].startswith("Planned")
+        }
+
+    assert planned(LOCAL_DAY, "2021-01-16") == {
+        "Planned power output": 12000,
+        "Planned fuel input": 84000,
+    }, planned(LOCAL_DAY, "2021-01-16")
+    for quiet in (("2021-01-14", LOCAL_DAY), ("2021-01-16", "2021-01-17")):
+        assert planned(*quiet) == {}, planned(*quiet)
+    # A plant on fixed UTC keeps midnight UTC and needs no captured clock.
+    day_start = f"""SELECT trading.operating_day_start(jsonb_populate_record(v,
+        jsonb_build_object('clock_code',c.code)),'{LOCAL_DAY}')
+        FROM physical.power_operating_facility_versions v,(VALUES('%s')) c(code)
+        WHERE v.facility_id='{facility}';"""
+    instants = {
+        clock: datetime.fromisoformat(query(day_start % clock))
+        for clock in ("test_utc", "synthetic_eastern")
+    }
+    assert instants == {
+        "test_utc": datetime.fromisoformat(f"{LOCAL_DAY}T00:00:00Z"),
+        "synthetic_eastern": datetime.fromisoformat(f"{LOCAL_DAY}T05:00:00Z"),
+    }, instants
+    print("PASS facility activity follows the plant's local operating day", flush=True)
 
     def record(kind: str, values: list[str | None]) -> None:
         trader.call(

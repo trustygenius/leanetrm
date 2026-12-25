@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
@@ -13,6 +16,7 @@ from uuid import uuid4
 from benchmark_ppa_http import HttpFixture, terms
 from check_iso_virtuals import TRADES_VIEW, _build_lmp_csv, _exact
 from check_reference_editing import main as cluster
+from check_risk_jobs_db import provision_worker
 from crude_parcel_cost_f6_qualification import owned_preview_api
 from interval_curve_fixture import HOLIDAYS
 from interval_curve_fixture import prepare as curves
@@ -102,7 +106,12 @@ def synthetic(root: Path) -> tuple[str, str, str, dict[str, Any]]:
     return ref, market, grants, manifest
 
 
-def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) -> None:
+def check_http(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    run_worker: Callable[[], None],
+) -> None:
     """Book a resource, reject double claims and check its value before clearing."""
     ppa_fixture = HttpFixture(url, manifest, None)
     editor, trader = ppa_fixture.editor, ppa_fixture.client
@@ -277,6 +286,24 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         {"awardSeries": book["meterSeries"]},
     ):
         trader.call(ROOT + "book", {**book, **invalid}, expected=422)
+    calendar = {**book["payment"], "adjustment": "following", "calendar": "absent"}
+    error = trader.call(ROOT + "book", {**book, "payment": calendar}, expected=422)
+    assert error["code"] == "iso_generation_calendar", error
+    # Readings already in a series have no generation receipt. Booking must not
+    # turn catalog import authority into settlement authority.
+    for key, kind, minutes in (
+        ("awardSeries", "da_award_power", 60),
+        ("instructionSeries", "rt_dispatch_power", 5),
+        ("availableSeries", "available_power", 5),
+        ("meterSeries", "metered_energy", 5),
+    ):
+        imported = series(kind, minutes, "imported_")
+        assert (
+            editor.call("interval-series/revise", revision(imported))["revision"] == 1
+        )
+        error = trader.call(ROOT + "book", {**book, key: imported}, expected=409)
+        assert error["code"] == "iso_generation_series_conflict", error
+        assert "empty series" in error["message"], error
     position = trader.call(ROOT + "book", book)
     assert trader.call(ROOT + "book", book) == position
     ppa(True, 422)
@@ -336,6 +363,12 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         "bookId": RISK_BOOK,
         "deliveryFrom": "2020-12-18",
         "deliveryTo": "2020-12-20",
+        # A published payment calendar must reach the queued worker as well.
+        "payment": {
+            **book["payment"],
+            "adjustment": "following",
+            "calendar": "test_business",
+        },
         "actualRule": {
             **book["actualRule"],
             "version": "pjm_da_normal_release_replay_v1",
@@ -396,6 +429,7 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         november["tradeId"],
         comparison,
         pending["tradeId"],
+        run_worker,
     )
 
 
@@ -735,6 +769,7 @@ def check_portfolio(
     november: str,
     comparison: str,
     pending: str,
+    run_worker: Callable[[], None],
 ) -> None:
     """Trace delivered deviations and two independent open marks through the generic risk path."""
     risk = PreviewClient(url)
@@ -970,6 +1005,20 @@ def check_portfolio(
     contributions = report["factors"][0]["positions"]
     (unit,) = [p for p in contributions if p["tradeId"] == trade]
     assert _exact(unit["values"]["delta"]) == -2000, contributions
+    # The worker has its own database login. It must price the whole book, the
+    # generation position included, and agree with the interactive run.
+    job = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": {**request, "tradeIds": None}},
+    )
+    run_worker()
+    queued = risk.call(f"portfolio/risk/jobs/{job['id']}")
+    assert queued["state"] == "completed", queued
+    (unit,) = [
+        p for p in queued["result"]["factors"][0]["positions"] if p["tradeId"] == trade
+    ]
+    assert _exact(unit["values"]["delta"]) == -2000, queued["result"]["factors"]
+    print("PASS queued portfolio risk prices a book that holds generation", flush=True)
 
     # A partial November pays on 18 December. A withdrawal remains a gap
     # before that date and cannot poison the position on the payment date.
@@ -1563,6 +1612,55 @@ def check_facts(
     )
 
 
+def risk_worker(
+    query: Callable[[str], str], manifest: dict[str, Any], dotnet: Path
+) -> Callable[[], None]:
+    """Run one queued job under the separate risk worker login."""
+    provision_worker(query, manifest)
+    stage = Path(query("SHOW unix_socket_directories;")).resolve()
+    connection = stage / "risk-worker-connection"
+    connection.write_text(
+        f"Host={stage};Port={query('SHOW port;').strip()};"
+        f"Database={query('SELECT current_database();').strip()};"
+        "Username=preview_risk_worker;SSL Mode=Disable;Timeout=5;"
+        "Command Timeout=30;Maximum Pool Size=2"
+    )
+    connection.chmod(0o600)
+    config = stage / "risk-worker.json"
+    config.write_text(
+        json.dumps(
+            {
+                "connectionFile": str(connection),
+                "leaseSeconds": 30,
+                "pollSeconds": 1,
+                "timeoutSeconds": 60,
+            }
+        )
+    )
+    config.chmod(0o600)
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("PG", "OPENETRM_", "ASPNETCORE_"))
+    }
+    environment["OPENETRM_RISK_WORKER_CONFIG"] = str(config)
+
+    def run() -> None:
+        subprocess.run(
+            [
+                str(dotnet),
+                str(stage / "api/OpenEtrm.Api.dll"),
+                "--risk-worker",
+                "once",
+            ],
+            env=environment,
+            check=True,
+            timeout=90,
+        )
+
+    return run
+
+
 def main() -> None:
     """Launch the test against a fresh preview database."""
     parser = argparse.ArgumentParser()
@@ -1594,7 +1692,7 @@ def main() -> None:
         )
         query(catalogue_fixture(manifest, manifest["identityIssuer"]))
         with owned_preview_api(query, manifest, args.dotnet) as (url, _, _):
-            check_http(url, query, manifest)
+            check_http(url, query, manifest, risk_worker(query, manifest, args.dotnet))
 
     cluster(
         checks=exercise, fixture_factory=synthetic, arguments=["--pg-bin", args.pg_bin]

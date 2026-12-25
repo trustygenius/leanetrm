@@ -298,6 +298,122 @@ def check_transition_days(
         )
 
 
+def check_fractional_notice(
+    client: PreviewClient,
+    query: Callable[[str], str],
+    facility: dict[str, Any],
+    booking: dict[str, Any],
+    policy: dict[str, Any],
+) -> None:
+    """Refuse a lead that does not fit the grid and recover a policy saved earlier."""
+    changed = deepcopy(facility)
+    head = int(
+        query(
+            "SELECT max(version) FROM physical.power_operating_facility_versions "
+            f"WHERE facility_id='{facility['id']}';"
+        )
+    )
+    changed["version"] = head + 1
+    changed["terms"]["thermal"]["startupLeadMinutes"] = 30
+    client.call("profile", {"profile": "editor"})
+    client.call(
+        "physical/power-facilities/save",
+        {
+            "snapshotId": booking["plan"]["snapshotId"],
+            "requestId": str(uuid4()),
+            "expectedVersion": head,
+            "facility": changed,
+        },
+        timeout=TIMEOUT,
+    )
+    client.call("profile", {"profile": "trader"})
+    booked = client.call(
+        "physical/power-trades/book",
+        {
+            **booking,
+            "operationId": str(uuid4()),
+            "plan": {
+                **booking["plan"],
+                "facilityVersion": head + 1,
+                "grid": {"operatingDate": "2021-01-20", "firstInterval": 1},
+                "thermalState": {
+                    **booking["plan"]["thermalState"],
+                    "at": "2021-01-20T00:00:00Z",
+                },
+            },
+        },
+        timeout=TIMEOUT,
+    )
+    save = "physical/power-trades/valuation-policy"
+    command = {
+        **policy,
+        "operationId": str(uuid4()),
+        "tradeId": booked["tradeId"],
+        "expectedRevision": 0,
+    }
+    refused = client.call(save, command, expected=422, timeout=TIMEOUT)
+    assert refused["code"] == "thermal_toll_extrinsic_terms", refused
+    assert "whole number of dispatch intervals" in refused["message"], refused
+    assert "thermal_toll_supplied_plan_v1" in refused["message"], refused
+
+    # An earlier release accepted this policy. Store the row as that release did.
+    query(f"""INSERT INTO trading.thermal_toll_valuation_policies
+      SELECT (jsonb_populate_record(p,jsonb_build_object('id',gen_random_uuid(),'instrument_id',t.instrument_id))).*
+      FROM trading.thermal_toll_valuation_policies p
+      JOIN trading.operating_trade_revisions s ON (s.catalog_id,s.instrument_id)=(p.catalog_id,p.instrument_id)
+      JOIN trading.operating_trade_revisions t ON t.catalog_id=p.catalog_id AND t.trade_id='{booked["tradeId"]}'
+      WHERE s.trade_id='{policy["tradeId"]}' AND p.revision=1;""")
+
+    def holding() -> dict[str, Any]:
+        return client.call(
+            "trading/position",
+            {
+                "context": policy["context"],
+                "tradeId": booked["tradeId"],
+                "bindingId": booked["bindingId"],
+                "revision": booked["revision"],
+                "instrumentType": "operating_right",
+            },
+            timeout=TIMEOUT,
+        )["holding"]
+
+    held = holding()
+    assert held["presentValue"] is None, held
+    assert held["unavailableReason"] == "thermal_toll_extrinsic_terms", held
+    # Risk does not leave the toll out. It refuses the other trade as well.
+    scope = {
+        "context": policy["context"],
+        "bookIds": [booking["bookId"]],
+        "portfolioIds": [],
+        "tradeIds": [policy["tradeId"], booked["tradeId"]],
+    }
+    client.call("profile", {"profile": "risk"})
+    error = client.call("portfolio/risk/catalog", scope, expected=422, timeout=TIMEOUT)
+    assert error["code"] == "thermal_toll_extrinsic_terms", error
+    client.call("profile", {"profile": "trader"})
+    client.call(
+        save,
+        {
+            **command,
+            "operationId": str(uuid4()),
+            "expectedRevision": 1,
+            "model": "thermal_toll_supplied_plan_v1",
+            "parameters": None,
+        },
+        timeout=TIMEOUT,
+    )
+    held = holding()
+    assert held["measure"] == "operating_contractual_present_value", held
+    assert held["unavailableReason"] is None and held["presentValue"] is not None, held
+    client.call("profile", {"profile": "risk"})
+    client.call("portfolio/risk/catalog", scope, timeout=TIMEOUT)
+    print(
+        "PASS fractional startup lead: refused at policy save, and an earlier policy "
+        "returns to the supplied plan",
+        flush=True,
+    )
+
+
 def run_standalone(
     url: str,
     query: Callable[[str], str],
@@ -1722,4 +1838,5 @@ def run_standalone(
         "PASS TM-02 HTTP saved composition, replay and booked valuation: 35000/49000 fuel units, 350000 expense",
         flush=True,
     )
+    check_fractional_notice(client, query, thermal_facility, book_req, policy_cmd)
     print("Thermal toll extrinsic HTTP + RiskWorker checks passed.", flush=True)
