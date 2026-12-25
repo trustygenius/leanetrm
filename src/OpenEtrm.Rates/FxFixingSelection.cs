@@ -25,7 +25,9 @@ public static class FxFixingSelection
             revisions.Zip(revisions.Skip(1)).Any(p=>p.First.Fixing.KnownAt>=p.Second.Fixing.KnownAt||p.First.Fixing.Revision>=p.Second.Fixing.Revision))
             throw new MarketDataException("fx_fixing_revision","A scheduled fixing keeps one lineage and original release, with strictly increasing revisions and knowledge times.");
         var selected=revisions[^1];
-        if(selected.Fixing.PublishedAt>paymentAt)throw Missing();
+        // A late publication leaves cash before it without a released bundle. Under the anchor policy the bundle
+        // need only be known by the cutoff, which the revisions above already are.
+        if(schedule.RequiresRelease&&selected.Fixing.PublishedAt>paymentAt)throw Missing();
         if(new[]{selected.Fixing.Snapshot,selected.BaseSource,selected.QuoteSource}.Any(s=>s?.Knowledge is null||s.Knowledge.KnownAt>knownAt))
             throw new MarketDataException("fx_bundle_knowledge","The selected complete bundle must not carry curve or fixing contexts beyond the requested knowledge cutoff.");
         return selected;

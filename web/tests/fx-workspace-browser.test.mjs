@@ -58,7 +58,14 @@ const fxWorkspaceFixture=()=>({
   baseCurrency:'eur',quoteCurrency:'usd',spotSeriesId:'50000000-0000-4000-8000-000000000001',sourceCode:'synthetic_fx',
   sourceClockCode:'london_fx',
   baseRateCurveCode:'eur_ois',quoteRateCurveCode:'usd_ois',spotLag:2,anchorTime:'16:00:00',releaseTime:'16:05:00',settlementTime:'16:00:00',
+  fixingPolicy:'fx_scheduled_final_mid_v1',
   fixings:[{observationId:'60000000-0000-4000-8000-000000000001',firstObservationId:'60000000-0000-4000-8000-000000000001',correctsObservationId:null,anchorAt:'2026-11-05T16:00:00Z',publishedAt:'2026-11-05T16:05:00Z',knownAt:'2026-11-05T16:05:01Z',value:'1.1',sourceEventId:'wmr-2026-11-05',sourceRevisionId:'1'}],
+ },{
+  definitionRevisionId:'10000000-0000-4000-8000-0000000000a2',code:'eur_usd_cip',referenceCatalogId:refRev.catalogId,referenceRevisionId:refRev.revisionId,
+  baseCurrency:'eur',quoteCurrency:'usd',spotSeriesId:'50000000-0000-4000-8000-000000000002',sourceCode:'synthetic_fx',
+  sourceClockCode:'london_fx',
+  baseRateCurveCode:'eur_ois',quoteRateCurveCode:'usd_ois',spotLag:2,anchorTime:'16:00:00',releaseTime:'16:05:00',settlementTime:'16:00:00',
+  fixingPolicy:'fx_scheduled_final_mid_v2',fixings:[],
  }],
  currencyDiscountDefaults:[{
   id:'70000000-0000-4000-8000-000000000001',definitionRevisionId:defRev.revisionId,referenceCatalogId:refRev.catalogId,referenceRevisionId:refRev.revisionId,
@@ -121,6 +128,10 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  // Verify Curves tab renders sourceClockCode in plain domain language
  await evaluate(`document.querySelector('[data-fx-tab="curves"]').click()`);
  await waitFor(evaluate,"document.body.textContent.includes('London FX')");
+ // Two revisions of one curve differ only in how cash selects its fixing, and the grid says which is which in plain words.
+ const cashFixing=await evaluate(`[...(document.querySelector('select[aria-label="Filter Cash fixing"]')?.options??[])].map(o=>o.textContent)`);
+ assert.deepEqual(cashFixing.slice(1).sort(),['Fixing of the latest anchor','Latest released fixing'],'the FX curves grid states how cash selects its fixing');
+ assert.doesNotMatch(await evaluate('document.body.textContent'),/fx_scheduled_final_mid|Fx scheduled final mid/);
  await evaluate(`document.querySelector('[data-fx-tab="tables"]').click()`);
  await waitFor(evaluate,"!!document.querySelector('[data-fx=\"convert-run\"]')");
 

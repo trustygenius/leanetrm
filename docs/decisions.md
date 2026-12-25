@@ -10837,7 +10837,9 @@ Amended 2026-12-16 by
 the failure scope gains one stated case, an earlier flow whose rate neither
 cutoff can read from the same retained source, which is a listed zero adjustment;
 the fee bridge measures every line and stops when its lines do not reconcile; and
-the cash fixing `fx_scheduled_final_mid_v2` is selected but not implemented.
+the cash fixing `fx_scheduled_final_mid_v2` is selected. It is implemented by
+[D642](#d642--scheduled-fx-cash-fixing-at-the-anchor) beside
+`fx_scheduled_final_mid_v1`, which stays a supported earlier version.
 
 ## D512 — Volatility surfaces as priced market objects
 
@@ -13344,9 +13346,13 @@ or recorded fact that needs it. Anything unlisted is superseded. A revision of
 business or reference data is history, not an earlier version.
 
 An entry names the version, the checks that cover it and the consumer, result or
-fact that needs it. No earlier version is listed yet. Earlier versions that
-predate this record stay on the plan's list until a change of their own deals
-with them (see [below](#earlier-versions-and-compatibility-paths-that-predate-d541)).
+fact that needs it. Earlier versions that predate this record stay on the
+plan's list until a change of their own deals with them (see
+[below](#earlier-versions-and-compatibility-paths-that-predate-d541)).
+
+| Version | Checks | What needs it |
+| --- | --- | --- |
+| Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D642](#d642--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
 
 ### Each change ships its transition
 
@@ -17078,10 +17084,9 @@ redaction and backup retention.
 
 ## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
 
-Decided by the owner, 2026-12-16. Implemented on branch
-`public/fx-translated-fee-pnl`, pending review and merge; deployment
-qualification remains separate. Each defect below was reproduced by a failing
-check before the change.
+Decided by the owner, 2026-12-16. Implemented and merged (pull request #639);
+deployment qualification remains separate. Each defect below was reproduced by
+a failing check before the change.
 
 A review of reporting-currency P&L (D511, D552) found four defects:
 
@@ -17188,10 +17193,12 @@ nothing to recover beyond the ordinary release backup. The
 [pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d608) records
 this.
 
-Remaining, selected by the owner and not implemented: the cash fixing
-`fx_scheduled_final_mid_v2`, which converts cash with the bundle of the latest
-scheduled anchor at or before the cash instant so that cash and a holding at one
-instant read one rate; and a rate on the date basis of date-discounted values.
+Remaining, selected by the owner: the cash fixing `fx_scheduled_final_mid_v2`,
+which converts cash with the bundle of the latest scheduled anchor at or before
+the cash instant so that cash and a holding at one instant read one rate
+(implemented by [D642](#d642--scheduled-fx-cash-fixing-at-the-anchor), pending
+review and merge); and a rate on the date basis of date-discounted values, not
+implemented.
 An as-known report still reads a rate under both cutoffs for every unchanged
 earlier flow, within the 4,096-query limit of one report. The FX workspace
 check runs Trading P&L with a table-backed FX selection against a database; no
@@ -17497,3 +17504,100 @@ and lose unsaved work and the selected close on each switch; and browser storage
 the choice, which would not follow the account.
 
 [The Ask view contract](ask-view.md) gives the behaviour in full.
+
+## D642 — Scheduled FX cash fixing at the anchor
+
+Decided by the owner on 2026-12-16; implemented on branch
+`public/fx-cash-fixing-anchor`, stacked on D608 and pending review and merge. It
+refines the fixing choice of
+[D511](#d511--fx-first-delivery-contracts).
+
+**Problem.** Under `fx_scheduled_final_mid_v1` cash converts with the latest
+scheduled bundle whose release has passed at the payment instant, while a
+holding valued at an endpoint converts with the bundle anchored at that instant.
+From an anchor until its release the two are different bundles. EUR 100 held at
+a close of 1.10 and received exactly at the next close of 1.20 reported no
+translated P&L, where the same amount still held reported USD 10.
+
+**Decision.** `fx_scheduled_final_mid_v2` converts cash with the bundle of the
+latest scheduled anchor at or before the payment instant.
+
+- The schedule still decides which bundle is expected; a missing expected bundle
+  is never replaced by an earlier one, and the 168-hour carry ceiling still
+  counts from the selected anchor.
+- The payment instant no longer limits what can be read, as it does not for an
+  endpoint. The bundle may have been published after the payment instant, so
+  version 1's refusal of a bundle published after the payment does not apply,
+  and the knowledge cutoff decides: a cutoff before the bundle is known has no
+  rate, and a cutoff that knows the fixing but not every curve input of its
+  bundle is refused. A bundle published before its scheduled release is still
+  not the scheduled fixing, under either version.
+- The two versions select the same bundle except from an anchor until that
+  bundle is published. Endpoint conversion is unchanged.
+- Walking back from the payment's local day, the schedule reads a day it passes
+  over at its deciding time alone: the release under version 1, the anchor
+  under version 2. A clock change that makes that day's other time ambiguous or
+  non-existent does not stop the walk, under either version. The selected day
+  must state both times unambiguously.
+- The policy is a term of the FX curve definition
+  (`market_data.fx_curves.fixing_policy`). A sealed definition keeps the policy
+  it was sealed with. Adopting version 2 is a new definition revision, a
+  business decision an installation records, and is never made by a migration.
+
+**Stated consequence: adoption starts a separate FX history.** Fixings and
+retained bundles belong to the definition revision they were recorded under,
+and nothing carries them to another revision. A close captured before adoption
+retains the earlier revision, so a selection that names the new revision reads
+that close as having no bundle (`fx_bundle_missing`). Recording a source fixing
+again under the new revision is refused (`fx_fixing_conflict`), because one
+source event belongs to one definition revision. A report whose opening close
+predates adoption and whose closing close follows it therefore has no single
+selection that reads both endpoints: the amounts at one of them have no rate, and
+the consolidated total is unavailable.
+Reports wholly before or wholly after adoption are unaffected. This follows from
+the exact-version relationships of D511 and is not changed here.
+
+**Supported earlier version.** `fx_scheduled_final_mid_v1` stays, listed under
+[D541](#supported-earlier-versions) with its own checks. Sealed definitions
+recorded under it and the FX source evidence of results saved from them need
+it. A definition revision may also still name it: a revision that carries a
+definition forward cannot be told from one that chooses it, so the schema admits
+both values and refuses any other.
+
+**Transition (D541).** Migration `0573_fx_cash_fixing_at_anchor.sql` replaces the
+check on `fixing_policy` so that it admits both values. It rewrites no row and
+changes the meaning of none, supports every starting release that has migration
+0462, needs no intermediate stop and no recovery step beyond the ordinary
+release backup, and refuses to run over a locally changed constraint. It takes
+the installation's write epoch, then the shared advisory lock, then the table,
+which is the order the FX operations take them in, so it waits for running FX
+operations instead of deadlocking with them. No wire contract changes:
+`security.read_fx_curves` already states the policy of each definition. The FX
+workspace's curve list now shows it as "Cash fixing".
+`tools/check_fx_cash_fixing_upgrade.py` loads a sealed synthetic definition
+under version 1 before the migration and requires it unchanged after and, like
+every sealed definition, immutable; the table's other constraints unchanged and
+the replaced one exactly as stated; a new definition revision able to name
+either policy and seal; each revision's policy read back by an authorized
+reader; and any other value refused. The check holds no saved report, so that
+saved results are untouched rests on the migration writing no row, not on a
+check.
+
+**Rejected alternatives.** Converting sealed version 1 definitions to version 2
+in the migration, which would change what recorded definitions and saved
+results mean; replacing version 1 outright, for the same reason; and selecting
+by publication time, which leaves the gap between anchor and release.
+
+**Remaining.** No interface in the repository authors an FX curve definition
+under either policy, and no database check reads a scheduled bundle for a rate,
+so version 2 is covered by domain checks of the schedule, the selection and the
+translated P&L consequence, and by the schema upgrade check. Whether a new
+definition revision should be refused version 1 is not decided. Nothing carries
+an FX history across the definition revision that adopts version 2, so a report
+spanning the adoption has no consolidated total. A P&L report names the FX curve
+definition revision it read and not that revision's cash fixing policy, which is
+shown in the FX workspace. A schedule that cannot be evaluated at a payment
+instant, because the calendar does not cover it or the selected day's local time
+is ambiguous, fails the whole translation instead of leaving that one rate
+unavailable. Date-discounted holdings still convert with an instant-anchored
+rate (D608).

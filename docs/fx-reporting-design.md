@@ -16,8 +16,7 @@ curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
 [D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
-(implemented on branch `public/fx-translated-fee-pnl`, pending review and
-merge) measures every line of the translated fee bridge, reads no rate for cash
+(implemented and merged) measures every line of the translated fee bridge, reads no rate for cash
 that cancels between the two endpoints, and states a corrected opening rate
 within gross P&L.
 
@@ -63,14 +62,17 @@ cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 
 Known gaps in reporting-currency P&L, recorded with D608:
-- **One instant, two rates.** A holding valued at an endpoint converts with the
-  bundle anchored at that instant, while cash effective at the same instant
-  converts with the latest bundle released by then, which is the previous
-  anchor's until the release time. Cash received exactly at the closing instant
-  therefore translates at a different rate than the same amount still held. The
-  owner has selected the latest scheduled anchor at or before the cash instant,
-  known by the report cutoff, as `fx_scheduled_final_mid_v2`; it is not
-  implemented.
+- **One instant, two rates.** Under `fx_scheduled_final_mid_v1` a holding valued
+  at an endpoint converts with the bundle anchored at that instant, while cash
+  effective at the same instant converts with the latest bundle released by
+  then, which is the previous anchor's until the release time. Cash received
+  exactly at the closing instant therefore translates at a different rate than
+  the same amount still held. `fx_scheduled_final_mid_v2` (D642, implemented on
+  branch `public/fx-cash-fixing-anchor`, pending review and merge) converts cash
+  with the bundle of the latest scheduled anchor at or before the cash instant,
+  so one instant has one rate. A definition that still names version 1 keeps the
+  gap. No interface in the repository authors an FX curve definition under
+  either policy; see [fixing selection](#fixing-selection-and-carry).
 - **Date-discounted values.** Swaps, options, FX forwards and PPAs discount by
   date, with a factor of one on the close's date, while the endpoint rate is
   anchored at the close instant. Converting such a value with that rate mixes two
@@ -141,29 +143,66 @@ a different session supplies its curves. Older curve valuations require a future
 explicit rebasing contract, not automatic reuse. Older pillar observations can
 still be valid inputs to a curve explicitly evaluated at a.
 
-Keep observation/valuation anchor a, original source publication p, platform
-knowledge time and conversion instant u distinct. For cash require
-`a <= p <= u`; all selected revisions must be visible at the report's cutoff.
+Keep observation/valuation anchor a, its scheduled release r, original source
+publication p, platform knowledge time and conversion instant u distinct. For
+cash require `r <= p <= u` under `fx_scheduled_final_mid_v1`, and `a <= u` with
+`r <= p` under `fx_scheduled_final_mid_v2`: a bundle published before its
+scheduled release is not the scheduled fixing under either policy. All selected
+revisions, and the curve inputs of the selected bundle, must be visible at the
+report's cutoff.
 A correction can revise evidence for the original anchor, not introduce market
 observations after it into frozen carry.
 
 ## Fixing selection and carry
 
-Select `fx_scheduled_final_mid_v1`: endpoint valuation consumes the exact
-bundle retained by its selected close. Cash consumes the latest **scheduled**
-bundle whose release was due by payment time u; its original publication must
-also be at or before u, with a final revision visible at the selected cutoff.
-A missing expected bundle cannot be skipped in favour of an older one.
-Corrections resolve under the knowledge cutoff without replacing source dates.
+Endpoint valuation consumes the exact bundle retained by its selected close,
+under either cash fixing policy. Each FX curve definition names the policy that
+selects the bundle for cash, and a sealed definition keeps the one it was sealed
+with. Under both, the schedule decides which bundle is expected: a missing
+expected bundle cannot be skipped in favour of an older one, and corrections
+resolve under the knowledge cutoff without replacing source dates.
 
-For a 10:00 payment whose named profile publishes daily at 16:05, use the prior
-scheduled 16:00-anchor/16:05-release bundle and its two curves. For a 16:10
-payment, that day's bundle is required. An unavailable expected bundle makes the
-translation unavailable. The cash profile is explicitly selected, not inferred
-from either endpoint's region.
+- `fx_scheduled_final_mid_v2` (D642): cash consumes the bundle of the latest
+  **scheduled anchor** at or before payment time u, with a final revision
+  visible at the selected cutoff. The payment time no longer limits what can be
+  read, as it does not for an endpoint: the bundle may have been published
+  after u, and the knowledge cutoff decides. Cash at an anchor instant converts
+  at the rate a holding valued at that instant converts at.
+- `fx_scheduled_final_mid_v1`: cash consumes the latest scheduled bundle whose
+  **release** was due by u, and its original publication must also be at or
+  before u. Between an anchor and its release, cash converts with the previous
+  bundle; cash between a scheduled release and a late publication has no rate.
+
+For a profile that anchors daily at 16:00 and releases at 16:05, a 10:00 payment
+uses the prior day's bundle and a 16:10 payment that day's, under both policies.
+A 16:02 payment uses that day's bundle under version 2 and the prior day's under
+version 1. The two policies differ only from an anchor until its bundle is
+published. An unavailable expected bundle makes the translation unavailable. The
+cash profile is explicitly selected, not inferred from either endpoint's region.
+
+The schedule walks back from the local day of u to the latest publication day
+whose deciding time, the release under version 1 and the anchor under version 2,
+is at or before u. A day it passes over is read at that deciding time alone, so
+a clock change that makes the day's other time ambiguous or non-existent does
+not stop the walk. The selected day must state both times unambiguously.
+
+The FX workspace lists each curve definition revision with its cash fixing in
+plain words, "Latest released fixing" for version 1 and "Fixing of the latest
+anchor" for version 2. A P&L report names the definition revision it read, not
+the policy.
+
+Version 1 is a supported earlier version
+([D541](decisions.md#supported-earlier-versions)): sealed definitions recorded
+under it, and results saved from them, keep reading as they were recorded.
+Changing a definition's policy is a new definition revision, never a migration.
+No interface in the repository authors an FX curve definition, under either
+policy: an installation writes the definition into a draft definition revision
+itself, as it did before this policy, and no database check reads a scheduled
+bundle for a rate.
 
 Select `fx_scheduled_gap_frozen_curves_v1`: carry only through a gap allowed
-by that publication schedule, up to **168 elapsed hours from a**. The proposed
+by that publication schedule, up to **168 elapsed hours from a** under either
+fixing policy. The proposed
 synthetic fixture includes a longest five-day publication gap; two extra days
 provide a protective age ceiling, never permission to skip a due release.
 Publication and settlement calendars remain separate. A longer closure requires
@@ -446,6 +485,7 @@ calendar cases are independent of real holiday schedules.
 | Rows and lines | EUR 100 at 1.10 to EUR 130 at 1.20 with a EUR 10 receipt at 1.15, a EUR 25 transfer at 1.30 and a EUR -3 commission payment at 1.25, beside GBP 50 at 1.50 to 1.60: EUR holding movement USD 46, period cash 11.50, transfers 32.50, P&L 25, commission payments -3.75; GBP holding P&L 5; total P&L 30. Without the GBP closing rate: that holding and the total are unavailable, the EUR holding and the commission line are unchanged |
 | Fee before and after the opening | A first EUR -100 fee charged in the period at 1.15, closing 1.20: no opening rate is read; determinations USD -115, FX movement -5, closing -120. A EUR -10 fee effective before the opening and first known after the opening cutoff, alone: opening 0, prior corrections -10.50, prior FX movement -0.50, restated opening -11. A EUR -40 payment recorded before the opening at 1.05 and later corrected to a period date at 1.15, against a EUR -100 fee: opening unpaid -66, prior corrections -42, prior FX movement -2, restated opening -110, period payments -46, FX movement -8, closing -72; paid opening -42, corrections +42, restated opening 0, closing -46 |
 | Corrected opening rate | EUR 100 held at an opening rate of 1.10, corrected to 1.12 after the opening cutoff, and received two hours later. As known: native P&L 0, USD period cash 112, gross P&L 2, opening FX correction 2. Still held at a closing rate of 1.20 instead: gross P&L 10, of which opening FX correction 2. Restated: opening 112, P&L 0, correction 0 |
+| Cash at the closing instant | Anchor 16:00, release 16:05. EUR 100 held at one publication day's close of 1.10 (USD 110). At the next publication day's close of 1.20 it is either still held (USD 120) or received at that instant. Still held: P&L USD 10. Received, under `fx_scheduled_final_mid_v2`: the receipt converts with the later bundle, P&L USD 10. Received, under `fx_scheduled_final_mid_v1`: it converts with the earlier bundle at 1.10, P&L USD 0. At 16:02 version 2 selects the later bundle and version 1 the earlier; one microsecond before 16:00 both select the earlier; from 16:05 both select the later. A bundle published late at 16:20 converts 16:00 and 16:10 cash under version 2 once known and leaves 16:10 cash without a rate under version 1. A bundle published at 16:01, before its scheduled release, is refused under both. A cutoff before the bundle is known has no rate under version 2, and the earlier bundle is not substituted; a cutoff that knows the fixing but not its curve inputs is refused. |
 | Missing input | Missing Friday bundle prevents Sunday conversion despite a valid Thursday bundle. Native totals survive; requested translated total is unavailable with affected identities |
 | Age | Scheduled-gap inputs admit exactly 168 elapsed hours, reject one instant beyond, and never skip an expected release |
 | Synthetic USD-only holiday | Trade Fri 2026-11-20; weekends closed, Mon 23 USD closed only: EUR/USD spot Tue 24. Instead close USD Tue 24 only: spot Wed 25 |

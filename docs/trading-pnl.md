@@ -56,8 +56,7 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
-In a reporting currency (D608, implemented on branch
-`public/fx-translated-fee-pnl`, pending review and merge), a corrected opening
+In a reporting currency (D608), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening
 and through the closing value. The result states that part of gross P&L as the
 opening FX rate correction, for the total and for each holding. Cash that both

@@ -1,5 +1,5 @@
 import {emptyGridLayout,renderDataGrid,type GridLayout} from './data-grid.js';
-import {auditDetails} from './display-labels.js';
+import {auditDetails,fxCashFixingLabel} from './display-labels.js';
 import {displayDate,friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {refreshUserTimes,userTime} from './user-time-display.js';
@@ -25,7 +25,7 @@ export type FxCurveRecord={
  baseCurrency:string;quoteCurrency:string;spotSeriesId:string;sourceCode:string;
  baseRateCurveCode:string;quoteRateCurveCode:string;spotLag:number;
  sourceClockCode?:string;settlementClockCode?:string;
- anchorTime:string;releaseTime:string;settlementTime:string;
+ anchorTime:string;releaseTime:string;settlementTime:string;fixingPolicy?:string;
  fixings:FxFixingRecord[];
 };
 export type CurrencyDiscountDefaultRecord={
@@ -446,7 +446,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   }else{
    const keys=ws.fxCurves.map(c=>`${c.definitionRevisionId}:${c.code}`);
    renderDataGrid(hostGrid,'fx-curves-grid','fx',
-    ['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Latest fixing'],
+    ['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Cash fixing','Latest fixing'],
     ws.fxCurves.map(c=>[
      friendly(c.code),
      `${ccyDisplay(c.baseCurrency)}/${ccyDisplay(c.quoteCurrency)}`,
@@ -455,6 +455,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      `T+${c.spotLag}`,
      friendly(c.sourceCode),
      `${c.anchorTime} / ${c.releaseTime}${c.sourceClockCode?` · ${friendly(c.sourceClockCode)}`:''}`,
+     fxCashFixingLabel(c.fixingPolicy),
      c.fixings[0]?.value??'No fixing',
     ]),[],o.busy,{
      keys,layout:layout('fx-curves-grid'),onLayout:v=>{layouts['fx-curves-grid']=v;},

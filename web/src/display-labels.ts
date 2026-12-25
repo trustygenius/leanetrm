@@ -427,7 +427,13 @@ export const fxBumpConventionLabels:Readonly<Record<string,string>>={
  symmetric_absolute_fx_rate_bump_v1:'Absolute FX rate bump',
  symmetric_relative_fx_rate_bump_v1:'Relative FX rate bump',
 };
+// How cash at an instant selects its scheduled FX fixing: the latest one already released, or the one of the latest anchor.
+export const fxCashFixingLabels:Readonly<Record<string,string>>={
+ fx_scheduled_final_mid_v1:'Latest released fixing',
+ fx_scheduled_final_mid_v2:'Fixing of the latest anchor',
+};
 export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstrumentKindLabels,code);
+export const fxCashFixingLabel=(code:string|null|undefined)=>lookup(fxCashFixingLabels,code);
 export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
 export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
 export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
