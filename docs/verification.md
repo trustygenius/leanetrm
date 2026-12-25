@@ -15872,3 +15872,49 @@ read; the other codes are covered by the web tests.
 Known limitation: `iso_ftr_da_source_ambiguous` does not reach a position. When
 a pricing node has two visible day-ahead sources, the database raises it as its
 own error and the whole workspace read answers `422`, also before this change.
+The next record corrects this.
+
+### ISO FTR positions on a node with two day-ahead sources — 2026-12-25
+
+One ISO FTR obligation or option on a pricing node with two visible day-ahead
+hourly LMP sources made the whole workspace read answer
+`422 iso_ftr_da_source_ambiguous`. Checked on Linux, 4 CPUs, PostgreSQL 19.0,
+.NET SDK 10.0.402, Node 24.22.0 and Chrome for Testing 159, over `master`
+`23757873`, synthetic data and owned disposable databases only.
+
+- **Before** the fix, the new checks in `tools/run_preview.py --check` with
+  `--iso-ftr-check` and `--iso-ftr-slice3-check` failed on that `422`.
+- Naming the database error alone was not enough. The error aborts the read's
+  transaction, so valuing the remaining positions failed and the read answered
+  `500`. The evidence read now returns to a savepoint first.
+- **After** it, both preview checks passed with `--browser-check` (16 and 13
+  browser checks). Only the position on that node is unvalued, the others keep
+  their values, and a view from before the second source still values it.
+- Portfolio risk, for obligations and options, and risk job submission and
+  account funding, for obligations, refuse with `422 iso_ftr_da_source_ambiguous`.
+  A trade's own valuation is empty and states the reason.
+- An ISO credit assessment used to fail on such a node. It now lists the
+  position in `excludedPositions` with the reason, as it does for a missing
+  auction mark, and leaves its exposure out of the requirement.
+- `tools/run_preview.py --check` passed with `--iso-topology-check` and
+  `--iso-virtuals-check`. `tools/check_iso_topology.py`, `check_iso_ftr.py`,
+  `check_iso_ftr_slice3.py`, `check_iso_virtuals.py` and
+  `check_iso_virtual_evidence_reads.py` passed. `OpenEtrm.MarketData.Checks`
+  passed with `--iso-ftr`, `--iso-ftr-slice3` and `--iso-virtuals`, and
+  `OpenEtrm.Api.Checks` with `--iso-ftr` and `--product-modules`.
+- The 26 tests in `valuation-status`, `iso-ftr` and `iso-ftr-slice3`,
+  `tools/check_module_boundaries.py`, `tools/check_standalone.py`,
+  `tools/check_frozen_migrations.py --allow-shallow` and the repository's
+  runner, decision, documentation, module and impact tests passed; ruff and ty
+  pass on the two changed Python checks.
+
+An independent review of the change found no defect in the savepoint. It asked
+for the credit behavior to be stated, as above.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and the rest of the
+web tests. No worker replayed a job whose scope holds such a node; the
+submission refuses it first.
+
+Known limitation: ISO virtuals have the same defect with two real-time sources
+for one node. `iso_virtual_rt_source_ambiguous` is named without a savepoint, so
+the whole workspace read answers `500`, reproduced on unmodified `23757873`.

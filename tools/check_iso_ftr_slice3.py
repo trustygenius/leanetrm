@@ -1411,6 +1411,115 @@ def run_checks(
         flush=True,
     )
 
+    # 9. D220: an option on a node with two visible DA sources is unvalued alone, and explicit runs refuse to choose one
+    editor.call(
+        "iso/nodes/save",
+        {
+            "requestId": str(uuid4()),
+            "networkModelId": pjm_model["id"],
+            "nodes": [
+                {
+                    "nodeCode": "NODE_E",
+                    "externalNodeId": "50005",
+                    "displayName": "PJM Node E",
+                    "nodeKind": "hub",
+                    "activeFrom": "2020-01-01",
+                }
+            ],
+        },
+    )
+    node_e = next(
+        n["id"]
+        for n in trader.call(
+            f"iso/ftr/catalog?referenceCatalogId={ref_cat}&referenceRevisionId={ref_rev}"
+        )["nodes"]
+        if n["nodeCode"] == "NODE_E"
+    )
+    two_source = trader.call(
+        "iso/ftr/options/book",
+        {
+            **bachelier_req,
+            "requestId": str(uuid4()),
+            "bookId": book2_id,
+            "sinkNodeId": node_e,
+            "memo": "Synthetic PJM A->E option Book 2",
+        },
+    )
+
+    def _save_da_source(provider: str, dataset: str) -> None:
+        editor.call(
+            "iso/lmp/sources/save",
+            {
+                "requestId": str(uuid4()),
+                "nodeId": node_e,
+                "isoReferenceCatalogId": ref_cat,
+                "isoReferenceRevisionId": ref_rev,
+                "provider": provider,
+                "dataset": dataset,
+                "market": "DA",
+                "intervalMinutes": 60,
+                "seriesRole": "da_hourly_lmp",
+            },
+        )
+
+    # Book 2 holds no other unvalued position, so its risk runs until the second source is saved
+    def _book2_risk() -> dict[str, Any]:
+        read = risk_client.call(
+            "trading/blotter", {"context": ws_ctx, "view": TRADES_VIEW}
+        )
+        return {
+            **risk_req,
+            "context": {**retained_ctx, "contextId": read["context"]["contextId"]},
+            "bookIds": [book2_id],
+        }
+
+    _save_da_source("PJM", "da_hrl_lmps")
+    risk_client.call("portfolio/risk", _book2_risk())
+    _save_da_source("OPERATOR_FILE", "da_second")
+
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    for booked, reason in (
+        (two_source, "iso_ftr_da_source_ambiguous"),
+        (unmarked_option, "iso_ftr_mta_missing"),
+        (unpriced_arr, "iso_arr_clearing_missing"),
+    ):
+        row = rows[booked["tradeId"]]
+        assert (row["unavailableReason"], row["presentValue"]) == (reason, None), row
+    assert _exact(rows[opt1["tradeId"]]["presentValue"]) == opt1_pv
+    assert _exact(rows[ercot_hu["tradeId"]]["presentValue"]) == Fraction(7040)
+    assert _exact(rows[arr_alloc["tradeId"]]["presentValue"]) == Fraction(42240)
+    assert report["unvaluedPositions"] == 3, report["unvaluedPositions"]
+
+    message = "Multiple visible day-ahead hourly LMP sources match this pricing node."
+    detail = trader.call(
+        f"iso/ftr/options/trades/{two_source['tradeId']}?snapshotId={snap_id}"
+    )
+    assert (detail["valuation"], detail["valuationError"]) == (None, message), detail
+    refused = risk_client.call("portfolio/risk", _book2_risk(), expected=422)
+    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    # Credit names the position it could not value instead of failing the account's assessment
+    credit = risk_client.call(
+        "margin/evaluate", {**pjm_credit_req, "bookIds": [book2_id]}
+    )
+    assert [
+        e["reason"]
+        for e in credit["excludedPositions"]
+        if e["tradeId"] == two_source["tradeId"]
+    ] == [message], credit["excludedPositions"]
+    print(
+        "PASS Slice 3 two DA sources on one node: only its option is unvalued, credit names it, and trade valuation and risk refuse to choose a source",
+        flush=True,
+    )
+
 
 def run_upgrade_check() -> None:
     """Verify live PostgreSQL 19 migration upgrade from 0532 -> 0533 on a populated database."""
