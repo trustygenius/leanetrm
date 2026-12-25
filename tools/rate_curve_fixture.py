@@ -9,6 +9,7 @@ Upgrade checks load the same fixtures into the schemas before D359, so each call
 pillars for a dated curve, nothing for a curve that only exists as a definition.
 """
 import json
+from collections.abc import Sequence
 from uuid import UUID, uuid5
 
 NAMESPACE = UUID('e1000000-0000-0000-0000-000000000359')
@@ -82,20 +83,57 @@ def admitted_curve(cat, rev, ref, code, name, tenors, *, currency, unit, specifi
     return '\n'.join(rows), series
 
 
-def dated_curve(cat, rev, ref, code, name, pillars, series, *, currency, source, interest_rate, specification='test_zero_rate', named=True):
-    """A curve whose tenors are fixed dated pillars marked as decimal annual simple ACT/365 Fixed zero rates, interpolated
-    log-linearly in discount factor and not extrapolated: the convention dated rate curves were recorded under before D359.
-    Earlier schemas get the same pillars as dated samples under interest_rate, named only where curves have names (0026). The
-    caller inserts the series."""
-    admitted, _ = admitted_curve(cat, rev, ref, code, name, [(maturity, maturity) for maturity in pillars], series=series, currency=currency,
-                                 unit='decimal_per_year', specification=specification, source=source, day_count='actual_365_fixed',
-                                 compounding='simple', interpolation='log_linear_discount', extrapolation='none')
-    earlier = '\n'.join([f"INSERT INTO market_data.rate_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,interest_rate_code,"
-                         f"source_code,date_basis{',name' if named else ''}) VALUES('{cat}','{rev}','{code}',{ref},'{interest_rate}','{source}','valuation_utc_date'"
-                         f"{f",'{name}'" if named else ''});"] +
-                        [f"INSERT INTO market_data.rate_curve_points VALUES('{cat}','{rev}','{code}','{maturity}','{sid}',{n});"
-                         for n, (maturity, sid) in enumerate(zip(pillars, series))])
-    return by_schema(admitted, earlier)
+def dated_curve(
+    cat: str,
+    rev: str,
+    ref: str,
+    code: str,
+    name: str,
+    pillars: Sequence[str],
+    series: Sequence[str],
+    *,
+    currency: str,
+    source: str,
+    interest_rate: str | None,
+    specification: str = "test_zero_rate",
+    named: bool = True,
+) -> str:
+    """Return the SQL that admits a rate curve with fixed dated pillars; the caller inserts the series.
+
+    The pillars are marked as decimal annual simple ACT/365 Fixed zero rates, interpolated log-linearly in discount factor
+    and not extrapolated: the convention dated rate curves were recorded under before D359. Earlier schemas get the same
+    pillars as dated samples under interest_rate, named only where curves have names (0026); a curve with no
+    interest_rate definition exists only as an admitted curve.
+    """
+    admitted, _ = admitted_curve(
+        cat,
+        rev,
+        ref,
+        code,
+        name,
+        [(maturity, maturity) for maturity in pillars],
+        series=series,
+        currency=currency,
+        unit="decimal_per_year",
+        specification=specification,
+        source=source,
+        day_count="actual_365_fixed",
+        compounding="simple",
+        interpolation="log_linear_discount",
+        extrapolation="none",
+    )
+    if interest_rate is None:
+        return by_schema(admitted)
+    curve = (
+        "INSERT INTO market_data.rate_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
+        f"interest_rate_code,source_code,date_basis{',name' if named else ''}) VALUES('{cat}','{rev}','{code}',{ref},"
+        f"'{interest_rate}','{source}','valuation_utc_date'{f",'{name}'" if named else ''});"
+    )
+    points = [
+        f"INSERT INTO market_data.rate_curve_points VALUES('{cat}','{rev}','{code}','{maturity}','{sid}',{n});"
+        for n, (maturity, sid) in enumerate(zip(pillars, series))
+    ]
+    return by_schema(admitted, "\n".join([curve, *points]))
 
 
 def discount_default(cat, id, rev, ref, currency, curve, order, effective_at):

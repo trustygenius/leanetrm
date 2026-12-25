@@ -14,7 +14,11 @@ from synthetic_side_calendars import all_dates_policy
 
 
 def prepare(market: str, manifest: dict[str, Any]) -> str:
-    """Inject synthetic EUR/GBP/CAD currencies, an alternate USD rate curve, and a synthetic EUR gas forward curve."""
+    """Inject the synthetic market definitions the FX workspace checks need.
+
+    These are EUR/GBP/CAD currencies, an alternate USD rate curve, a synthetic EUR gas forward curve, and a synthetic
+    EUR/USD covered interest parity FX curve with its EUR rate curve, marked at the 2020-12-18 frame, and spot fixing series.
+    """
     catalog = manifest["catalogId"]
     def_rev = manifest["revisionId"]
     ref_cat = manifest["referenceCatalogId"]
@@ -40,6 +44,8 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         f"WHERE (p.catalog_id,p.revision_id,p.code)=({ref_pair},'test_price');\n"
         "INSERT INTO ref_data.settlement_targets(catalog_id,revision_id,code,kind,index_a_code,index_b_code) "
         f"VALUES ({ref_pair},'test_eur_gas_target','index','test_eur_gas_index',NULL);\n"
+        # An FX spot fixing is a strictly positive dimensionless rate.
+        f"INSERT INTO ref_data.value_specifications VALUES ({ref_pair},'test_fx_rate','dimensionless',NULL,NULL,0.000001,1000);\n"
     )
     from rate_curve_fixture import dated_curve
 
@@ -62,13 +68,45 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         f"INSERT INTO market_data.curve_members VALUES ('{catalog}','{def_rev}','eur_gas_forward','{eur_cid}',0);\n"
         f"INSERT INTO market_data.series VALUES ('{catalog}','{def_rev}','{eur_sid}','eur_gas_forward_jan21',{ref_pair},'{eur_cid}','test_eur_gas_outright',NULL);\n"
     )
+    eur_rate_pillars = ["2021-01-18", "2021-06-18", "2021-12-18"]
+    eur_rate_series = [f"90000000-0000-0000-0000-00000000091{i}" for i in range(3)]
+    eur_rate_obs = [f"90000000-0000-0000-0000-00000000092{i}" for i in range(3)]
+    eur_rate_series_sql = "\n".join(
+        f"INSERT INTO market_data.series VALUES('{catalog}','{def_rev}','{sid}','zero_rate_eur_{i}',{ref_pair},NULL,NULL,'test_zero_rate');"
+        for i, sid in enumerate(eur_rate_series)
+    )
+    # A synthetic EUR/USD covered interest parity curve: London 16:00 fixings
+    # released at 16:05, spot two London business days on, settled on New York days.
+    # The discount-default upgrade check (tools/check_discount_default_upgrade.py) loads this
+    # fixture into schemas that predate FX curves (0462).
+    fx_spot_series = "90000000-0000-0000-0000-000000000960"
+    fx_curve_sql = (
+        f"INSERT INTO market_data.series VALUES('{catalog}','{def_rev}','{fx_spot_series}','fx_eur_usd_spot',{ref_pair},NULL,NULL,'test_fx_rate');\n"
+        "DO $fx_curve$ BEGIN IF to_regclass('market_data.fx_curves') IS NOT NULL THEN\n"
+        "INSERT INTO market_data.fx_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
+        "base_currency_code,quote_currency_code,spot_series_id,source_code,base_rate_curve_code,quote_rate_curve_code,"
+        "publication_calendar_code,counting_calendar_code,value_calendar_code,source_clock_code,settlement_clock_code,"
+        "anchor_time,release_time,settlement_time,spot_lag,basis_policy,bundle_policy,fixing_policy,carry_policy,"
+        f"settlement_policy,date_policy) VALUES ('{catalog}','{def_rev}','fx_eur_usd',{ref_pair},'eur','usd',"
+        f"'{fx_spot_series}','fixture','interest_rates_eur','interest_rates','test_london_days','test_london_days',"
+        "'test_new_york_days','test_london_clock','test_new_york_clock','16:00','16:05','17:00',2,"
+        "'fx_zero_basis_covered_interest_parity_v1','fx_same_anchor_bundle_v1','fx_scheduled_final_mid_v1',"
+        "'fx_scheduled_gap_frozen_curves_v1','fx_local_days_usd_value_date_v1','fx_source_local_date_explicit_spot_time_v1');\n"
+        "END IF; END $fx_curve$;\n"
+    )
     eur_obs_sql = (
         f"\nINSERT INTO market_data.observations VALUES ('{catalog}','{eur_oid}','{def_rev}','{eur_sid}',{ref_pair},"
         "'fixture','eur_gas_jan21_obs','1','trader_mark','final','2020-12-18 16:00:00+00','2020-12-18 16:00:00+00',4.00,NULL);\n"
+    ) + "".join(
+        f"INSERT INTO market_data.observations VALUES ('{catalog}','{oid}','{def_rev}','{sid}',{ref_pair},"
+        f"'fixture','eur_zero_rate_{i}','1','parameter','final','2020-12-18 16:00:00+00','2020-12-18 16:00:00+00',{rate},NULL);\n"
+        for i, (sid, oid, rate) in enumerate(
+            zip(eur_rate_series, eur_rate_obs, ("0.01", "0.012", "0.015"))
+        )
     )
     for frame in manifest["frames"]:
         if str(frame["at"]).startswith("2020-12-18"):
-            frame["observationIds"] = [*frame["observationIds"], eur_oid]
+            frame["observationIds"] = [*frame["observationIds"], eur_oid, *eur_rate_obs]
             frame["curveContracts"] = {
                 **frame["curveContracts"],
                 "eur_gas_forward": [eur_cid],
@@ -90,7 +128,23 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
             named=True,
         )
         + "\n"
+        + eur_rate_series_sql
+        + "\n"
+        + dated_curve(
+            catalog,
+            def_rev,
+            ref_pair,
+            "interest_rates_eur",
+            "Synthetic EUR rates",
+            eur_rate_pillars,
+            eur_rate_series,
+            currency="eur",
+            source="fixture",
+            interest_rate=None,
+        )
+        + "\n"
         + eur_curve_sql
+        + fx_curve_sql
     )
     assert "UPDATE ref_data.revisions SET" in market
     assert "UPDATE market_data.revisions SET" in market
@@ -413,11 +467,92 @@ def check_translated_pnl(
     )
 
 
+def check_scheduled_fx_receipts(
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    editor: PreviewClient,
+    approver: PreviewClient,
+    native_check: Callable[[dict[str, Any]], None],
+) -> None:
+    """Record a Friday close that retains the scheduled EUR/USD bundle, then check weekend cash receipts against it.
+
+    Args:
+        query: Runs SQL as the database owner.
+        manifest: The preview manifest.
+        editor: The demo person who may import observations.
+        approver: The demo person who may set currency discount defaults.
+        native_check: Runs the native scheduled FX receipt check with its fixture.
+    """
+    from seed_session_closes import record_close
+
+    def_rev = manifest["revisionId"]
+    fixing = editor.call(
+        "fx/fixings/record",
+        {
+            "requestId": str(uuid4()),
+            "definitionRevisionId": def_rev,
+            "curveCode": "fx_eur_usd",
+            "anchorAt": "2020-12-18T16:00:00Z",
+            "publishedAt": "2020-12-18T16:05:00Z",
+            "value": "1.20",
+            "sourceEventId": "synthetic-fixing-2020-12-18",
+            "sourceRevisionId": "1",
+        },
+    )
+    assert fixing["changed"] is True, fixing
+    for currency, curve in (("usd", "interest_rates"), ("eur", "interest_rates_eur")):
+        approver.call(
+            "fx/currency-discount-defaults",
+            {
+                "requestId": str(uuid4()),
+                "definitionRevisionId": def_rev,
+                "currencyCode": currency,
+                "curveCode": curve,
+                "effectiveAt": "2020-12-18T16:00:00Z",
+            },
+        )
+    session = "demo_close_1600"
+    version = int(
+        query(
+            "SELECT max(version) FROM market_data.close_session_versions "
+            f"WHERE (catalog_id,code)=('{manifest['catalogId']}','{session}');"
+        )
+    )
+    (friday,) = [
+        f
+        for f in manifest["frames"]
+        if str(f["at"])[:16].replace(" ", "T") == "2020-12-18T16:00"
+    ]
+    record_close(
+        query,
+        manifest,
+        session,
+        version,
+        {
+            **friday,
+            "observationIds": [*friday["observationIds"], fixing["observationId"]],
+        },
+    )
+    native_check(
+        {
+            "referenceCatalogId": manifest["referenceCatalogId"],
+            "referenceRevisionId": manifest["referenceRevisionId"],
+            "definitionRevisionId": def_rev,
+            "session": session,
+            "sessionVersion": version,
+            "knownAt": query(
+                "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"');"
+            ),
+        }
+    )
+
+
 def run_checks(
     url: str,
     query: Callable[[str], str],
     manifest: dict[str, Any],
     run_worker: Callable[[], None] | None = None,
+    native_check: Callable[[dict[str, Any]], None] | None = None,
 ) -> None:
     """Verify FX workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter, FX risk and durable risk.jobs worker replay."""
     ref_cat = manifest["referenceCatalogId"]
@@ -2062,3 +2197,5 @@ def run_checks(
         "PASS FX workspace recorded-close hydration, role permissions on recorded closes, and approver historical write refusal",
         flush=True,
     )
+    if native_check is not None:
+        check_scheduled_fx_receipts(query, manifest, editor, approver, native_check)

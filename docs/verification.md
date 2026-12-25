@@ -1,5 +1,33 @@
 # Local verification and continuous integration
 
+## Scheduled FX cash receipts state their own business day (`fix/fx-receipt-profile-cache` branch)
+
+Verified on 25 December 2026 on branch `fix/fx-receipt-profile-cache` over
+`master` at `23757873`, and re-run on 26 December 2026 over `master` at
+`67a8cc06` (pending review and merge), on Ubuntu 24.04.5 with
+PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`,
+against an isolated disposable PostgreSQL 19 cluster and synthetic data.
+
+The FX workspace check now records the synthetic EUR/USD fixing for the
+2020-12-18 16:00 London anchor, sets the USD and EUR discount defaults and
+records a close of the `demo_close_1600` session that retains the fixing and the
+EUR rate marks. `FxScheduledReceiptChecks` then asks the FX reporting store for
+EUR cash rates at 12:00 on Saturday 19 and Sunday 20 December at one knowledge
+cutoff, in both orders. Before the change, the store shared one loaded bundle
+between the two payments and the second receipt stated the first payment's
+business day: the check failed with "The receipt for cash on 2020-12-20 states
+the profile of 2020-12-19". The bundle a report reads once is now shared only by
+payments that resolved the same business-day profile.
+
+| Check | Result |
+|---|---|
+| FX workspace check before the change (`tools/run_preview.py --check --fx-workspace-check`) | Failed at the new check, as above. |
+| The same with the change | Exit 0, 103 `PASS` lines: both receipts state their own day, read the Friday close at the same source coordinates and replay through `FxReportingStore.Reauthorize`. |
+| Populated upgrade over the FX and regional migrations (`tools/check_fx_and_regional_upgrade.py`), with the fixture's changed `dated_curve` | Exit 0. |
+| Lint and types (`uv run --locked ruff check`, ranged `ruff format`, `ty check`) | The new and changed definitions pass, including `dated_curve` in `tools/rate_curve_fixture.py`, which now admits a rate curve with no earlier interest-rate definition. |
+
+Not run: the rest of `tools/check_all.py` and the web suite.
+
 ## Scheduled FX cash fixing at the anchor (D642, `public/fx-cash-fixing-anchor` branch)
 
 Re-verified on 25 December 2026 on branch `public/fx-cash-fixing-anchor`, one
