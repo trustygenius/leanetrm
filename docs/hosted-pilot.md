@@ -629,6 +629,22 @@ migrations before them.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### Ask view (D641, migration 0572)
+
+No stored business-data change and no required stop.
+
+- **Migration.** `0572_ask_view.sql` adds two empty tables and three functions, and
+  admits one optional member in saved preferences. It verifies the helpers it relies
+  on and stops, changing nothing, if one differs.
+- **Behavior.** Nothing changes for a person until a holder of `ManageAssistantPrompts`
+  enables Ask in Administration › AI › Prompts. From then on, people who may use an
+  agent see the assistant over the whole workspace after they sign in, until they
+  choose **Traditional**, which their account keeps. Every question is a provider call
+  that costs money. The spending limit on the provider account is the only cumulative
+  limit, so set it before enabling Ask for many accounts. Turning it off again takes
+  effect at each person's next sign-in or reload.
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

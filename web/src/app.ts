@@ -112,6 +112,7 @@ import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
 import {setupPerspectives} from './perspectives-view.js';
 import {pagePresentationTarget} from './assistant-walkthroughs.js';
 import {setupAssistant} from './assistant-panel.js';
+import {setupAskView} from './ask-view.js';
 import {pageReport,focusedPanel,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
 import {readPages,type Target,type TargetContext} from './assistant-events.js';
 import {readCurveShapes,curvesPerRead} from './curve-shapes.js';
@@ -442,6 +443,7 @@ const showsDate=(next:string)=>appModules.showsDate(next)??(next==='end-of-day'?
 const usesBusinessDate=(next:string)=>appModules.usesBusinessDate(next)??['facilities','reference','schedules','jobs'].includes(next);
 const showsContext=(next:string)=>showsDate(next)&&next!=='interval-curves';
 async function setPage(next:string){
+  if(next!==page)ask.leave();
   if(pageRead&&pageRead.page!==next){pageRead.controller.abort();pageRead=undefined;}
   if(next!=='market')cancelCurveRead();
   if(navigation?.live){
@@ -1462,6 +1464,8 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();lng.reset();$('lng-page').hidden=true;gasSetup.reset();crudeSetup.reset();$('crude-setup-page').hidden=true;$('gas-setup-page').hidden=true;$('gas-page').hidden=true;$('crude-page').hidden=true;referenceEditor.reset();$('interval-series-page').hidden=true;$('interval-curves-page').hidden=true;parties.reset();unitConverter.reset();futures.reset(null);blotterViews={listed:[],shown:null};renderBlotterViews();schedules.reset();dateEditor.reset();priceSetup.reset();curveDefinitions.reset();$('curve-definitions-page').hidden=true;volSurfaceDefinitions.reset();$('vol-surface-definitions-page').hidden=true;scheduleWorkspace?.reset();administration.reset();aiSettings.reset();agentGrants.reset();contextDirty=false;$('parties-page').hidden=true;$('futures-page').hidden=true;$('blotter-away').hidden=true;$('no-access-page').hidden=true;
   forgetCurveQuery();select('commodity').replaceChildren();
   $('context-toolbar').hidden=true;curve='';clearPrices();clearReference();referenceTable='';referenceReturn=undefined;referenceNavigation.clear();marketGeneration++;workspace=undefined;consoleTables=undefined;navigation=undefined;setCurveNames([]);permissions=[];choose('snapshot',[{value:'',name:'Choose a date…'}],'');marketCalendar.reset();pendingWorkingTarget=undefined;workspaceCloses=undefined;closeBasis=undefined;select('snapshot').closest<HTMLElement>('.date-control')!.hidden=true;$('curves').replaceChildren();$('market-page').hidden=true;$('reference-page').hidden=true;$('schedules-page').hidden=true;$('price-setup-page').hidden=true;$('admin-page').hidden=true;$('ai-page').hidden=true;accessPolicy.reset();assistantPolicy.reset();issueReportPolicy.reset();issueReports.reset();$('date-context').hidden=true;
+  // The last account's conversation goes before anything of this one is read; what this account kept is read below.
+  assistant.reset();ask.reset();
   if(initialAccess===undefined)permissions=(await api<{permissions:string[]}>('access')).permissions;
   else{
     const access=initialAccess as StartupAccess|null;
@@ -1478,7 +1482,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   // These reads need nothing from each other, so they start together; each is applied in its turn below.
   const openingRead=startReads(api,['settings/preferences',...(permissions.length>0?['perspectives/catalog']:[]),
     ...(can('ReadMarketData')?['workspace/navigation','close-sessions/catalog','close-sessions/choice']:[])]);
-  await loadProfile(openingRead);draftMarket=prefs.market;showCurveType(prefs.marketType);renderTimeZones();assistant.reset();
+  await loadProfile(openingRead);draftMarket=prefs.market;showCurveType(prefs.marketType);renderTimeZones();assistant.reset();ask.reset();
   // Navigation follows current permissions; the backend still authorizes every operation.
   const read=can('ReadMarketData'),author=read&&(can('WriteMarketDefinitions')||can('SealMarketDefinitions'));
   for(const group of sidebarGroups){
@@ -1517,6 +1521,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   // A reference address in the location opens that page in place of the first; failing to open it keeps the rest of the opening.
   const address=location.hash.startsWith('#reference')&&pageAvailable('reference',permissions)?location.hash:undefined;
   const riskLink=riskAddress(location.hash)&&pageAvailable('risk',permissions);
+  const linked=!!openedLink||address!==undefined||!!riskLink;
   const landingLabel=riskLink?'Risk':address!==undefined?'Reference data':first!==null?startupPageName(first):'Workspace access';
   if(startup?.active())startup.startStep('workspace',`Opening ${landingLabel}…`,{detail:landingLabel});
   let unopened:unknown;
@@ -1555,6 +1560,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
     closeCheckDue=false; // the read that chose the close is this page's check for a newer one
     if(opening.kind==='choose')askWorkspaceClose(opening.date);
     openedLink=null;
+    await ask.open(linked);
   }
   else{$('no-access-page').hidden=false;text('page-title','Workspace access');text('status','This account has no current workspace permissions.');}
   if(unopened!==undefined)throw unopened;
@@ -1689,7 +1695,7 @@ const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{ap
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
 // Local database reporting works without an installation tracker connection.
 const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('SubmitIssueReports')});
-const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents(),
+const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents(),onAskChanged:()=>ask.refresh(),
   permissionRoles:{available:()=>accountsDirectoryAvailable(permissions),
    open:permission=>void leaving(async()=>{await showPage('admin');administration.showPermission(permission);},'page')}});
 // Curve definitions preview at the header's selected close.
@@ -1954,7 +1960,7 @@ const futures=setupFutures({optionFills:optionTicket,lifecycle:()=>leaving(async
 // The contract panel beside the curve's chart and table: docked when the main area has the room and the assistant is closed, an overlay
 // otherwise, and on a phone a sheet over the page. Closing it returns focus to the contract's row, or else to what opened it.
 const contractPanel=setupContractPanel($('contract-panel'),{
-  docked:panelDocked,sheet:()=>phone.matches&&!$('market-page').hidden,
+  docked:panelDocked,sheet:()=>phone.matches&&!$('market-page').hidden&&!assistant.full(),
   closed:()=>{const row=openRow();forgetContract();markOpenRow();(row??(contractOpener?.isConnected?contractOpener:undefined))?.focus();contractOpener=undefined;},
   policy:policy=>void act(async()=>{historyPolicy=policy;await history();}),
   overlays:requests=>void act(async()=>{overlayRequests=requests;await history();})});
@@ -1999,14 +2005,14 @@ window.addEventListener('hashchange',()=>{
   const restore=()=>{if(location.hash===hash)window.history.replaceState(window.history.state,'',page==='reference'?shownReference||hash:location.pathname+location.search);};
   if(busy){restore();return;}
   if(holdsEdits())restore();
-  void (async()=>{if(await mayLeave())await act(async()=>{if(contextDirty)await applyContext();await openReferenceAddress(hash);});else restore();})();
+  void (async()=>{if(await mayLeave())await act(async()=>{ask.leave();if(contextDirty)await applyContext();await openReferenceAddress(hash);});else restore();})();
 });
 window.addEventListener('hashchange',()=>{
  const id=riskAddress(location.hash);if(!id)return;
  const displayed=page==='risk'?riskJobs.address():'';
  window.history.replaceState(window.history.state,'',location.pathname+location.search+displayed);
  if(busy)return;
- void (async()=>{if(!await mayLeave())return;await act(async()=>{if(page!=='risk'){await setPage('risk');await riskJobs.load(id);}else await riskJobs.openJob(id);});})();
+ void (async()=>{if(!await mayLeave())return;await act(async()=>{ask.leave();if(page!=='risk'){await setPage('risk');await riskJobs.load(id);}else await riskJobs.openJob(id);});})();
 });
 $('reference-search-form').onsubmit=event=>{event.preventDefault();void act(()=>loadReference(0,$<HTMLInputElement>('reference-search').value));};
 $('reference-previous').onclick=()=>void act(()=>loadReference(Math.max(0,referencePage!.offset-referencePage!.pageSize),referencePage!.search));
@@ -2385,8 +2391,9 @@ function tableName(code:string){
   return section?.name??friendly(code);
 }
 // The assistant panel, for a person who uses agents (docs/ai-assistant.md §10.1).
+const assistantReads=()=>!appModules.assistantUnavailable(page)&&page!=='configuration'&&page!=='curve-marks'&&page!=='exchange-intake'&&page!=='fx-markets'&&page!=='margin';
 $('assistant-hide').onclick=()=>{prefs.assistantMinimized=true;persist();assistant.sync();};
-const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launcherMinimized:()=>prefs.assistantMinimized,restoreLauncher:()=>{prefs.assistantMinimized=false;persist();},api,root:apiRoot,identity:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,
+const assistant=setupAssistant({synced:()=>ask.sync(),launcherHidden:()=>prefs.assistantHidden,launcherMinimized:()=>prefs.assistantMinimized,restoreLauncher:()=>{prefs.assistantMinimized=false;persist();},api,root:apiRoot,identity:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,
   // What the assistant changed is read again where the person is: New trade's page reads nothing of it and stays.
   changed:async()=>{const canMove=!unsaved()&&!perspectives.unconfirmed()&&!(page==='futures'&&futures.entry());const navigated=await perspectives.refresh(canMove);if(canMove&&!navigated)await showPage(page);},
   presentationRevision:()=>futures.presentationRevision(),
@@ -2415,7 +2422,7 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
     if(step.kind==='scroll_to'&&step.widget==='page'){const target=pagePresentationTarget(main);target.scrollIntoView({block:'nearest'});return target;}
     throw Error('This page cannot perform that presentation step.');
   },
-  available:()=>can('UseAgents'),pageAvailable:()=>!appModules.assistantUnavailable(page)&&page!=='configuration'&&page!=='curve-marks'&&page!=='exchange-intake'&&page!=='fx-markets'&&page!=='margin',pageBusy:()=>busy,act,place,names:()=>({curve:curveName,table:tableName}),
+  available:()=>can('UseAgents'),pageAvailable:assistantReads,pageBusy:()=>busy,act,place,names:()=>({curve:curveName,table:tableName}),
   // The Blotter popped out of this window may hold edits a move gives up, whichever page this window shows.
   trade:()=>futures.report().trade?.reference,unsaved:()=>unsaved()||futures.windowEdits()||perspectives.unconfirmed(),open:target=>showTarget(target.page,target.selection,target.kind),
   // A proposed curve or a saved draft opens under the header the page shows (D260).
@@ -2425,6 +2432,8 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
     }else if(target.kind!=='proposal'&&target.kind!=='draft')await selectContext(target.context,target.sourceTurnId);
     await showTarget(target.page,target.selection,target.kind);
   },restore:restorePlace});
+// Ask, the same panel over the whole workspace (docs/ask-view.md).
+const ask=setupAskView({api,panel:assistant,uses:()=>can('UseAgents'),pageAvailable:assistantReads,choice:()=>prefs.assistantView,choose:view=>{prefs.assistantView=view;void persist();},notice});
 // Coming back to the window asks whether a newer close arrived while it was away.
 window.addEventListener('focus',()=>void recheckNewestClose());
 // A main window that closes or goes elsewhere tells the Blotter it popped out, which then shows why it stops.

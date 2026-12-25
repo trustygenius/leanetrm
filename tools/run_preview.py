@@ -1473,10 +1473,9 @@ def main():
         if args.indexed_crude_check or args.lng_cargo_check or args.physical_assistant_check or args.assistant_check or args.provider_adapters_check or args.assistant_workspace_check or args.assistant_runtime_check or args.assistant_browser_check or args.exchange_check:
             # Provider tests reach a loopback fake provider through the check endpoint, and every proxy
             # setting names a trap that no request may reach (docs/ai-assistant.md §5.2, §13).
-            from fake_model_provider import FakeProvider,Trap
+            from fake_model_provider import FakeProvider,Trap,provider_environment
             fake_provider,proxy_trap=FakeProvider(),Trap()
-            api_env={**app_env,'OPENETRM_PROVIDER_CHECK_ENDPOINT':fake_provider.url,'no_proxy':'','NO_PROXY':'',
-                     **{name:proxy_trap.url for name in ('http_proxy','https_proxy','all_proxy','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY')}}
+            api_env={**app_env,**provider_environment(fake_provider,proxy_trap)}
         if args.issue_report_check or args.assistant_workspace_check or args.with_issue_tracker:
             # The tracker connection names a loopback fake and a key made for this run (docs/issue-reports.md).
             from fake_issue_tracker import FakeIssueTracker
@@ -2922,6 +2921,8 @@ def main():
                 check_assistant_digest(dotnet)
                 from check_assistant_workspace import run_checks as check_assistant_workspace
                 check_assistant_workspace(url,query,manifest,fake_provider,proxy_trap,psql,app_env,issue_tracker)
+                from check_ask_view import run_checks as check_ask_view
+                check_ask_view(url,query,manifest,psql,app_env)
                 if args.browser_check:
                     target=temporary/'assistant-workspace-browser.json'
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id,'provider':fake_provider.control()}))

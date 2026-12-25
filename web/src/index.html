@@ -159,7 +159,7 @@
             </svg>
           </section>
         </div>
-        <h1 id="page-title">Curves & prices</h1><div id="page-heading-slot" class="page-heading-slot" hidden></div></div>
+        <h1 id="page-title">Curves & prices</h1><h1 id="ask-title">Ask</h1><div id="page-heading-slot" class="page-heading-slot" hidden></div></div>
     <div class="header-actions">
       <div id="context-toolbar" class="context-toolbar" role="group" aria-label="View context" hidden>
         <div class="context-as-of">
@@ -192,6 +192,7 @@
           <p>Times are shown in <span data-user-time-zone></span>. Changes to knowledge take effect when you choose <strong>Apply</strong>. <strong>Working data</strong> returns to current knowledge for the selected market date and close convention.</p>
         </div></details>
       </div>
+      <button id="ask-switch" class="secondary" type="button" data-own-controls hidden>Ask</button><span id="ask-switch-reason" hidden></span>
       <button id="issue-report-open" class="secondary" type="button" aria-haspopup="dialog" hidden>Report an issue</button>
       <button id="profile-open" class="profile-button" aria-haspopup="dialog"><span id="profile-avatar" class="avatar" aria-hidden="true">U</span><span id="profile-label">Profile</span></button></div>
   </header>
@@ -702,6 +703,14 @@
           <div class="actions"><button id="ai-prompt-save" type="submit">Save prompt</button><button id="ai-prompt-retry" type="button" class="secondary" hidden>Retry same save</button><button id="ai-prompt-discard" type="button" class="secondary" hidden>Discard saved request</button></div>
         </form><p id="ai-prompt-status" role="status"></p>
       </div>
+      <div class="card"><h2>Ask view</h2><p>Ask opens the assistant over the whole workspace. While it is enabled, people who use an agent see Ask after sign-in until they choose Traditional, and either choice is kept with their account.</p>
+        <form id="ask-setting-form"><p id="ask-setting-version" class="field-help"></p>
+          <label class="check"><input id="ask-setting-enabled" type="checkbox"> Enable Ask in this workspace</label>
+          <label>Suggested questions<textarea id="ask-setting-questions" rows="8" spellcheck="true" aria-describedby="ask-setting-help"></textarea></label>
+          <p id="ask-setting-help" class="field-help">One question on each line, at most 8 of up to 200 characters. Blank lines are left out. Choosing one in Ask fills the question box and does not send it. A change applies when each person next signs in or reloads the page.</p>
+          <div class="actions"><button id="ask-setting-save" type="submit">Save Ask settings</button><button id="ask-setting-retry" type="button" class="secondary" hidden>Retry same save</button><button id="ask-setting-discard" type="button" class="secondary" hidden>Discard saved request</button></div>
+        </form><p id="ask-setting-status" role="status"></p>
+      </div>
       <div class="card"><h2>Assistant settings</h2><p>Choose what the assistant may do, for all pages or page by page: open a page, read it, prepare proposals for approval, and use each tool and operation. A page’s own choice comes first, then All pages; with neither, the assistant may. Settings only narrow: the agent’s tools, the person’s permissions and their approval of every proposal still apply.</p>
         <form id="ai-setting-form"><label>Scope<select id="ai-setting-scope"></select></label><p id="ai-setting-version" class="field-help"></p>
           <div id="ai-setting-table" class="table-wrap"></div>
@@ -809,7 +818,7 @@
   <div id="assistant-resize" class="assistant-resize" role="separator" aria-orientation="vertical" aria-label="Resize the assistant" tabindex="0"></div>
   <div class="assistant-header">
     <label for="assistant-agent" class="sr-only">Agent</label><select id="assistant-agent"></select>
-    <div class="assistant-header-actions"><button id="assistant-history-open" type="button" class="secondary">History</button><button id="assistant-new" type="button" class="secondary">New conversation</button><button id="assistant-close" type="button" class="icon-button" aria-label="Close the assistant">×</button></div>
+    <div class="assistant-header-actions"><button id="assistant-traditional" type="button" class="secondary" data-own-controls>Traditional</button><button id="assistant-history-open" type="button" class="secondary">History</button><button id="assistant-new" type="button" class="secondary">New conversation</button><button id="assistant-close" type="button" class="icon-button" aria-label="Close the assistant">×</button></div>
   </div>
   <section id="assistant-history" class="assistant-history" aria-labelledby="assistant-history-title" hidden>
     <div class="assistant-history-heading"><h2 id="assistant-history-title">Conversations</h2><button id="assistant-history-close" type="button" class="text-button">Back to the conversation</button></div>
@@ -817,6 +826,7 @@
   </section>
   <div id="assistant-conversation" class="assistant-conversation">
     <p id="assistant-empty" class="assistant-empty">Ask about the page you are looking at. The assistant reads it at the knowledge and As of date below.</p>
+    <ul id="assistant-suggestions" class="assistant-suggestions" aria-label="Suggested questions" hidden></ul>
     <ol id="assistant-turns" class="assistant-turns"></ol>
   </div>
   <p id="assistant-status" class="sr-only" role="status" aria-live="polite"></p>

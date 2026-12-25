@@ -1,77 +1,38 @@
 import {openPositions} from './blotter-query.mjs';
 import {sideSession} from './side-session.mjs';
 import {newTrade,openPpaBookings,closeNewTrade} from './new-trade.mjs';
-import {qualifyProvider,pricedModel} from './model-fixture.mjs';
 import {chooseFutures} from './futures-selection.mjs';
+import {agentAdministrator,asks,buttons,checkFirstAnswer,finished,latest,looking,notice,pageRecorder,panelActions,q,scriptedProvider,shown,turns} from './assistant-answer-flow.mjs';
 
 // The assistant panel (docs/ai-assistant.md §8, §10.1, §13), after the settings scenarios in the assistant check's
 // preview. An administrator's independent session publishes this run's agents; the page asks them as a trader, and the
 // fake provider answers exactly as this scenario scripts it through its control listener, holding an answer where a
 // check needs a turn in flight. Every answer scripted here is one model call the run must make.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,url,provider,tab}){
-  const control=new URL(provider);
-  if(control.protocol!=='http:'||control.hostname!=='127.0.0.1'||!control.port||control.pathname!=='/'||control.search)throw Error('The fake provider control must be the owned loopback listener.');
-  const script=async(...answers)=>{if(!(await fetch(new URL('/respond',control),{method:'POST',body:JSON.stringify(answers)})).ok)throw Error('The fake provider refused a scripted answer.');};
-  const release=async name=>{await fetch(new URL('/release/'+name,control),{method:'POST'});};
-  // Each tab records its requests and how many agents each agents read listed, can lose its next ask or price read before it
-  // is sent or hold its next ask or workspace response until released, and keeps its assistant streams, across reloads.
-  const recorder='window.__requests=[];window.__streams=[];{const send=window.fetch;window.__fetch=send;window.fetch=async(...args)=>{const path=String(args[0]),'
-    +"entry={path,body:args[1]?.body?JSON.parse(args[1].body):null};window.__requests.push(entry);if(path.endsWith('/assistant/turns/ask')){if(window.__drop){window.__drop=false;"
-    +"throw TypeError('Synthetic lost connection');}if(window.__held)await window.__held;}if(window.__failEvaluate&&path.endsWith('/evaluate')){window.__failEvaluate=false;"
-    +"throw TypeError('Synthetic lost connection');}const response=await send(...args);if(path.endsWith('/assistant/agents')&&response.ok)entry.agents=(await response.clone().json()).agents.length;"
-    +"if(window.__holdWorkspace&&(path.endsWith('/trading/workspace')||path.endsWith('/trading/workspace/stream'))){window.__holdWorkspace=false;window.__heldWorkspaceRequest=entry.body;await new Promise(resolve=>{window.__releaseWorkspace=resolve;});}"
-    +'return response;};const Native=window.EventSource;window.EventSource=class extends Native{constructor(...args){super(...args);const path=new URL(String(args[0]),location.href).pathname;if(path.startsWith("/api/assistant/conversations/")&&path.endsWith("/events"))window.__streams.push(this);}};}';
+  const {script,release}=scriptedProvider(provider);
 
   // This run's agents: a guide that reads market data and navigates, and a second that reads only the page.
   const stamp=Date.now(),guide='Browser panel guide '+stamp,second='Browser panel second '+stamp,administrator='browser_panel_admin_'+stamp;
-  const side=await sideSession(url);
-  await side.call('admin/create',{operationId:crypto.randomUUID(),login:administrator,name:'Browser panel administrator',kind:'human',roles:['access_administrator','viewer']});
-  await side.call('profile',{profile:administrator});
-  await qualifyProvider(side,'sk-synthetic-browser-panel-'+stamp);
-  const model=await pricedModel(side,{identifier:'browser-panel-model-'+stamp,displayName:'Browser panel model',efforts:['low']});await model.enable();
-  const modelVersion=(await side.call('settings/ai/agents')).models.find(m=>m.id===model.id).version;
-  async function publish(agent,tools,allowedRoles=['trader']){
-    const saved=await side.call('settings/ai/agents/save-operating-role',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version,
-      description:'Answers questions about the page it is opened on.',instructions:'Synthetic agent test instructions.',modelId:model.id,modelVersion,reasoning:'low',
-      caching:false,tools,allowedRoles,limits:{toolSteps:8,inputTokens:200000,outputTokens:2048,elapsedSeconds:120,readSeconds:15,retries:2,historyTurns:20},grantDays:28,operatingRole:'none'});
-    return side.call('settings/ai/agents/publish',{operationId:crypto.randomUUID(),agentId:saved.id,expectedVersion:saved.version});
-  }
-  const create=name=>side.call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name});
+  const {side,create,publish}=await agentAdministrator(url,{login:administrator,key:'sk-synthetic-browser-panel-'+stamp,identifier:'browser-panel-model-'+stamp,displayName:'Browser panel model'});
   const guided=await publish(await create(guide),['read_current_page','read_market_data','read_trades','navigate']);
   let seconded=await publish(await create(second),['read_current_page']);
 
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
-  await command('Page.addScriptToEvaluateOnNewDocument',{source:recorder});
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:pageRecorder});
   await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
-  const q=selector=>`document.querySelector(${JSON.stringify(selector)})`;
-  const shown=selector=>`!${q(selector)}.hidden`;
-  const latest="document.querySelector('#assistant-turns > li:last-child')";
   const answer=`(${latest}?.querySelector('.assistant-answer')?.textContent??'')`;
-  const finished=`(!!${latest}?.querySelector('.assistant-usage')&&${q('#assistant-send')}.textContent==='Send')`;
-  const notice=`${latest}?.querySelector('.assistant-target')`;
-  const asks="window.__requests.filter(r=>r.path==='/api/assistant/turns/ask')";
-  const looking="['#assistant-looking-page','#assistant-looking-shows','#assistant-looking-context'].map(s=>document.querySelector(s).textContent)";
   // The Blotter's layout as the dock draws it: a pane is open when its body is shown, the shown tab of its group and not put away (D271).
   const drawnLayout=`JSON.stringify({pane:{details:${shown('#blotter-pane-details')},charts:${shown('#blotter-pane-charts')}},poppedOut:false})`;
   // Looking at's line for that layout.
   const drawnLine=`[${shown('#blotter-pane-details')}?'Details open':'Details closed',${shown('#blotter-pane-charts')}?'Charts open':'Charts closed','Main window'].join(' · ')`;
   const layoutLine=`${q('#assistant-looking-layout')}`;
   const agentsRead="window.__requests.some(r=>r.path==='/api/assistant/agents')";
-  const buttons=`[...(${latest}?.querySelector('.assistant-target')?.querySelectorAll('button')??[])].map(b=>b.textContent).join()`;
-  const press=label=>evaluate(`[...${latest}.querySelector('.assistant-target').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`);
   // A trader opens on the Blotter, at the newest close, and the checks that follow a reload expect Curves & prices, so it is opened again.
   const reload=async ready=>{const before=await evaluate('performance.timeOrigin');await command('Page.reload');await wait(`performance.timeOrigin!==${before}&&${idle}&&${ready}`);await click('#nav-market');};
   const pause=ms=>evaluate(`new Promise(r=>setTimeout(r,${ms}))`);
   // A check in another tab: its expression is evaluated there, and its outcome recorded here.
   const checkIn=async(page,label,expression)=>check(label,JSON.stringify(!!await page.evaluate(expression)));
-  const turns="document.querySelectorAll('#assistant-turns > li').length";
-  // Sends a question once the composer takes it, and returns once the panel shows its turn, consent or a refusal.
-  async function ask(question){
-    const before=await evaluate(turns);
-    await set('#assistant-question',question);await wait(`!${q('#assistant-send')}.disabled`);
-    await evaluate(`${q('#assistant-composer')}.requestSubmit()`);
-    await wait(`${turns}>${before}||${shown('#assistant-consent')}||${shown('#assistant-error')}`);
-  }
+  const {ask,press}=panelActions({evaluate,set,wait});
 
   // The launcher (§10.1) shows only for a person who uses agents and may use one.
   await persona('viewer');
@@ -116,35 +77,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('openetrm.assistant.agent.')))===${JSON.stringify(JSON.stringify({agentId:guided.id,version:1}))}`
     +`&&${q('#assistant-looking-context')}.textContent.startsWith('Working data · As of ')`);
 
-  // Consent (§7.1): an ask without a grant asks for it; Allow grants the version and sends the question again as a new request.
-  await ask('What does this page show?');await wait(shown('#assistant-consent'));
-  const until=new Date(Date.now()+28*86400000).toISOString().slice(0,10);
-  await check('asking without a covering grant shows the consent naming the agent, provider, model, its reads and the date the grant would end',
-    `${q('#assistant-consent-text')}.textContent===${JSON.stringify(`Allow ${guide}, which sends your questions and the data it reads to Anthropic (Browser panel model) through the vendor account your administrators configured, whose owner may be able to see them, to read trades and market data on your behalf until ${until}?`)}`
-    +`&&${q('#assistant-question')}.value==='What does this page show?'`,`${q('#assistant-consent-text')}.textContent`);
-  await script({text:'Reading the page. ',tools:[['toolu_panel_01','read_current_page',{panelId:null}]]},{tools:[['toolu_panel_02','navigate',{page:'schedules',target:null}]]},
-    {text:'The page lists **curves**:\n- Synthetic one\n- Synthetic two\n\nSee `curve` and [the blotter](https://example.invalid/x) <b>here</b>.'});
-  await click('#assistant-allow');await wait(`${finished}&&${q('#page-title')}.textContent==='Date schedules'&&${idle}&&${buttons}==='Back'`);
-  await check('Allow grants that version alone and sends the same question under a new request identity, reporting exactly what Looking at showed',
-    `(()=>{const a=${asks},g=window.__requests.filter(r=>r.path==='/api/assistant/grants/grant');return a.length===2&&g.length===1&&Object.keys(g[0].body).sort().join()==='agentId,operationId,version'`
-    +`&&g[0].body.agentId===${JSON.stringify(guided.id)}&&g[0].body.version===1&&a[0].body.operationId!==a[1].body.operationId&&a.every(r=>r.body.question==='What does this page show?'&&r.body.conversationId===null`
-    +`&&JSON.stringify(r.body.pageReport)===JSON.stringify({panels:[{panelId:'main',kind:'curves',selection:{view:'curves',curve:null}}],focusedPanelId:'main'})&&JSON.stringify(r.body.knowledge)===JSON.stringify({mode:'current',contextId:null,frameId:${JSON.stringify(first)}}));})()`,asks);
-  await check('a live target that keeps the context and leaves nothing unsaved moves the page, with its notice and Back',
-    `${notice}.textContent.startsWith('Took you to Schedules')&&${buttons}==='Back'`,`${notice}?.textContent`);
-  await check('step lines name each tool in plain words, collapsed until opened',
-    `(()=>{const d=${latest}.querySelector('.assistant-steps');return !d.open&&d.querySelector('summary').textContent==='2 steps'&&[...d.querySelectorAll('li')].map(l=>l.textContent).join('|')==='Read the page|Navigate';})()`);
-  await check('the answer is drawn from text nodes: emphasis, lists and code, with a link and markup left as literal text',
-    `(()=>{const a=${latest}.querySelector('.assistant-answer');return a.querySelector('strong')?.textContent==='curves'&&a.querySelectorAll('ul > li').length===2&&a.querySelector('code')?.textContent==='curve'`
-    +`&&!a.querySelector('a,b,img,table,script')&&a.textContent.includes('[the blotter](https://example.invalid/x) <b>here</b>.');})()`,`${latest}.querySelector('.assistant-answer').innerHTML`);
-  const conversation=await evaluate(`(async()=>(await (await window.workspaceFetch('/api/assistant/conversations',undefined,window.__fetch)).json()).conversations[0].id)()`);
-  const stored=async()=>evaluate(`(async()=>(await (await window.workspaceFetch('/api/assistant/conversations/${conversation}?after=0',undefined,window.__fetch)).json()))()`);
-  const cost=(await stored()).events.findLast(e=>e.kind==='usage').payload.cost[0];
-  await check('the usage line gives tokens by dimension and the exact cost as the turn records it',
-    `/^Tokens: [0-9,]+ input · [0-9,]+ cache read · [0-9,]+ cache write · [0-9,]+ output \\([0-9,]+ reasoning\\) · Cost: usd /.test(${latest}.querySelector('.assistant-usage').textContent)`
-    +`&&${latest}.querySelector('.assistant-usage').textContent.endsWith(${JSON.stringify(`Cost: usd ${cost.amount}`)})`,`${latest}.querySelector('.assistant-usage').textContent`);
-  await press('Back');await wait(`${q('#page-title')}.textContent==='Curves & prices'&&${idle}`);
-  await check('Back restores the page, what it showed and its context',
-    `JSON.stringify(${looking}.slice(0,2))===${JSON.stringify(JSON.stringify(['Curves & prices','Curve directory']))}&&${q('#snapshot')}.value===${JSON.stringify(first)}`);
+  const {conversation,stored}=await checkFirstAnswer({evaluate,wait,click,set,check,idle},{agent:{id:guided.id,name:guide,model:'Browser panel model'},frame:first,script});
 
   // A target pinned to another As of date than the page shows waits for Go, which selects that date and then moves (§10.1).
   await script({hold:'context',text:'Looking at the curve. ',tools:[['toolu_panel_03','read_market_data',{view:'curve',curve:'future'}]]},
@@ -403,7 +336,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('the answer finishing while closed lights the launcher, marking nothing read',`${q('#assistant-launcher')}.getAttribute('aria-label')==='Assistant · a new answer'&&${marks}===${marked}`);
   // A tab that has just navigated may still hold its blank page, which has no launcher and is never idle, so idle comes first.
   const launchable=`${idle}&&${shown('#assistant-launcher')}`;
-  const other=await tab();await other.command('Page.addScriptToEvaluateOnNewDocument',{source:recorder});await other.command('Page.navigate',{url:url+'/'});
+  const other=await tab();await other.command('Page.addScriptToEvaluateOnNewDocument',{source:pageRecorder});await other.command('Page.navigate',{url:url+'/'});
   await other.wait(launchable);await other.click('#assistant-launcher');await other.click('#assistant-history-open');
   await other.wait(`document.querySelectorAll('#assistant-history-list li').length>0`);
   await checkIn(other,'another tab, holding no stream, learns of the unread answer in History',
@@ -434,7 +367,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await script({hold:'six',text:'Six tabs. ',tools:[['toolu_panel_11','read_current_page',{panelId:null}]]},{text:'One stream each turn.'});
   await ask('Count the streams.');await wait(`${answer}==='Six tabs. '`);
   const tabs=[other];
-  for(let i=0;i<4;i++){const added=await tab();await added.command('Page.addScriptToEvaluateOnNewDocument',{source:recorder});await added.command('Page.navigate',{url:url+'/'});await added.wait(launchable);tabs.push(added);}
+  for(let i=0;i<4;i++){const added=await tab();await added.command('Page.addScriptToEvaluateOnNewDocument',{source:pageRecorder});await added.command('Page.navigate',{url:url+'/'});await added.wait(launchable);tabs.push(added);}
   const open="window.__streams.filter(s=>s.readyState!==EventSource.CLOSED).length";
   const idleTabs=await Promise.all(tabs.map(t=>t.evaluate(open)));
   await check('with six tabs open on one unfinished turn, only the asking tab holds a stream',`${open}===1&&${JSON.stringify(idleTabs)}.every(n=>n===0)`,JSON.stringify(idleTabs));

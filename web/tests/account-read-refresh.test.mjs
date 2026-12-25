@@ -46,6 +46,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
   gasLocations:{reset(){locationResets++;}},parkLoan:{reset(){parkLoanResets++;}},transportTicket:{reset(){transportResets++;}},pointTraderMark:{reset(){pointResets++;}},curveMarks:{reset(){markResets++;}}};
  for(const name of views)
   context[name]={reset:noop,invalidate:noop,clear:noop};
+ const assistantResets=[];for(const name of ['assistant','ask'])context[name]={reset:()=>assistantResets.push(name)};
  let closeClears=0;
  context.closeDetails.clear=()=>closeClears++;
  for(const name of ['exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name),leave:()=>{}};
@@ -68,6 +69,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
   refreshing=context.openProfile().catch(error=>error.message);await flush();
   assert.equal(accessReads,2,'a changed permission list must enter identity refresh and await fresh access');
   assert.equal(roadmapShown,null,'the former desk roadmap must clear while fresh access is pending');
+  assert.deepEqual(assistantResets,['assistant','ask'],'the former conversation must clear while fresh access is pending');
   assert.equal(closeClears,1,'clear the previous close recording while fresh access is pending');
   assert.equal(perspectiveResets,1,'perspectives must release the previous account state before fresh access returns');
   assert.equal(locationResets,1);assert.equal(node('gas-locations-page').hidden,true);
@@ -97,9 +99,9 @@ test('permission refresh retires pending reads before temporarily clearing accou
 });
 
 // Opens a synthetic account whose reads are answered by hand, recording what each one's answer changes.
-async function opening(permissions=['ReadMarketData']){
+async function opening(permissions=['ReadMarketData'],arrived={}){
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},hidden:false,value:'',replaceChildren(){},closest(){return this;}});return nodes.get(id);};
- const noop=()=>{},asked=new Map(),applied=[];
+ const noop=()=>{},asked=new Map(),applied=[],forgotten=[];
  const api=path=>new Promise((resolve,reject)=>{assert.ok(!asked.has(path),`${path} is read once`);asked.set(path,{resolve,reject});});
  const context={api,startReads,currentProfile:'synthetic-reader',administrationScope:'synthetic-run:tenant:workspace',exampleId:'standard',permissions:[],marketGeneration:0,contextDirty:false,curveRead:undefined,pageRead:undefined,scheduleWorkspace:undefined,
   viewHistory:[],inspectedContexts:new Map(),lastListedBlotterViews:'',$:node,select:node,hostedPilot:false,openedLink:null,sidebarGroups:[],location:{hash:''},sessionStorage:{},closeSessionNames:new Map(),nativeCurveInspector:{element:{hidden:true}},
@@ -111,12 +113,15 @@ async function opening(permissions=['ReadMarketData']){
   perspectives:{reset:noop,landing:()=>null,async load(read){applied.push('perspectives '+(await read('perspectives/catalog')).length);}}};
  for(const name of ['schedulingRoadmap','forgetCurveQuery','forgetLastCloses','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
   context[name]=Object.assign(()=>{},{show:noop,reset:noop,start:noop,resetAll:noop});
+ for(const name of ['assistant','ask'])context[name]={reset(){forgotten.push(name);}};
+ Object.assign(context.ask,{leave:noop,async open(linked){applied.push(`Ask, ${linked?'':'not '}by a link`);}});
  for(const name of views)context[name]={reset:noop,invalidate:noop,clear:noop,contextChanged:noop,views:async()=>{}};
  context.savedPreferences=preferenceSession(api,noop);context.closeConventionDefaults=closeConventionProfile(api);
+ Object.assign(context,arrived);
  vm.createContext(context);vm.runInContext(await compiled(['cancelCurveRead','loadProfile','loadNavigation','loadCloseSessions','loadIdentity']),context);
  const opened=context.loadIdentity({profile:'synthetic-reader',permissions});
  await flush();
- return {asked,applied,opened};
+ return {asked,applied,opened,forgotten};
 }
 const openingReads=['close-sessions/catalog','close-sessions/choice','perspectives/catalog','settings/preferences','workspace/navigation'];
 
@@ -128,8 +133,18 @@ test('the reads that open an account start together, and their answers apply in 
  assert.deepEqual(applied,[],'nothing is shown before the preferences it is shown in');
  asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo',market:'gas',marketType:'futures'}}});
  await opened;
- assert.deepEqual(applied,['type futures','time zone Europe/Oslo','perspectives 1','curves synthetic_gas','market gas','close conventions 1','page market']);
+ assert.deepEqual(applied,['type futures','time zone Europe/Oslo','perspectives 1','curves synthetic_gas','market gas','close conventions 1','page market','Ask, not by a link']);
 });
+
+const answers={'close-sessions/choice':{session:'synthetic-close'},'close-sessions/catalog':{sessions:[{code:'synthetic-close',name:'Synthetic close',state:'published'}]},'workspace/navigation':{profile:'synthetic-reader',curveNames:[]},'perspectives/catalog':[],
+ 'settings/preferences':{ownerId:'synthetic-owner',current:{version:1,preferences:newPreferences('UTC')}}};
+for(const [name,arrived] of [['a reference address',{location:{hash:'#reference/units'},openReferenceAddress:async()=>{}}],['a risk address',{riskAddress:()=>'synthetic-run'}],['a page link',{openedLink:{page:'market',curve:'synthetic_gas'},selectLinkedClose:async()=>({kind:'none'}),selectCurve:async()=>{}}]])
+ test(`${name} opens its page in place of Ask`,async()=>{
+  const {asked,applied,opened}=await opening(undefined,arrived);
+  for(const [path,read] of asked)read.resolve(answers[path]);
+  await opened;
+  assert.equal(applied.at(-1),'Ask, by a link');
+ });
 
 test('an account asks only for what its permissions cover',async()=>{
  assert.deepEqual([...(await opening(['BookTrade'])).asked.keys()].sort(),['perspectives/catalog','settings/preferences']);
@@ -137,7 +152,8 @@ test('an account asks only for what its permissions cover',async()=>{
 });
 
 test('an opening that fails reports its first refusal and drops the answers it no longer needs',async()=>{
- const {asked,applied,opened}=await opening();
+ const {asked,applied,opened,forgotten}=await opening();
+ assert.deepEqual(forgotten,['assistant','ask'],'the last account’s conversation goes before anything of the next one is read');
  const refused=assert.rejects(opened,/^Error: Synthetic preferences refusal$/);
  asked.get('workspace/navigation').reject(Error('Synthetic directory refusal'));await flush();
  asked.get('settings/preferences').reject(Error('Synthetic preferences refusal'));await refused;

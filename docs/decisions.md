@@ -17473,3 +17473,27 @@ from contract fuel, evidence of an owner outage separate from operational
 availability, and settlement determinations separate from the current
 estimate. Report corrections by interval and charge without posting them.
 The saved delivery read leaves operating valuation and accounting unchanged.
+
+## D641 — Ask is the assistant panel opened over the whole workspace
+
+Decided on 2026-12-24. Implemented with migration 0572.
+
+An installation may make asking the first thing a person sees after sign-in. The
+assistant already has agent choice, consent, History, streaming, Stop, Retry and
+usage in one panel, which is a full-width sheet on narrow windows.
+
+- Ask is that panel opened full screen. **Traditional** returns to the workspace,
+  which stays loaded underneath, and **Ask** opens it again. No page is removed.
+- One versioned, audited record per workspace enables it and holds the suggested
+  questions, edited with `ManageAssistantPrompts`. No record means not enabled.
+  The page settings of D549 only narrow what the assistant may do, so they are not
+  used to turn something on.
+- The choice is remembered with the account's preferences. Preferences saved before
+  a choice stay valid without it, which reads as no choice made yet.
+- A link, reference address or risk address opens the page it names for that visit.
+
+Rejected: a separate Ask screen, which would need its own copy of the conversation
+and lose unsaved work and the selected close on each switch; and browser storage for
+the choice, which would not follow the account.
+
+[The Ask view contract](ask-view.md) gives the behaviour in full.

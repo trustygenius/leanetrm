@@ -201,6 +201,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_prompt_",StringComparison.Ordinal)=>(409,p.MessageText,"The prompt or request changed. Reload its current version or retry the same request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_setting_input"=>(422,p.MessageText,"Choose the application or a page, and give each setting as allow or deny."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_setting_",StringComparison.Ordinal)=>(409,p.MessageText,"The settings or request changed. Reload their current version or retry the same request."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText=="ask_view_input"||apiPath.StartsWithSegments("/api/settings/ai/ask-view")&&p.SqlState is "22P02" or "22P05"
+        =>(422,"ask_view_input","State whether Ask is enabled and give at most 8 different suggested questions, each one line of 1 to 200 characters."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText is "ask_view_conflict" or "ask_view_version_conflict"=>(409,p.MessageText,"The Ask settings or this request changed. Reload the current version or retry the same request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="proposal_not_ready"=>(409,p.MessageText,"Wait for the assistant answer to complete before reviewing this proposal."),
     // A missing or ended session is session_ended on the assistant's routes, which offer a reload; pages keep access_denied (§8).
     PreviewSessionEnded when apiPath.StartsWithSegments("/api/assistant") => (403,"session_ended",TurnStream.Refusal("session_ended")),
@@ -3502,6 +3505,10 @@ api.MapGet("/settings/ai/page-settings",(Func<HttpContext,Task<IResult>>)(c=>Loc
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Directory(connection,ct)),c.RequestAborted))));
 api.MapPost("/settings/ai/page-settings/save",(HttpContext c,SavePageSettingRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Save(connection,body,ct)),c.RequestAborted)));
+api.MapGet("/settings/ai/ask-view",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AskView.Directory(connection,ct)),c.RequestAborted))));
+api.MapPost("/settings/ai/ask-view/save",(HttpContext c,SaveAskViewRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AskView.Save(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/settings/ai/agents/create",(HttpContext c,CreateAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Create(connection,body,ct),control:true));
 api.MapPost("/settings/ai/agents/save-operating-role",(HttpContext c,SaveAgentOperatingRoleRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.SaveOperatingRole(connection,body,ct)));
 api.MapPost("/settings/ai/agents/publish",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Publish(connection,body,ct),control:true));
@@ -3517,6 +3524,8 @@ Task<IResult> GrantCommand(HttpContext c,string? permission,Func<NpgsqlConnectio
 });
 api.MapGet("/assistant/agents",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
     database.WithIdentity(Profile(session),"UseAgents",async(connection,ct)=>Results.Ok(await AgentGrants.Usable(connection,ct)),c.RequestAborted))));
+api.MapGet("/assistant/ask-view",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"UseAgents",async(connection,ct)=>Results.Ok(await AskView.Current(connection,ct)),c.RequestAborted))));
 api.MapGet("/assistant/grants",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
     database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await AgentGrants.Grants(connection,ct)),c.RequestAborted))));
 // A workspace's grants, read-only, for those who administer its access: the database also requires ManageIdentities
