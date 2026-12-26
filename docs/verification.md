@@ -155,6 +155,152 @@ once per endpoint, and its cost on a large book was not measured. A funded
 physical futures option was not valued by a check; its timing follows from the
 same declarations as the cash option's.
 
+## FX fixing corrections and the FX markets page (`public/fx-fixing-corrections`)
+
+Rebased on 26 December 2026 onto `master` at `a249fe5c`, where the scheduled FX
+cash receipt fix has merged (pull request #657) with the same synthetic EUR/USD
+definitions and rate-curve fixture this change added, which this change now
+reuses. Two adjustments: that fix's receipt check accepts the fixing release this
+check has already recorded and corrected, and records its Friday close on a
+synthetic session of its own, because recording it on the seeded 16:00 session
+replaced the Friday close and the FX markets browser flow then found no initial
+2020-12-18 frame ("Cannot read properties of undefined (reading 'id')"). Then:
+the FX workspace check with the browser flow (exit 0, 121 `PASS` lines, the
+receipt check and migration 0574's guard included, 15 of 15 in the browser), the
+populated upgrade checks `tools/check_fx_cash_fixing_upgrade.py` and
+`tools/check_fx_and_regional_upgrade.py`, `tests/test_check_all.py` and
+`tests/test_feature_video.py`, decision-number uniqueness, migration identity,
+frozen migrations (574 contiguous), module boundaries, the documentation tests,
+and ruff and ty on the changed definition.
+
+Rebased again on 26 December 2026 directly onto `master` at `67a8cc06`, without
+the endpoint FX timing change, which is under review separately. The checks
+listed in the next paragraph that ran on this commit were re-run on it; the
+records below that name the endpoint FX timing change describe the earlier base.
+
+Rebased on 26 December 2026 with the endpoint FX timing change onto `master` at
+`67a8cc06`, where the scheduled FX cash fixing change has merged (pull request
+#656) with the same tree as before, so the code is unchanged. Decision-number
+uniqueness, migration identity, frozen migrations (574 contiguous), module
+boundaries and the documentation tests were re-run on the rebased commit.
+
+Re-verified on 25 December 2026 on branch `public/fx-fixing-corrections`, one
+commit over the endpoint FX timing change (pending review and merge; `master`
+at `23757873`), where migration 0557 belongs to another change: the migration
+is renumbered `0574_fx_fixing_corrections.sql`, with the FX workspace check's
+guard step, and supports upgrading from migration 0573 with no intermediate
+stop; the earlier records below name it 0574 (0557 or 0556 on the branches
+they ran on). With PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5`,
+Python `3.13.18` and Chrome for Testing `158.0.8127.88`, against isolated
+disposable PostgreSQL 19 clusters with 574 migrations and synthetic data: the
+FX workspace check with the browser flow (exit 0, 120 `PASS` lines, 15 of 15 in
+the browser, migration 0574's guard included), the volatility surface
+valuation check (exit 0, 143 `PASS` lines), the populated upgrade checks
+`tools/check_fx_cash_fixing_upgrade.py` and `tools/check_fx_and_regional_upgrade.py`
+(exit 0), `npx tsc --noEmit` and `node --test` of
+`tests/fx-workspace-browser.test.mjs` and `tests/pnl-view-browser.test.mjs`
+(63 of 63), `tests/test_check_all.py` and `tests/test_feature_video.py`,
+documentation tests, decision-number uniqueness, migration identity, frozen
+migrations (574 contiguous) and module boundaries. The rest of the web suite,
+the recording and `tools/check_all.py` as a whole were not run in that pass.
+
+Re-verified on 19 December 2026 on branch `public/fx-fixing-corrections`, one
+commit over the endpoint FX timing change (pending review and merge; `master`
+at `f91d05ee`), with PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5`,
+Python `3.13.18` and Chrome for Testing `158.0.8127.88`, against isolated
+disposable PostgreSQL 19 clusters with 557 migrations and synthetic data. On
+this stack the CIP curve table also has the Cash fixing column of D642, and the
+page test then found that the grid drew eight of its nine columns, leaving out
+Latest fixing, because it named only eight column keys; the curve table now
+names all nine, and the page test and browser flow expect them and both
+definition revisions of the page test's fixture. Checks run: the FX workspace
+check with the browser flow (`tools/run_preview.py --check --fx-workspace-check
+--browser-check`, exit 0, 120 `PASS` lines, 15 of 15 in the browser, migration
+0574's guard included), the volatility surface valuation check
+(`--vol-surface-valuation-check`, exit 0, 143 `PASS` lines, including the read
+under statistics that predate the catalog), the populated upgrade checks
+`tools/check_fx_cash_fixing_upgrade.py` and `tools/check_fx_and_regional_upgrade.py`
+against the changed `dated_curve` fixture (exit 0), `npx tsc --noEmit` and
+`node --test` of `tests/fx-workspace-browser.test.mjs` and
+`tests/pnl-view-browser.test.mjs` (62 of 62), `tests/test_check_all.py` and
+`tests/test_feature_video.py`, decision-number uniqueness, migration identity,
+frozen migrations (557 contiguous), module boundaries, and ruff and ty on the
+changed definitions. The rest of the web suite, the recording and
+`tools/check_all.py` as a whole were not run in that pass.
+
+Verified on 19 December 2026 on `claude/exciting-curie-dd5mfl`, the source
+branch on the public fork before consolidation (over `master` at `ea89e118`;
+the migration was numbered 0556 there and is named by its number here, 0574), on Ubuntu 24.04.5 (x86_64,
+4 cores) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`
+(`24.22.0` for the recorder and `tools/check_all.py`), Python `3.13.18`, Chrome
+for Testing `158.0.8127.88`, ffmpeg `6.1.1` and the `uv`-locked `ruff 0.17.6`
+and `ty 1.0.0`. Commands ran as root inside an unprivileged user namespace
+(`unshare --user --map-user=1000 --map-group=1000`), against isolated
+disposable PostgreSQL 19 clusters with 556 migrations and synthetic data.
+Nothing below ran on a GitHub runner.
+
+The FX workspace check's fixture now defines a synthetic EUR/USD CIP curve,
+`fx_eur_usd`, with its own EUR rate curve and spot series, so that a fixing can
+be recorded and its form shown on the real page. Recording one found two
+defects, described under
+[write forms and fixing corrections](fx-reporting-design.md#fx-markets-workspace-write-forms-and-fixing-corrections):
+a correction of a fixing failed in the database, and every FX workspace table
+drew one column for each of its rows.
+
+| Check | Result |
+|---|---|
+| FX workspace page test before the table change (`node --test web/tests/fx-workspace-browser.test.mjs`, `master`'s `web/src/fx-workspace.ts`) | The two new tests failed: each table showed only as many of its columns as it had rows, and keyed its rows by position; a dated cash projection of two items given the same name showed both items under two Item columns and none of the others. The four existing tests passed. |
+| The same with the change | 6 of 6 passed. |
+| FX workspace acceptance check with the curve, before migration 0574 (`tools/run_preview.py --check --fx-workspace-check`) | Failed as intended at the correction: the fixing was recorded, replayed and refused for a changed body under its request, and the correction answered 500 with SQLSTATE `42702` from `security.record_fx_fixing`. The stated-writes section passed first. |
+| The same with migration 0574 and the browser flow (`--no-build --check --fx-workspace-check --browser-check`) | Passed (exit 0). Migration 0574 refuses each changed definition, configuration, owner or grant of the function it replaces, under any caller search path. Over HTTP: the viewer's, editor's and approver's reads state exactly the writes each holds, and every write endpoint a person lacks answers 403 `access_denied`; the editor's fixing for an unknown curve is refused (403 `fx_fixing_source`); the editor records the synthetic fixing; a replay returns the first outcome; a changed body under the same request is refused (409 `fx_fixing_request_conflict`), as is another value for the same source revision under a new request (409 `fx_fixing_conflict`); the correction is a new revision of the same release, listed first, and absent at a knowledge cutoff taken before it; the same fact under a new request returns it unchanged; a correction naming another source event is refused (422 `fx_fixing_lineage`) and records nothing. The existing table, historical context, conversion, dated cash, discount default, Blotter, risk, FX hedge and recorded-close sections pass. In the browser, 15 of 15: for each of the three people the page is on screen and named in the status line, and the CIP curve table shows its eight columns with the EUR/USD row keyed by its curve; Record or revise FX table and Record fixing release, on the EUR/USD curve, are offered to the editor alone, and Set currency discount default to the approver alone. |
+| Recording of the flow (`tools/record_feature_video.py --flow fx-markets`, Node `24.22.0`) | Recorded, 49.5 seconds; the same 15 browser checks passed. The recorder adds the check's FX definitions to its standard fixture. In the recording the editor is offered Record fixing release on the EUR/USD curve, and the viewer and approver see the same curve without it; the curve table shows all eight of its columns. |
+| Frontend tests (`npm --prefix web test`) | 3,137 of 3,147 passed. The 10 failures are typed day-quantity tests of `web/tests/deal-ticket-browser.test.mjs`; that file fails the same 10 of its 27 tests against `master`'s frontend in this environment, and the only frontend file this branch changes is `web/src/fx-workspace.ts`. |
+| Tooling unit tests (`python3 -m unittest discover -s tests -p "test_*.py"`) | 516 passed. |
+| Repository checks: the CI repository group (`tools/check_all.py --group repository`), frozen migrations (`tools/check_frozen_migrations.py --allow-shallow`) and module boundaries (`tools/check_module_boundaries.py`) | Passed; 556 contiguous migrations. |
+| Lint and types (`uv run --locked ruff check`, ranged `ruff format`, `ty check`) | The new and changed definitions of `tools/check_fx_workspace.py` and `dated_curve` in `tools/rate_curve_fixture.py`, and the changed lines of `tools/run_preview.py`, `tools/check_all.py`, `tests/test_check_all.py` and `tools/record_feature_video.py`, report nothing; `ty` passes the two fixture files in full. |
+| Independent adversarial review, by reading the code | Recomputed the 0574 guard's digest from the 0520 body, confirmed the replacement differs only in the renamed variable, that no later migration changes the function and that each tamper case trips the guard, and found nothing lost from `master`'s FX assertions. It found that no browser check looked at a table's columns with real data, that the record of `master`'s dated cash failure was wrong, and four imprecise documentation statements; all are resolved here. It also noted a narrow autovacuum race in the volatility statistics step, below. |
+
+The ordinary preview defines no CIP curve, so outside this check and its
+recording the fixing form is offered to nobody. The browser flow submits no
+form. Nothing ran through hosted sign-in.
+
+## Volatility surface reads under statistics that predate the catalog
+
+Verified on 19 December 2026 on `claude/exciting-curie-dd5mfl`, the source
+branch on the public fork before consolidation (over `master` at `ea89e118`), in the environment of the
+record above, against isolated disposable PostgreSQL 19 clusters and synthetic
+data. Nothing below ran on a GitHub runner.
+
+Migration `0545` plans `security.vol_surface_inputs_revised` generically (see
+[stored surface revised-input read](#stored-surface-revised-input-read--2026-12-16)).
+`tools/check_vol_surface_inputs_revised.py` leaves the failure of the earlier
+function under statistics gathered before the catalog's rows to the valuation
+preview, which met it only when its first read ran before autovacuum analyzed
+the loaded tables, as hosted CI's did on 16 December. The valuation check now
+makes its first surface read inside `statistics_predating_catalog`, which recreates, for the
+three catalog-keyed tables the function's revised-input join reads, statistics
+that list the other catalogs'
+`catalog_id` values but not this catalog's, with those catalogs' row counts and
+pages; a table holding only this catalog's rows is cleared to never analyzed. It
+disables autovacuum on the three tables for the read, asserts that each restore
+applied and that the statistics are unchanged after the read, then analyzes the
+tables and restores their options.
+
+| Check | Result |
+|---|---|
+| The valuation check without migration `0545`, from a copy of the tree (`tools/run_preview.py --no-build --check --vol-surface-valuation-check`) | Failed as intended at the first surface read: 503 `request_cancelled`, SQLSTATE `57014`. Every earlier step passed. |
+| The same with migration `0545`, on the branch | Passed (exit 0), 143 checks, including the read under recreated statistics and the later revised-input refusal `vol_surface_stale`. |
+| The CI risk group (`tools/check_all.py --group risk --jobs 2`, Node `24.22.0`) | Passed (exit 0): 27 checks in two lanes in 1,652 s. The surface lane took 371 s, including the read under recreated statistics. |
+| Lint and types | `statistics_predating_catalog` and the changed lines of `tools/check_vol_surface_valuation_api.py` report nothing in `ruff check`, ranged `ruff format` and `ty check`. |
+
+The step replaces only the row count, pages and `catalog_id` frequencies of
+tables holding other catalogs' rows, and clears a table holding only this
+catalog's rows; other columns keep their current statistics, and `catalog_id`
+loses its correlation. It is one statistics state at preview scale, for one
+statement of the read. An autovacuum worker that had already decided to analyze
+one of the tables just before the step disabled it could still analyze it
+during the read; the step's assertions would then fail the check, not pass it.
+
 ## Scheduled FX cash receipts state their own business day (`fix/fx-receipt-profile-cache` branch)
 
 Verified on 25 December 2026 on branch `fix/fx-receipt-profile-cache` over

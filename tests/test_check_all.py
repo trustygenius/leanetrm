@@ -1096,6 +1096,8 @@ class CheckAllTests(unittest.TestCase):
                 1 if group in ("all", "portfolio") else 0,
                 group,
             )
+            # The FX markets page is checked in a browser with the workspace's HTTP checks.
+            self.assertTrue(all("--browser-check" in c for c in http_fx), group)
 
     def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self) -> None:
         expected = [

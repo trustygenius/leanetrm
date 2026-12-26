@@ -55,6 +55,9 @@ Implemented (merged on `master` via PR #531 and PR #554):
   `fxValuation`, Trading P&L table-backed `fx` selection, and Portfolio Risk
   `reportingFx` + `fxValuation` + `fxBumps` (`FxPortfolioRisk` base/up/down
   repricing producing exact FX Delta and non-zero inverse-pair FX Gamma).
+  Fixing corrections and the workspace tables' columns are corrected on branch
+  `public/fx-fixing-corrections` (pending review and merge); see
+  [write forms and fixing corrections](#fx-markets-workspace-write-forms-and-fixing-corrections).
 
 Remaining open: population replay, database/report adapter for `FxDatedCash`,
 cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
@@ -108,6 +111,61 @@ Known gaps in reporting-currency P&L, recorded with D608:
   recorded commissions, against a database, and none produces a listed earlier
   flow; the source-state rule and the listing are covered by domain and API
   checks only.
+
+## FX markets workspace: write forms and fixing corrections
+
+`GET /api/fx/workspace` states, under `permissions`, which of the three write
+forms **Markets → FX markets** offers the person reading it:
+
+| Flag | Form | Permission | Endpoint that enforces it |
+| --- | --- | --- | --- |
+| `canWriteTables` | Record or revise FX table | `WriteMarketDefinitions` | `POST /api/fx/tables/save` |
+| `canImportFixings` | Record fixing release, on a selected CIP curve | `ImportObservations` | `POST /api/fx/fixings/record` |
+| `canSealDefaults` | Set currency discount default | `SealMarketDefinitions` | `POST /api/fx/currency-discount-defaults` |
+
+A flag is true only in a working read: the session has no selected market
+context or live pin, the read asks for current knowledge, and the person holds
+the permission. The flags only choose what is drawn. Each endpoint requires its
+own permission, answers `403` to a caller without it, and answers
+`historical_read_only` to a session that views a selected market context.
+
+On branch `public/fx-fixing-corrections` (pending review and merge; see
+[verification](verification.md#fx-fixing-corrections-and-the-fx-markets-page-publicfx-fixing-corrections)),
+recording a fixing on a synthetic CIP curve found two defects, both corrected:
+
+- `security.record_fx_fixing` (0520) refused every correction of a fixing,
+  because the variable holding the corrected observation is named like a column
+  of `market_data.observations`, which PL/pgSQL reports as an ambiguous column
+  reference. Migration 0574 renames the variable and changes nothing else. A
+  correction keeps the source event, curve, anchor and original publication
+  time of the fixing it corrects, names it in `correctsObservationId` with a
+  new `sourceRevisionId`, and is a new revision of the same release
+  (`firstObservationId`), visible only from its own knowledge time.
+- Each of the page's tables (FX tables and their rates, CIP curves, fixings,
+  discount defaults and dated cash) passed its rows' identities where the
+  shared table takes its column identities, so it drew one column per row: a
+  single curve showed only its name, two fixings only their anchor and
+  published times. The tables now name their columns, and their rows by the
+  record each shows. Dated cash rows stay keyed by position: their item names
+  are typed by the person and need not differ.
+
+Remaining:
+
+- The fixing form is drawn for a selected CIP curve, and only the FX workspace
+  check's fixture (`tools/check_fx_workspace.py`, which the `fx-markets`
+  recording also uses) defines one: the synthetic EUR/USD curve `fx_eur_usd`.
+  The ordinary preview defines none, so there it offers the fixing form to
+  nobody.
+- The browser acceptance flow shows which forms each person is offered and the
+  CIP curve table's columns. It submits none: saving is checked over HTTP, and
+  the other tables' columns and the forms' saves by the page's own test against
+  a supplied workspace read.
+- With no market snapshot selected in the header the page reads today's UTC
+  date, because `GET /api/fx/workspace` takes that date when it is given neither
+  a snapshot nor `effectiveOn`. The synthetic preview has no catalogue
+  publication for today, so the page then shows the read's refusal and no
+  workspace.
+  The browser flow selects the 18 December 2020 snapshot first.
 
 ## Value basis and first consumers
 

@@ -1342,6 +1342,24 @@ grants.
   post-upgrade writes, restore the pre-upgrade backup rather than editing schema
   objects in place.
 
+### FX fixing corrections schema release (0574, D552)
+
+Migration `0574_fx_fixing_corrections.sql` (`-- module: core`) upgrades directly
+from migration `0573` with no intermediate stop and no stored business-data
+conversion. It replaces `security.record_fx_fixing(uuid, jsonb)`, which backs
+`POST /api/fx/fixings/record`, so that a correction of an FX fixing can be
+recorded: the `0520` function refused every correction as an ambiguous column
+reference. Before replacing it, the migration refuses unless the installed
+function is exactly the one `0520` installed (body digest, language, owner,
+`SECURITY DEFINER`, volatility, parallel safety, strictness, configuration,
+argument names and locale-independent `COLLATE "C"` ACLs). Its inputs,
+outcomes, stored commands, replay and authorization are unchanged; existing
+fixings, releases and commands are untouched. If the guard refuses, the
+installation has a changed function: restore it from the `0520` definition or
+investigate the change before applying `0574`. Apply it with the matching API
+release image; to revert before accepting post-upgrade writes, restore the
+pre-upgrade backup rather than editing schema objects in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves
