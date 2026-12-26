@@ -1849,6 +1849,134 @@ def run_checks(
         flush=True,
     )
 
+    # 12. D220: a node with two visible DA sources leaves only its own position unvalued; explicit runs refuse to choose one
+    editor.call(
+        "iso/nodes/save",
+        {
+            "requestId": str(uuid4()),
+            "networkModelId": pjm_model["id"],
+            "nodes": [
+                {
+                    "nodeCode": "NODE_E",
+                    "externalNodeId": "50005",
+                    "displayName": "PJM Node E",
+                    "nodeKind": "hub",
+                    "activeFrom": "2026-06-01",
+                }
+            ],
+        },
+    )
+    node_e = next(
+        n["id"]
+        for n in trader.call(
+            f"iso/ftr/catalog?referenceCatalogId={ref_cat}&referenceRevisionId={ref_rev}"
+        )["nodes"]
+        if n["nodeCode"] == "NODE_E"
+    )
+    da_source = {
+        "nodeId": node_e,
+        "isoReferenceCatalogId": ref_cat,
+        "isoReferenceRevisionId": ref_rev,
+        "provider": "PJM",
+        "dataset": "da_hrl_lmps",
+        "market": "DA",
+        "intervalMinutes": 60,
+        "seriesRole": "da_hourly_lmp",
+    }
+    editor.call("iso/lmp/sources/save", {**da_source, "requestId": str(uuid4())})
+    two_source = trader.call(
+        "iso/ftr/book",
+        {
+            **t1_req,
+            "requestId": str(uuid4()),
+            "bookId": book2_id,
+            "sinkNodeId": node_e,
+            "mwQuantity": "5",
+            "periods": _pjm_period("pjm_node_a_cong", "pjm_node_d_cong"),
+            "memo": "Synthetic PJM A->E Book 2",
+        },
+    )
+
+    # Book 2 holds no other unvalued position, so its risk runs until the second source is saved
+    def _book2_risk() -> dict[str, Any]:
+        read = risk_client.call(
+            "trading/blotter", {"context": ws_ctx, "view": TRADES_VIEW}
+        )
+        return {
+            **risk_req,
+            "context": {**retained_ctx, "contextId": read["context"]["contextId"]},
+            "bookIds": [book2_id],
+        }
+
+    one_source_risk = _book2_risk()
+    risk_client.call("portfolio/risk", one_source_risk)
+    editor.call(
+        "iso/lmp/sources/save",
+        {
+            **da_source,
+            "requestId": str(uuid4()),
+            "provider": "OPERATOR_FILE",
+            "dataset": "da_second",
+        },
+    )
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    assert (
+        rows[two_source["tradeId"]]["unavailableReason"],
+        rows[two_source["tradeId"]]["presentValue"],
+    ) == ("iso_ftr_da_source_ambiguous", None), rows[two_source["tradeId"]]
+    assert rows[unmarked["tradeId"]]["unavailableReason"] == "iso_ftr_mta_missing", (
+        rows[unmarked["tradeId"]]
+    )
+    for booked, value in ((t1, 13200), (t2, 7920), (t3_bc, 22880), (t4_cd, 5280)):
+        assert rows[booked["tradeId"]]["unavailableReason"] is None
+        assert _exact(rows[booked["tradeId"]]["presentValue"]) == value
+    assert report["unvaluedPositions"] == 2, report["unvaluedPositions"]
+
+    # A view from before the second source knows only one: (8.50 - 2.50 - 2.00) * 352 * 5 = 7040
+    earlier = risk_client.call(
+        "trading/blotter",
+        {"context": one_source_risk["context"], "view": TRADES_VIEW},
+    )
+    earlier_row = next(
+        h for h in earlier["holdings"] if h["tradeId"] == two_source["tradeId"]
+    )
+    assert _exact(earlier_row["presentValue"]) == Fraction(7040), earlier_row
+
+    detail = trader.call(f"iso/ftr/trades/{two_source['tradeId']}?snapshotId={snap_id}")
+    assert (detail["valuation"], detail["valuationError"]) == (
+        None,
+        "Multiple visible day-ahead hourly LMP sources match this pricing node.",
+    ), detail
+    two_source_risk = _book2_risk()
+    for path, body in (
+        ("portfolio/risk", two_source_risk),
+        (
+            "portfolio/risk/jobs",
+            {"requestId": str(uuid4()), "request": two_source_risk},
+        ),
+    ):
+        refused = risk_client.call(path, body, expected=422)
+        assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    refused = trader.call(
+        "iso/ftr/funding/determine",
+        {**det_req, "requestId": str(uuid4())},
+        expected=422,
+    )
+    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    print(
+        "PASS ISO FTR two DA sources on one node: only its position is unvalued, and trade valuation, risk and funding refuse to choose a source",
+        flush=True,
+    )
+
 
 def run_upgrade_check() -> None:
     """Verify live PostgreSQL 19 migration upgrade from 0526 -> 0527 on a populated database."""
