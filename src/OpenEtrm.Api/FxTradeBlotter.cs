@@ -33,13 +33,16 @@ internal static class FxTradeBlotter
         public async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation] CancellationToken ct)
         {
             if (positions.IsEmpty) yield break;
-            var (values, unavailable) = await FxTradePortfolio.EvaluateForBlotter(connection, database, data, frame, positions, fxValuation, ct);
+            var (values, timings, unavailable) = await FxTradePortfolio.EvaluateForBlotter(connection, database, data, frame, positions, fxValuation, ct);
             foreach (var position in positions)
             {
                 var row = position.Holding();
                 var key = (position.Trade, position.Binding);
                 if (values.TryGetValue(key, out var pv))
+                {
                     row["presentValue"] = pv.ToExactString();
+                    if (timings.TryGetValue(key, out var timing)) TradingBlotter.StateDiscountTiming(row, timing);
+                }
                 else if (unavailable.TryGetValue(key, out var reason))
                     row["unavailableReason"] = reason;
                 else

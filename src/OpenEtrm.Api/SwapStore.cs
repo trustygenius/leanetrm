@@ -696,7 +696,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
     calculate=cancellation=>
     {
      if(lifecycle is null)return new(null,null,reason,"Active",null);
-     try{var value=lifecycle.Calculate(cancellation);return new(Exact(value.Value.RemainingValue),null,null,"Active",LifecycleValue(value.Value));}
+     try{var value=lifecycle.Calculate(cancellation);return new(Exact(value.Value.RemainingValue),null,null,"Active",LifecycleValue(value.Value),lifecycle.DiscountTiming());}
      catch(MarketDataException error)when(ValuationStatus.PositionSpecific(error)){return new(null,null,error.Code,"Active",null);}
     };
    }
@@ -723,7 +723,8 @@ public sealed partial class SwapStore(PreviewDatabase database)
     {
      var unit=scheduled.Value.Value(cancellation);
      var value=unit.Value?.Scale(new Quantity(ExactDecimal.Parse(Required(terms.Quantity)),instrument.UnitQuantity.Specification));
-     return value is null?new(null,null,unit.Reason,"Projection",null):new(Exact(value.ExactPresentValue),null,null,"Projection",null);
+     return value is null?new(null,null,unit.Reason,"Projection",null):
+      new(Exact(value.ExactPresentValue),null,null,"Projection",null,Timing(instrument,unit.Value!));
     };
    }
    else
@@ -748,20 +749,27 @@ public sealed partial class SwapStore(PreviewDatabase database)
      if(unitValue.Instrument.InstrumentId!=id)throw Error("instrument_identity","Equivalent retained terms cannot silently replace an exact published instrument identity.");
      var value=Scale(unitValue,terms);ValidateProjections(value,row);
      // A mark is the floating side's one reset price; an averaged side has several and so no mark.
-     return new(Exact(value.ExactPresentValue),value.Sides[1].Payments[0].Cashflow.Prices is {Length:1} resets?resets[0].ExactPrice:null,null,"Projection",null);
+     return new(Exact(value.ExactPresentValue),value.Sides[1].Payments[0].Cashflow.Prices is {Length:1} resets?resets[0].ExactPrice:null,null,"Projection",null,
+      Timing(instrument,unitValue));
     };
    }
    work.Valuations=values.Count+scheduledValues.Count+bindingValuations;
    yield return cancellation=>
    {
     var held=calculate(cancellation);
-    return new(JsonNode.Parse(HoldingRow(source,row,book,terms,instrument,held).GetRawText())!.AsObject(),row,held.Reason);
+    var holding=JsonNode.Parse(HoldingRow(source,row,book,terms,instrument,held).GetRawText())!.AsObject();
+    if(held.Timing is {} timing)TradingBlotter.StateDiscountTiming(holding,timing);
+    return new(holding,row,held.Reason);
    };
   }
  }
  // What a held swap's valuation at the close states: its value, its mark when it has one curve price, or the position-specific
  // reason the close cannot value it; whether it is valued as a projection or by its settlement lifecycle, and that lifecycle's measures.
- private sealed record HeldValue(string? PresentValue,ExactUnitPrice? Mark,string? Reason,string Settlement,object? Lifecycle);
+ // A swap booked with discounting declares a current present value and states the timing its valuation's factors
+ // discounted on, whether it is valued as a projection or by its settlement lifecycle.
+ private sealed record HeldValue(string? PresentValue,ExactUnitPrice? Mark,string? Reason,string Settlement,object? Lifecycle,ValuationDiscountTiming? Timing=null);
+ private static ValuationDiscountTiming? Timing(SidedInstrument instrument,FinancialSwapEvaluation unit)=>
+  instrument is FinancialSwapInstrument{Discounting:true} or ScheduledFinancialSwap{Discounting:true} or CrossCommodityScheduledSwap{Discounting:true}?RiskEngine.DiscountTiming(unit.Instrument):null;
  // A held swap's Blotter row: its booked facts from its retained terms and resolved instrument, and what its valuation states.
  // A scheduled swap states no single quantity or mark, a fixed price only when every fixed period shares it, its delivery as the
  // envelope of its periods and, when its periods project from several curves, those markets together. A swap valued by its

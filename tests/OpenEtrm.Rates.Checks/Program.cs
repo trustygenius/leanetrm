@@ -11,6 +11,8 @@ if(args is ["--lifecycle-currency"]){LifecycleCurrencyChecks.Run();return;}
 if(args is ["--fx-curves"]){FxForwardCurveChecks.Run();return;}
 if(args is ["--fx-pnl"]){FxPnlChecks.Run();return;}
 if(args is ["--fx-cash"]){FxDatedCashChecks.Run();return;}
+if(args is ["--fx-date-basis"]){FxDateBasisChecks.Run();return;}
+if(args is ["--discount-timing"]){ValuationDiscountTimingChecks.Run();return;}
 if(args is ["--fx-fees"]){FxCommissionChecks.Run();return;}
 if(args is ["--fx-futures-lifecycle"]){FxFuturesLifecycleChecks.Run();return;}
 if(args is ["--fx-paths"]){FxPathChecks.Run();return;}
@@ -28,6 +30,8 @@ passed+=OptionClockResolutionChecks.Run();
 passed+=FxForwardCurveChecks.Run();
 passed+=FxPnlChecks.Run();
 passed+=FxDatedCashChecks.Run();
+passed+=FxDateBasisChecks.Run();
+passed+=ValuationDiscountTimingChecks.Run();
 passed+=FxCommissionChecks.Run();
 passed+=FxFuturesLifecycleChecks.Run();
 passed+=FxPathChecks.Run();

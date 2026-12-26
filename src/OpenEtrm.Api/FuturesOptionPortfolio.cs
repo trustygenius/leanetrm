@@ -399,8 +399,9 @@ internal static class FuturesOptionPortfolio
             policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),ct,latticeCache);
 
     // The Blotter's base values of the held option and premium bindings, by trade and binding, through the same connected
-    // valuation a portfolio risk run uses, under the option policy its convention states.
-    internal static async Task<(FuturesOptionMarket Market,ImmutableDictionary<(Guid Trade,Guid Binding),ExactMoney> Values)> Values(NpgsqlConnection connection,
+    // valuation a portfolio risk run uses, under the option policy its convention states, with the discount timing that
+    // valuation states for each binding that declares a current present value.
+    internal static async Task<(FuturesOptionMarket Market,ImmutableDictionary<(Guid Trade,Guid Binding),ExactMoney> Values,ImmutableDictionary<(Guid Trade,Guid Binding),ValuationDiscountTiming> Timings)> Values(NpgsqlConnection connection,
         PreviewDatabase database,PreviewData data,InputFrame frame,ImmutableArray<FuturesOptionPosition> positions,CancellationToken ct)
     {
         var prepared=await PrepareValues(connection,database,data,frame,positions,ct);
@@ -417,16 +418,17 @@ internal static class FuturesOptionPortfolio
         return new(context,snapshot,await PrepareCalculation(connection,database.Manifest.CatalogId,data,frame,snapshot,positions,FuturesOptionValuationPolicy.Release2,ct,workers));
     }
 
-    internal static async Task<(FuturesOptionMarket Market,ImmutableDictionary<(Guid Trade,Guid Binding),ExactMoney> Values)> CompleteValues(NpgsqlConnection connection,
+    internal static async Task<(FuturesOptionMarket Market,ImmutableDictionary<(Guid Trade,Guid Binding),ExactMoney> Values,ImmutableDictionary<(Guid Trade,Guid Binding),ValuationDiscountTiming> Timings)> CompleteValues(NpgsqlConnection connection,
         PreviewDatabase database,PreviewData data,InputFrame frame,ImmutableArray<FuturesOptionPosition> positions,PreparedValues inputs,FuturesOptionMarket market,CancellationToken ct)
     {
         var (context,snapshot,_)=inputs;
-        if(market.Portfolio(positions) is not {} portfolio)return(market,ImmutableDictionary<(Guid,Guid),ExactMoney>.Empty);
+        if(market.Portfolio(positions) is not {} portfolio)return(market,ImmutableDictionary<(Guid,Guid),ExactMoney>.Empty,ImmutableDictionary<(Guid,Guid),ValuationDiscountTiming>.Empty);
         var dependencies=portfolio.Declare(snapshot).SelectMany(c=>c.Dependencies).Distinct().ToImmutableArray();
         var prepared=await CustomCurves.PrepareMarket(connection,database,data,frame,snapshot,context,portfolio.Instruments,dependencies,
             CustomCurves.MarketPreparation.ValuationDependencies,ct);
-        var run=RiskEngine.CalculateExact(RiskEngine.PrepareConnected(prepared.Valuation,prepared.Bindings,[portfolio],prepared.Authority,ct),
-            [],RiskEngine.ExactNumericalPolicy,ct,RiskDetail.Holdings);
-        return(market,run.Groups.Single().BasePositions.ToImmutableDictionary(p=>(p.TradeId,p.BindingId),p=>p.Value));
+        var connected=RiskEngine.PrepareConnected(prepared.Valuation,prepared.Bindings,[portfolio],prepared.Authority,ct);
+        var run=RiskEngine.CalculateExact(connected,[],RiskEngine.ExactNumericalPolicy,ct,RiskDetail.Holdings);
+        return(market,run.Groups.Single().BasePositions.ToImmutableDictionary(p=>(p.TradeId,p.BindingId),p=>p.Value),
+            RiskEngine.DiscountTimings(connected,ct).ToImmutableDictionary(p=>(p.Key.TradeId,p.Key.BindingId),p=>p.Value));
     }
 }

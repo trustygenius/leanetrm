@@ -850,6 +850,8 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     disc_blotter=c.call('trading/blotter',dict(context={**settlement_context,'convention':'trading_workspace_v1'},
         view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
     disc_held=next(h for h in disc_blotter['holdings'] if h['tradeId']==discounted_saved['tradeId'])
+    # Valued by its lifecycle, it states the timing its currency default discounts its remaining payments on (D643).
+    assert disc_held['settlement']=='Active' and disc_held.get('discountTiming')=='utc_date',disc_held
     check_lifecycle_swap(c,partial['id'],discounted_saved,blotter_pv=disc_held['presentValue'],
         expected_total_pv=disc_expected_total,
         expected_rows={

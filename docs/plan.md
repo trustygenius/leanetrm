@@ -455,18 +455,31 @@ qualification.
 endpoints recognize unchanged, lists earlier cash with no readable rate on stated
 evidence and states a corrected opening rate within gross P&L.
 [D642](decisions.md#d642--scheduled-fx-cash-fixing-at-the-anchor) (implemented
-on branch `public/fx-cash-fixing-anchor`, stacked on D608, pending review and merge)
+and merged)
 adds the cash fixing `fx_scheduled_final_mid_v2`, so that cash and a holding at
 one instant read one rate, with migration 0573 and its upgrade check; version 1
 stays a supported earlier version. Open after it: an interface that authors FX
 curve definitions, whether a new definition revision may still name version 1,
 a way to carry an FX history across the definition revision that adopts version
 2 (a report spanning the adoption has no consolidated total), and stating the
-cash fixing policy on the P&L report itself. Selected by the owner and not yet implemented: a rate on the date basis of
-date-discounted values. The FX
+cash fixing policy on the P&L report itself.
+[D643](decisions.md#d643--endpoint-fx-rate-on-the-discount-timing-of-the-value)
+(implemented on branch `public/fx-date-basis-rate`, pending
+review and merge) converts each endpoint value under a scheduled bundle with the
+rate on its own discount timing, read from the factors its valuation resolved,
+and withholds a value whose timing is mixed or unstated. Open after it:
+translating a holding with payments on both timings, which every funded futures
+option with margin still due is; the owner's decision on whether a dated holding
+converts with the dated rate on its last payment day, which would amend D511;
+timing evidence for an amount carried at face with no declared discount input;
+the Blotter's reporting-currency columns for rows that state no timing
+(undiscounted products and futures execution P&L), which still convert with
+the instant rate and do not read the declared value basis; database checks of
+a discounted FX hedge, a futures option and a refused row on the Blotter; and a measurement of the timing evidence on a large book. The FX
 workspace check runs Trading P&L with a table-backed FX selection against a
-database. Also open: database-backed checks of scheduled-bundle reads and of the
-translated fee bridge over recorded commissions, which no check in the
+database, and reads the Blotter in a reporting currency from a recorded
+scheduled bundle. Also open: a database-backed Trading P&L report from a
+scheduled bundle and checks of the translated fee bridge over recorded commissions, which no check in the
 repository runs today, and a recorded browser flow that reaches the
 reporting-currency section of the Trading P&L page. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a

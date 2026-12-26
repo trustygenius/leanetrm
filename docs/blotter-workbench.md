@@ -630,6 +630,12 @@ validated replacement arrives, retaining the table’s scroll position.
   them with full FX table/path provenance. Pivot aggregation refuses requests
   that would blend incompatible FX table/path contexts
   (`blotter_reporting_fx_pivot`), including upfront on an empty workspace.
+  Under a scheduled CIP bundle, a row whose valuation declares a current
+  present value states its `discountTiming` and converts with the endpoint rate
+  of that timing, or states `fx_value_timing`, as Trading P&L does
+  ([D643](decisions.md#d643--endpoint-fx-rate-on-the-discount-timing-of-the-value));
+  each listed rate states its `use`. Other rows convert with the rate measured
+  from the instant.
 - **FX Forward and FX Swap holdings (D565, merged on `master`, PR #554):**
   Booked FX hedges appear in the shared Blotter grid and position directory with
   their base/quote pair, value date(s), signed notional and measure. Valuing FX

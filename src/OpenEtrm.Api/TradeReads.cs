@@ -29,17 +29,13 @@ public sealed partial class TradeReads
         =>WorkspaceRun(connection,view,report,summaries,directory,null,ct,reportingFx,fxValuation);
     // The Workspace with its Blotter's one valuation run, which stream consumes inside the bound read, so the read's
     // transaction stays open while it streams. Without stream, the run is collected.
-    internal Task<object> WorkspaceRun(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,
+    internal async Task<object> WorkspaceRun(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,
         bool directory,Func<BlotterRun,Task<TradingBlotter.BlotterRead>>? stream,CancellationToken ct,FxReportingSelection? reportingFx=null,FxValuationSelection? fxValuation=null)
     {
         if(reportingFx is not null&&string.Equals(report.Mode,"pivot",StringComparison.OrdinalIgnoreCase))
             throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
-        async Task<object> Complete(object catalog,BlotterRun run,PreviewData? data)
-        {
-            var read=stream is null?await run.Collect(ct):await stream(run);
-            var blotterResult=await AttachReportingFx(connection,data,view,read.Blotter,reportingFx,ct);
-            return new{catalog,blotter=blotterResult,summaries=read.Summaries};
-        }
+        async Task<object> Complete(object catalog,BlotterRun run,PreviewData? data)=>
+            new CollectedWorkspace(catalog,stream is null?await run.Collect(ct):await stream(run),data);
         // Without any visible trade revision, the directory's empty Blotter needs no valuation (D160).
         async Task<object?> EmptyDirectory()
         {
@@ -48,7 +44,7 @@ public sealed partial class TradeReads
             await MarketBundle.RequireReferenceVisibility(connection,database.Manifest,ct);
             return await Complete(catalog,empty,null);
         }
-        return Read(connection,view,async data=>
+        Task<object> ReadWorkspace()=>Read(connection,view,async data=>
         {
             // The catalog and every product of the Blotter list the same book directory of this bound read.
             using var books=BookScope.Share(connection);
@@ -57,12 +53,23 @@ public sealed partial class TradeReads
         },ct,directory?EmptyDirectory:null,
             referenceScope:ReferenceReadScope.TradeValuation,
             observationScope:ObservationReadScope.ExactPins);
+        var collected=(CollectedWorkspace)await ReadRows(connection,reportingFx,ReadWorkspace,ct);
+        return new{catalog=collected.Catalog,
+            blotter=await AttachReportingFx(connection,collected.Data,view,collected.Read.Blotter,reportingFx,ct),summaries=collected.Read.Summaries};
     }
-    public Task<object> Blotter(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,CancellationToken ct,FxReportingSelection? reportingFx=null,FxValuationSelection? fxValuation=null)
+    private sealed record CollectedWorkspace(object Catalog,TradingBlotter.BlotterRead Read,PreviewData? Data);
+    private sealed record CollectedBlotter(object Blotter,PreviewData Data);
+    // A scheduled FX bundle binds a trading context of its own, which a request holds once, so the Blotter's rows are
+    // read in a view of their own before a reporting currency converts them.
+    private Task<object> ReadRows(NpgsqlConnection connection,FxReportingSelection? reportingFx,Func<Task<object>> read,CancellationToken ct)=>
+        reportingFx is null?read():database.TemporaryView(connection,"blotter_rows",read,ct);
+    public async Task<object> Blotter(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,CancellationToken ct,FxReportingSelection? reportingFx=null,FxValuationSelection? fxValuation=null)
     {
         if(reportingFx is not null&&string.Equals(report.Mode,"pivot",StringComparison.OrdinalIgnoreCase))
             throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
-        return Read(connection,view,async data=>await AttachReportingFx(connection,data,view,(await blotter.Read(connection,data,view.CalculationFrame,report,[],ct,fxValuation,view)).Blotter,reportingFx,ct),ct);
+        var collected=(CollectedBlotter)await ReadRows(connection,reportingFx,()=>Read(connection,view,async data=>
+            new CollectedBlotter((await blotter.Read(connection,data,view.CalculationFrame,report,[],ct,fxValuation,view)).Blotter,data),ct),ct);
+        return await AttachReportingFx(connection,collected.Data,view,collected.Blotter,reportingFx,ct);
     }
     private async Task<object> AttachReportingFx(NpgsqlConnection connection,PreviewData? data,TradingView view,object blotterObj,FxReportingSelection? reportingFx,CancellationToken ct)
     {

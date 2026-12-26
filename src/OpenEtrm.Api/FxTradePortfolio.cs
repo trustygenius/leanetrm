@@ -273,7 +273,8 @@ internal static class FxTradePortfolio
         return new(groups.ToImmutable(), excluded.ToImmutable(), fxPin);
     }
 
-    internal static async Task<(ImmutableDictionary<(Guid TradeId, Guid BindingId), ExactMoney> Values, ImmutableDictionary<(Guid TradeId, Guid BindingId), string> Unavailable)> EvaluateForBlotter(
+    // Each valued position, with the discount timing its valuation states where it declares a current present value.
+    internal static async Task<(ImmutableDictionary<(Guid TradeId, Guid BindingId), ExactMoney> Values, ImmutableDictionary<(Guid TradeId, Guid BindingId), ValuationDiscountTiming> Timings, ImmutableDictionary<(Guid TradeId, Guid BindingId), string> Unavailable)> EvaluateForBlotter(
         NpgsqlConnection connection,
         PreviewDatabase database,
         PreviewData data,
@@ -283,14 +284,15 @@ internal static class FxTradePortfolio
         CancellationToken ct)
     {
         var values = ImmutableDictionary.CreateBuilder<(Guid TradeId, Guid BindingId), ExactMoney>();
+        var timings = ImmutableDictionary.CreateBuilder<(Guid TradeId, Guid BindingId), ValuationDiscountTiming>();
         var unavailable = ImmutableDictionary.CreateBuilder<(Guid TradeId, Guid BindingId), string>();
-        if (positions.IsEmpty) return (values.ToImmutable(), unavailable.ToImmutable());
+        if (positions.IsEmpty) return (values.ToImmutable(), timings.ToImmutable(), unavailable.ToImmutable());
 
         var prep = await Prepare(connection, database, data, frame, positions, [(data, frame)], fxValuation, null, ct);
         foreach (var ex in prep.Excluded)
             unavailable[(ex.TradeId, ex.BindingId)] = ex.Reason;
         if (prep.Groups.IsEmpty)
-            return (values.ToImmutable(), unavailable.ToImmutable());
+            return (values.ToImmutable(), timings.ToImmutable(), unavailable.ToImmutable());
 
         var context = PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection, frame.ContextId!.Value, ct)).Context);
         foreach (var group in prep.Groups)
@@ -305,7 +307,9 @@ internal static class FxTradePortfolio
             var run = RiskEngine.CalculateExact(prepared, [], RiskEngine.ExactNumericalPolicy, ct, RiskDetail.Holdings);
             foreach (var v in run.Groups.Single().BasePositions)
                 values[(v.TradeId, v.BindingId)] = v.Value;
+            foreach (var (held, timing) in RiskEngine.DiscountTimings(prepared, ct))
+                timings[(held.TradeId, held.BindingId)] = timing;
         }
-        return (values.ToImmutable(), unavailable.ToImmutable());
+        return (values.ToImmutable(), timings.ToImmutable(), unavailable.ToImmutable());
     }
 }

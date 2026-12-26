@@ -270,6 +270,52 @@ internal static class SwapValuationChecks
             Reject("side_context",()=>new ValuationPortfolio([instrument,plain],portfolio.Positions,
                 setup with{Discounting=FinancialSwapValuation.CreateDiscounting(instrument,snapshot,mapping)}));
         });
+        Check("each swap holding states the discount timing of its own scope's factors",()=>
+        {
+            // One portfolio, four scopes: a swap on the dated curve, the same swap enrolled in settlement on the dated curve
+            // and again from the valuation instant, and the undiscounted swap sharing its sides.
+            var known=snapshot.ValuationAt.AddHours(1);var source=snapshot.WithKnowledge(Guid.NewGuid(),known);
+            var context=new ResolvedCalculationContext(source.Knowledge!.ContextId,"synthetic-swap-timing",source.ValuationAt,known,source.ValuationAt,source.MarketCutoff);
+            var point=new ConnectedCurvePoint(new(curve.Key,Guid.NewGuid()),contract.DeliveryFrom,contract.DeliveryTo,PriceUnit.FromQuote(quote),
+                new ConnectedSource(new(curve.Key,contract.Key),new(commodity.Key,InputUse.Variable),source.Selections[0].Observation,quote,commodity),contract);
+            var valuation=ConnectedValuation.Prepare(ConnectedScenario.Base(ConnectedCurves.Compile([new(curve.Key,[point])],[point.Key],context,new VisibleConnectedCurves())),source);
+            var plain=new FinancialSwapInstrument(Guid.NewGuid(),instrument.Sides,FinancialSwapInstrument.Implementation,false);
+            var book=Guid.NewGuid();var quantity=new Quantity(ExactDecimal.Parse("100"),quote.Quantity);var zero=ExactMoney.Parse("0",quote.Currency);
+            var byDate=FinancialSwapValuation.CreateDiscounting(instrument,source,mapping);
+            var completions=Enumerable.Range(0,2).Select(n=>new SwapPeriodCompletion(n,contract.DeliveryFrom,contract.DeliveryTo,
+                new DateTimeOffset(contract.DeliveryTo.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc)),"date_only_utc_v1")).ToImmutableArray();
+            var positions=ImmutableArray.CreateBuilder<RiskPosition>();var states=ImmutableDictionary.CreateBuilder<MeasureBinding,IBindingValuationState>();
+            var facts=ImmutableDictionary.CreateBuilder<MeasureBinding,BindingAccountingFacts>();
+            AccountingPositionKey Hold(FinancialSwapInstrument held,Func<SwapSettlementInputs,ISideDiscounting>? enrolled=null)
+            {
+                var(trade,binding)=(Guid.NewGuid(),Guid.NewGuid());var key=new MeasureBinding(trade,binding);var position=new AccountingPositionKey(trade,binding,book);
+                positions.Add(new(trade,binding,book,held.Id,quantity,new(new Money(default,quote.Currency),quote.Quantity),new(default,quote.Currency)));
+                facts.Add(key,new(position,context.ContextId,context.KnownAt,[]));
+                if(enrolled is not null)
+                {
+                    var inputs=new SwapSettlementInputs(trade,binding,quantity,[],zero,zero,completions,"swap_due_nominal_v1","swap_completed_period_trading_pnl_v1");
+                    states.Add(key,new SwapBindingValuation(inputs,enrolled(inputs),book));
+                }
+                return position;
+            }
+            var dated=Hold(instrument);
+            var settledByDate=Hold(instrument,_=>byDate);
+            var settledFromInstant=Hold(instrument,inputs=>new InstantCurrencyDiscounting(inputs.DiscountKeys(instrument,source),source,mapping,RateDiscountTiming.Version));
+            var nominal=Hold(plain);
+            var setup=new ValuationSetup(ValuationMeasure.PresentValue,ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,null)
+            {
+                InstrumentDiscounting=ImmutableDictionary<Guid,ISideDiscounting>.Empty.Add(instrument.Id,byDate).Add(plain.Id,FinancialSwapValuation.CreateDiscounting(plain,source,null)),
+                BindingStates=states.ToImmutable(),AccountingFacts=facts.ToImmutable()
+            };
+            var prepared=RiskEngine.PrepareConnected(valuation,ImmutableDictionary<CurveRequest,CurvePointKey>.Empty.Add(floating.Dependencies.Single(),point.Key),
+                [new ValuationPortfolio([instrument,plain],positions.ToImmutable(),setup)],model.Build(source,[]));
+            var timing=RiskEngine.AccountingDiscountTiming(RiskEngine.CaptureAccounting(prepared));
+            foreach(var(holding,position,expected) in new[]{("on the dated curve",dated,ValuationDiscountTiming.UtcDate),
+                ("enrolled in settlement on the dated curve",settledByDate,ValuationDiscountTiming.UtcDate),
+                ("enrolled in settlement from the valuation instant",settledFromInstant,ValuationDiscountTiming.Instant)})
+                if(timing[position]!=expected)throw new Exception($"A swap {holding}: expected discount timing {expected}, got {timing[position]}.");
+            if(timing.ContainsKey(nominal))throw new Exception("A swap booked undiscounted declares no current present value, so it must state no discount timing.");
+        });
         Check("side discount contexts require schedules and a selected snapshot", () =>
         {
             Reject("discount_context", () => new CurrencyDefaultDiscounting(Array.Empty<SideSchedule>(), snapshot, false, null));

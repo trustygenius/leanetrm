@@ -61,6 +61,13 @@ internal static class CashOptionValueChecks
                 !solved&&report.BasePositions.Single(v=>v.Position.BindingId==selection.BindingId).Position.Value!=expected||
                 report.ModelContracts.Single(c=>c.Id==option.Id).ModelVersion!=CashFuturesOptionPolicy.Version)
                 throw new Exception("Native cash-option opening must match independent next-saved-due funding rather than vanilla intrinsic.");
+            // The expiry is discounted by UTC date and the margin due from the valuation instant, so this present value
+            // states no single discount timing; a translation that reads a rate on one timing has none for it.
+            var accounting=PnlAccountingPoint.Combine([..prepared.Markets.Select(m=>RiskEngine.CaptureAccounting(m.Connected,ct))]);
+            var held=accounting.Positions.Single(p=>p.Position.BindingId==selection.BindingId);
+            var timing=RiskEngine.AccountingDiscountTiming(accounting,ct).GetValueOrDefault(held.Position);
+            if(held.ValueBasis!=ValuationValueBasis.CurrentPresentValue||timing!=ValuationDiscountTiming.Mixed)
+                throw new Exception($"A funded cash option with margin still due must declare a present value on mixed discount timing; got {held.ValueBasis}, {timing}.");
             var axis=CurveRiskAxes.Quote(prepared,prepared.Factors.Single(),ct);
             var shifted=PortfolioValuation.Calculate(prepared,[],[new(axis,ExactDecimal.Parse("0.1"))],RiskDetail.Holdings,ct);
             if(shifted.Totals.Single().Value==report.Totals.Single().Value)

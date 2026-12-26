@@ -34,7 +34,13 @@ internal static class ParallelRateRiskChecks
         ConnectedCash("due");
         ConnectedCash("paid");
         ParallelMovement();
-        Console.WriteLine("PASS parallel annual-rate shocks: independent simple-discount oracle, original observations, owner isolation and invalid-domain refusal");
+        // A scope whose payment inputs cannot be established states no discount timing. It is not read as having none.
+        var undeclared=new JointScenarioRiskChecks.Fixture((x,_)=>x).Prepared;
+        try{RiskEngine.WithParallelRateInputs(undeclared);throw new Exception("The specimen must have no complete payment declaration.");}
+        catch(MarketDataException e)when(e.Code=="risk_rate_inputs"){}
+        if(RiskEngine.DiscountTiming(undeclared,0,0)!=ValuationDiscountTiming.Unstated)
+            throw new Exception("A scope with no complete payment declaration must leave its discount timing unstated.");
+        Console.WriteLine("PASS parallel annual-rate shocks: independent simple-discount oracle, original observations, owner isolation, invalid-domain refusal and no discount timing without a complete payment declaration");
     }
     private static void ConnectedCash(string endpoint="future")
     {

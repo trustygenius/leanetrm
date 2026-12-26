@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.Rates;
@@ -504,8 +505,9 @@ public sealed partial class SwapStore
     private async Task<LifecycleEvaluation> EvaluateLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement row,
         SwapWriteRequest terms,JsonElement state,CancellationToken ct,RetainedScheduleStore? schedules=null,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null)
         =>(await PrepareLifecycle(connection,data,frame,row,terms,state,ct,schedules,sourceHistories,preparationScope)).Calculate(ct);
+    // A lifecycle booked with discounting states the timing on which its provider discounts the payments still to value.
     private sealed record PreparedLifecycle(SidedInstrument Instrument,MarketSnapshot Snapshot,
-        Func<CancellationToken,LifecycleEvaluation> Calculate,
+        Func<CancellationToken,LifecycleEvaluation> Calculate,Func<ValuationDiscountTiming?> DiscountTiming,
         Func<ImmutableArray<SideScheduleIdentity>,Func<DateOnly,DateTimeOffset>,ImmutableArray<SwapDeterminationEvidence>,CancellationToken,ImmutableArray<SideScheduleSnapshot>> InspectSchedules);
     private async Task<PreparedLifecycle> PrepareLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement row,
         SwapWriteRequest terms,JsonElement state,CancellationToken ct,RetainedScheduleStore? schedules=null,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null,SwapReadInputs? readInputs=null,bool bindKnowledge=false)
@@ -551,6 +553,7 @@ public sealed partial class SwapStore
         return new(instrument,snapshot,
             cancellation=>new(instrument,quantity,inputs,inputs.Evaluate(instrument,
                 connected.Valuation.PaymentContext(connected.Bindings,connected.Authority,discounting,cancellation)),state),
+            ()=>enabled?RiskEngine.DiscountTiming(discounting.Resolve(inputs.DiscountKeys(instrument,discounting.Snapshot),discounting.Snapshot)):null,
             (identities,boundary,evidence,cancellation)=>inputs.InspectSchedules(instrument,
                 connected.Valuation.PaymentContext(connected.Bindings,connected.Authority,discounting,cancellation),identities,boundary,evidence));
     }

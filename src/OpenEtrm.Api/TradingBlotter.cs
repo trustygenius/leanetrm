@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.CustomCurves;
+using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.Api;
 
@@ -24,6 +25,15 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   new[]{"executionPrice","mark","fixedPrice"}.SelectMany(field=>new[]{("Min",PriceStatistic.Minimum),("Max",PriceStatistic.Maximum),("Mean",PriceStatistic.ArithmeticMean)}
    .Select(stat=>new KeyValuePair<string,(string,PriceStatistic)>(field+stat.Item1,(field,stat.Item2)))).ToDictionary();
  internal static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
+ // A row whose valuation declares a current present value states the discount timing of that one valuation, which
+ // selects the endpoint rate a reporting currency converts it with. A row that declares none states no timing.
+ private static readonly ImmutableDictionary<ValuationDiscountTiming,string> DiscountTimings=new Dictionary<ValuationDiscountTiming,string>{
+  [ValuationDiscountTiming.None]="none",[ValuationDiscountTiming.UtcDate]="utc_date",[ValuationDiscountTiming.Instant]="instant",
+  [ValuationDiscountTiming.Mixed]="mixed",[ValuationDiscountTiming.Unstated]="unstated"}.ToImmutableDictionary();
+ private static readonly ImmutableDictionary<string,ValuationDiscountTiming> StatedTimings=DiscountTimings.ToImmutableDictionary(t=>t.Value,t=>t.Key);
+ internal static void StateDiscountTiming(JsonObject row,ValuationDiscountTiming timing)=>row["discountTiming"]=DiscountTimings[timing];
+ internal static ValuationDiscountTiming? StatedDiscountTiming(JsonObject row)=>row["discountTiming"]?.GetValue<string>() is {} stated?
+  StatedTimings[stated]:null;
  internal static MarketDataException Invalid()=>new("blotter_view","Select supported dimensions/measures and exact authorized book/portfolio scopes.");
  // The booking catalogs a workspace read names: the booking directory alone, or the priced booking contracts (D143).
  internal const string DirectoryCatalog="directory",PricedCatalog="priced_contracts";

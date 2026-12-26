@@ -29,7 +29,7 @@ internal static class LifecycleOptionExpiryChecks
             var selected=ImmutableHashSet.Create(f.Id("tradeId"));
             var positions=await FuturesOptionPositions.Read(connection,manifest,[f.Id("bookId")],[],ct,trades:selected);
             if(positions.Length!=1||positions[0].OpenLots!=ExactDecimal.Parse("1"))throw new Exception("The unprocessed native right was silently closed.");
-            var (market,values)=await FuturesOptionPortfolio.Values(connection,database,data,frame,positions,ct);
+            var (market,values,_)=await FuturesOptionPortfolio.Values(connection,database,data,frame,positions,ct);
             var excluded=market.Unvalued(positions);
             if(excluded.Length!=1||excluded[0].TradeId!=f.Id("tradeId")||excluded[0].BindingId!=positions[0].OptionBinding||excluded[0].Reason!="option_expired"||
                 values.ContainsKey((f.Id("tradeId"),positions[0].OptionBinding))||values[(f.Id("tradeId"),positions[0].PremiumBinding)].ToExactString()!="-1000")

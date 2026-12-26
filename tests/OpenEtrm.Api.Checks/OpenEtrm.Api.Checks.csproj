@@ -8,4 +8,5 @@
   <!-- The amount display corpus the web checks also assert. -->
   <ItemGroup><None Include="../fixtures/amount-display-cases.json" Link="fixtures/amount-display-cases.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Compile Include="../OpenEtrm.MarketData.Checks/PpaAcceptanceFixture.cs" Link="PpaAcceptanceFixture.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../OpenEtrm.Rates.Checks/DiscountTimingFixture.cs" Link="DiscountTimingFixture.cs" /><Compile Include="../OpenEtrm.Rates.Checks/FxPnlFixture.cs" Link="FxPnlFixture.cs" /></ItemGroup>
 </Project>
