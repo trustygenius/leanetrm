@@ -495,11 +495,10 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             // disclosures out of both FX rate selection and translated earnings.
             static PnlAccountingPoint Economic(PnlAccountingPoint point)=>point with
                 {Flows=point.Flows.RemoveAll(f=>f.Kind==AccountingFlowKind.OperatorSupplied)};
-            var from=Economic(openingPoint);
-            var to=Economic(closingPoint);
+            var (fxOpening,fxClosing)=(FxReportingStore.Point(Economic(openingPoint),conversion,ct),FxReportingStore.Point(Economic(closingPoint),conversion,ct));
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
-                FxReportingPnl.Queries(from,to).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
-            fxReport=FxReportingPnl.Compare(FxReportingStore.Point(from),FxReportingStore.Point(to),fx.Market);
+                FxReportingPnl.Queries(fxOpening,fxClosing).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
+            fxReport=FxReportingPnl.Compare(fxOpening,fxClosing,fx.Market);
             fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }
         var named=NamedDynamics(request,first.Prepared);

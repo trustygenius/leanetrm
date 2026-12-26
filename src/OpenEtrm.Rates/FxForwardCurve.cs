@@ -23,6 +23,8 @@ public sealed class FxForwardQuote
     public FxDiscountReceipt QuoteSpot{get;}
     public FxDiscountReceipt BaseMaturity{get;}
     public FxDiscountReceipt QuoteMaturity{get;}
+    // Whether every factor measures whole UTC days from the anchor's date, instead of time from the anchor instant.
+    public bool DateBasis{get;init;}
     internal FxForwardQuote(FxMarketBundle bundle,DateTimeOffset at,SignedRatio factor,FxDiscountReceipt baseSpot,
         FxDiscountReceipt quoteSpot,FxDiscountReceipt baseMaturity,FxDiscountReceipt quoteMaturity)
     {Bundle=bundle;At=at;Factor=factor;BaseSpot=baseSpot;QuoteSpot=quoteSpot;BaseMaturity=baseMaturity;QuoteMaturity=quoteMaturity;}
@@ -77,6 +79,15 @@ public sealed class FxForwardCurve
         return new(Bundle,maturity,FxMath.Forward(Spot.Value,baseSpot.Factor,quoteSpot.Factor,
             baseMaturity.Factor,quoteMaturity.Factor,Fixing.Pair.BasisPolicy),baseSpot,quoteSpot,baseMaturity,quoteMaturity);
     }
+    // The anchor rate for a value discounted by UTC date. Spot is carried by each currency's dated factor to the spot
+    // date, and a dated factor is one on the anchor's own date, where At measures every factor from the anchor instant.
+    public FxForwardQuote OnAnchorDate()
+    {
+        var baseSpotDate=baseCurve.OnDate(Fixing.SpotAt);var quoteSpotDate=quoteCurve.OnDate(Fixing.SpotAt);
+        var baseToday=baseCurve.OnDate(Anchor);var quoteToday=quoteCurve.OnDate(Anchor);
+        return new(Bundle,Anchor,FxMath.Forward(Spot.Value,baseSpotDate.Factor,quoteSpotDate.Factor,baseToday.Factor,quoteToday.Factor,
+            Fixing.Pair.BasisPolicy),baseSpotDate,quoteSpotDate,baseToday,quoteToday){DateBasis=true};
+    }
     private static void Require(FxPairDefinition pair)
     {
         static bool Key(ReferenceKey key)=>key.Revision.CatalogId!=Guid.Empty&&key.Revision.RevisionId!=Guid.Empty&&!string.IsNullOrWhiteSpace(key.Code);
@@ -106,13 +117,20 @@ public sealed class FxForwardCurve
             var timing=new RateDiscountTiming(source.ValuationAt,at,timingPolicy);
             var result=at==source.ValuationAt?new RateInstantDiscount(ExactDecimal.Parse("1"),[],[]):
                 RateCurveMath.InstantDiscount(build.ReferenceDate,rates,timing,build.Conventions);
-            var evidence=new RateDiscountDefinition(mapping.Id,mapping.Definition.Key,mapping.Currency,mapping.Definition.Source,
-                build.ReferenceDate,DateOnly.FromDateTime(at.UtcDateTime),build.Conventions,build.NumericalPolicy,
-                [..result.UsedPillars.Select(i=>new RateDiscountPillar(build.Values[i].Maturity,source.Selections.Single(s=>
-                    s.Input==new InputKey(build.Values[i].Series,InputUse.Variable)&&s.Observation.Key==build.Values[i].Observation).Observation))])
+            return new(mapping.Currency,source.Id,source.ValuationAt,at,result.Factor,Evidence(at,result.UsedPillars) with
                 {Timing=timing,CurveTerms=new(mapping.Definition.DefinitionId,mapping.Definition.DefinitionVersion,
-                    [..mapping.Definition.Tenors.Select(t=>new RateDiscountTenor(t.Series,t.Maturity))])};
-            return new(mapping.Currency,source.Id,source.ValuationAt,at,result.Factor,evidence);
+                    [..mapping.Definition.Tenors.Select(t=>new RateDiscountTenor(t.Series,t.Maturity))])});
         }
+        // The factor the curve's dated discounting gives a payment on this instant's UTC date.
+        internal FxDiscountReceipt OnDate(DateTimeOffset at)
+        {
+            var date=PaymentDatePolicy.Date(at);
+            var result=date==build.ReferenceDate?new RateDiscount(ExactDecimal.Parse("1"),[]):RateCurveMath.Discount(build.ReferenceDate,rates,date,build.Conventions);
+            return new(mapping.Currency,source.Id,source.ValuationAt,at,result.Factor,Evidence(at,result.UsedPillars));
+        }
+        private RateDiscountDefinition Evidence(DateTimeOffset at,ImmutableArray<int> used)=>new(mapping.Id,mapping.Definition.Key,mapping.Currency,
+            mapping.Definition.Source,build.ReferenceDate,PaymentDatePolicy.Date(at),build.Conventions,build.NumericalPolicy,
+            [..used.Select(i=>new RateDiscountPillar(build.Values[i].Maturity,source.Selections.Single(s=>
+                s.Input==new InputKey(build.Values[i].Series,InputUse.Variable)&&s.Observation.Key==build.Values[i].Observation).Observation))]);
     }
 }

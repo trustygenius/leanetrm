@@ -59,7 +59,7 @@ internal sealed record FxReportingPrepared(FxReportingMarket Market,ImmutableArr
 // user-supplied FX tables own explicit spot/forward table revisions.
 internal sealed class FxReportingStore(PreviewDatabase database)
 {
-    private sealed record CachedBundle(FxMarketBundle Bundle,FxFixingSchedule Schedule,PowerClock SourceClock,DateOnly Day,
+    internal sealed record CachedBundle(FxMarketBundle Bundle,FxFixingSchedule Schedule,PowerClock SourceClock,DateOnly Day,
         ReadInputCoordinates ProfileInputs,ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement BaseEvidence);
 
     internal async Task<FxReportingPrepared> Prepare(NpgsqlConnection connection,FxReportingSelection selection,
@@ -223,11 +223,11 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         var schedule=new FxFixingSchedule(R("publication_calendar_code"),CalendarDefinitions.From(terms,calendarKeys[0]),sourceClock,
             TimeOnly.Parse(definition.Text("anchor_time"),CultureInfo.InvariantCulture),TimeOnly.Parse(definition.Text("release_time"),CultureInfo.InvariantCulture),
             definition.Text("fixing_policy"),definition.Text("carry_policy"));
-        // Endpoint PV is at its own bundle anchor, even when publication follows
+        // Endpoint PV is at its own bundle anchor on either timing basis, even when publication follows
         // the anchor. Cash selects the bundle the definition's fixing policy expects.
-        var anchor=query.Use==FxPnlRateUse.Endpoint?query.At:schedule.Expected(query.At).Anchor;
+        var anchor=Endpoint(query)?query.At:schedule.Expected(query.At).Anchor;
         var day=sourceClock.OperatingDate(anchor);
-        if(query.Use==FxPnlRateUse.Endpoint&&(!schedule.Calendar.BusinessDays.Contains(day)||
+        if(Endpoint(query)&&(!schedule.Calendar.BusinessDays.Contains(day)||
             sourceClock.AtLocal(day,schedule.AnchorTime).ToUniversalTime()!=anchor))
             throw new MarketDataException("fx_endpoint_anchor","An endpoint conversion requires its exact scheduled same-anchor bundle.");
         return (terms,definition,calendarKeys,sourceClock,settlementClock,schedule,anchor,day,profileContext);
@@ -293,13 +293,15 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         bundleCache?.TryAdd(bundleKey,loaded);
         return Finish(selected,query,loaded,retained);
     }
-    private static (FxReportingRate Rate,FxSourceReceipt Receipt) Finish(FxReportingLegSelection selected,FxPnlRateQuery query,
+    private static bool Endpoint(FxPnlRateQuery query)=>query.Use is FxPnlRateUse.Endpoint or FxPnlRateUse.DatedEndpoint;
+    internal static (FxReportingRate Rate,FxSourceReceipt Receipt) Finish(FxReportingLegSelection selected,FxPnlRateQuery query,
         CachedBundle loaded,FxSourceReceipt? retained)
     {
-        if(query.Use!=FxPnlRateUse.Endpoint)_=FxFixingSelection.Select(loaded.Bundle.Fixing.Pair,loaded.Schedule,[loaded.Bundle],query.At,query.KnownAt);
+        if(!Endpoint(query))_=FxFixingSelection.Select(loaded.Bundle.Fixing.Pair,loaded.Schedule,[loaded.Bundle],query.At,query.KnownAt);
         else if(loaded.Bundle.Fixing.PublishedAt<loaded.SourceClock.AtLocal(loaded.Day,loaded.Schedule.ReleaseTime).ToUniversalTime())
             throw new MarketDataException("fx_fixing_revision","Original release predates the scheduled publication.");
-        var rate=FxReportingRate.FromQuote(new FxForwardCurve(loaded.Bundle).At(query.At),selected.Inverse,query.KnownAt);
+        var curve=new FxForwardCurve(loaded.Bundle);
+        var rate=FxReportingRate.FromQuote(query.Use==FxPnlRateUse.DatedEndpoint?curve.OnAnchorDate():curve.At(query.At),selected.Inverse,query.KnownAt);
         var evidence=JsonSerializer.SerializeToElement(new{loaded.BaseEvidence,
             numerator=rate.Factor.Numerator.ToString(CultureInfo.InvariantCulture),denominator=rate.Factor.Denominator.ToString(CultureInfo.InvariantCulture)},RiskJobs.Json);
         var receipt=new FxSourceReceipt(selected,query,loaded.ProfileInputs,loaded.SourceInputs,loaded.CloseId,evidence);
@@ -340,8 +342,28 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             }
         }
     }
-    internal static FxPnlPoint Point(PnlAccountingPoint point)=>new(point,point.Positions.ToImmutableDictionary(p=>p.Position,
-        p=>p.ValueBasis==ValuationValueBasis.CurrentPresentValue?FxPnlValueBasis.CurrentPresentValue:FxPnlValueBasis.Unsupported));
+    // A scheduled bundle states a rate on each discount timing, so each current present value takes the timing its own
+    // factors carry, and one with none left to discount is a value at the instant. An observed table states one rate
+    // for a date and is read without a timing.
+    internal static FxPnlPoint Point(PnlAccountingPoint point,FxReportingSelection selection,CancellationToken ct=default)
+    {
+        var timing=selection.Table is null?RiskEngine.AccountingDiscountTiming(point,ct):null;
+        return new(point,point.Positions.ToImmutableDictionary(p=>p.Position,p=>
+            p.ValueBasis!=ValuationValueBasis.CurrentPresentValue?FxPnlValueBasis.Unsupported:
+            CurrentValueBasis(selection,timing?.GetValueOrDefault(p.Position)??ValuationDiscountTiming.Unstated)));
+    }
+    private static FxPnlValueBasis CurrentValueBasis(FxReportingSelection selection,ValuationDiscountTiming timing)=>
+        selection.Table is not null?FxPnlValueBasis.CurrentPresentValue:timing switch
+        {
+            ValuationDiscountTiming.None or ValuationDiscountTiming.Instant=>FxPnlValueBasis.CurrentPresentValue,
+            ValuationDiscountTiming.UtcDate=>FxPnlValueBasis.DatedPresentValue,
+            _=>FxPnlValueBasis.UnstatedTiming
+        };
+    // The endpoint rate a blotter row in the given currency converts with. A row whose valuation declares a current
+    // present value states that valuation's discount timing and converts as the translated P&L converts the same value.
+    // A row that states none converts with the instant endpoint rate.
+    internal static FxPnlRateUse EndpointUse(FxReportingSelection selection,ValuationDiscountTiming? timing,ReferenceKey currency)=>
+        timing is {} stated?FxReportingPnl.EndpointRate(CurrentValueBasis(selection,stated),currency,selection.Currency):FxPnlRateUse.Endpoint;
     internal static object Wire(FxPnlReport result,ImmutableArray<object> diagnostics,FxCommissionReport? commissionBridge=null,ReferenceDisplay? labels=null)
     {
         string Label(ReferenceKey key)=>labels is not null?labels.Currency(key):key.Code.ToUpperInvariant();

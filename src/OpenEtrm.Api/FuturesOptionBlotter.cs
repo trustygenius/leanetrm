@@ -60,7 +60,7 @@ internal static class FuturesOptionBlotter
             for(var index=0;index<inputs.Length;index++)
             {
                 var source=inputs[index];
-                var (market,values)=index==0&&calibration is not null
+                var (market,values,timings)=index==0&&calibration is not null
                     ?await FuturesOptionPortfolio.CompleteValues(connection,database,source.Data,source.Frame,source.Positions,prepared!,await calibration.Value(ct),ct)
                     :await FuturesOptionPortfolio.Values(connection,database,source.Data,source.Frame,source.Positions,ct);
                 work.Add(market.Work(source.Positions) with{ScenarioTreePrices=market.TreePrices});
@@ -88,6 +88,7 @@ internal static class FuturesOptionBlotter
                     else if(values.TryGetValue((trade,binding),out var value))
                     {
                         row["presentValue"]=value.ToExactString();
+                        if(timings.TryGetValue((trade,binding),out var timing))TradingBlotter.StateDiscountTiming(row,timing);
                         // An option is valued per contract and scaled by its signed open lots, so its value per contract is that value over them.
                         if(row["component"]!.GetValue<string>()=="option")
                         {

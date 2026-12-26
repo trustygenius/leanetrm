@@ -1,5 +1,160 @@
 # Local verification and continuous integration
 
+## Endpoint FX rate on the discount timing of the value (D643, `public/fx-date-basis-rate` branch)
+
+Extended on 26 December 2026, on the same base, to the Blotter's
+reporting-currency columns. Each row whose valuation declares a current present
+value states its discount timing and converts with the rate of that timing.
+Along the way, a Blotter read under a scheduled bundle turned out to have been
+refused (`knowledge_coverage`), and that is fixed. Checks run on the change, in
+the same environment with Node `22.23.5`:
+
+- The new Blotter rate-selection check in `OpenEtrm.Api.Checks
+  --fx-reporting-selection` failed first and then passed.
+- The FX workspace check, with its new Blotter check over HTTP from the
+  recorded Friday bundle, failed first with `knowledge_coverage`. It then exited
+  0 with 104 `PASS` lines. With the Blotter conversion forced to the instant
+  rate, it failed.
+- The scheduled swap check with the browser, which now asserts the timing of a
+  discounted swap valued by its settlement lifecycle: exit 0, 276 `PASS` lines.
+- The Blotter desk-fields, stored swap risk, draft, exchange and cross-commodity
+  swap checks: 208, 143, 326, 620 and 102 `PASS` lines, each exit 0.
+- `OpenEtrm.Rates.Checks` (111 checks passed) with `--fx-date-basis` and
+  `--discount-timing`.
+- `OpenEtrm.MarketData.Checks` (1,020 checks passed) with `--fx-reporting` and
+  `--parallel-rate-risk`.
+- `tools/check_cash_option_value.py` with no option, `--margin-v2` and
+  `--economic`: 85 `PASS` lines each.
+- The repository's Python unit tests: 526 tests.
+
+`tools/check_all.py` did not start in this environment, because it requires
+Node `24.22.0` exactly. The web was not changed and its tests were not re-run.
+
+Rebased again on 26 December 2026 onto `master` at `a249fe5c`, where the
+scheduled FX cash receipt fix has merged (pull request #657); its bundle cache key
+and this change's endpoint timing both change `FxReportingStore` and merged
+without conflict. Re-run on the rebased commit: `OpenEtrm.Rates.Checks` (111
+checks passed) with `--fx-date-basis` and `--discount-timing`,
+`OpenEtrm.MarketData.Checks --fx-reporting` and `--parallel-rate-risk`,
+`OpenEtrm.Api.Checks --fx-reporting-selection`, the FX workspace check (exit 0,
+103 `PASS` lines, including the scheduled FX cash receipt check),
+`tools/check_cash_option_value.py` with no option, `--margin-v2` and `--economic`
+(85 `PASS` lines each), `npx tsc --noEmit` and `node --test` of the FX workspace
+and P&L view page tests (61 of 61), decision-number uniqueness, migration
+identity, frozen migrations, module boundaries and the documentation tests.
+
+Rebased on 26 December 2026 onto `master` at `67a8cc06`, where the scheduled
+FX cash fixing change has merged (pull request #656) with the same tree as the
+commit this branch was verified over, so the code is unchanged; the status lines
+for D642 now say that it is merged. Decision-number uniqueness, migration
+identity, frozen migrations, module boundaries and the documentation tests were
+re-run on the rebased commit.
+
+Re-verified on 25 December 2026 on branch `public/fx-date-basis-rate`, one
+commit over the scheduled FX cash fixing change (pending review and merge;
+`master` at `23757873`), where D611 belongs to another change: the decision is
+renumbered D643, and the earlier records below name it, and the cash fixing
+decision D642, by these numbers (D611 and D610 on the branches they ran on).
+The rebase kept master's exclusion of operator-supplied flows from FX rate
+selection and passes those filtered endpoints to the dated rate reads. With
+PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`,
+against isolated disposable PostgreSQL 19 clusters and synthetic data, on this
+commit and the FX fixing corrections commit over it: `OpenEtrm.Rates.Checks`
+(111 checks passed) and its `--fx-date-basis` and `--discount-timing` checks,
+`OpenEtrm.MarketData.Checks --fx-reporting` and `--parallel-rate-risk`,
+`OpenEtrm.Api.Checks --fx-reporting-selection`, `tools/check_cash_option_value.py`
+with no option, `--margin-v2` and `--economic` (exit 0, 85 `PASS` lines each),
+the FX workspace check (exit 0), `npx tsc --noEmit` and `node --test` of
+`tests/fx-workspace-browser.test.mjs` and `tests/pnl-view-browser.test.mjs`,
+decision-number uniqueness, migration identity, frozen migrations and module
+boundaries; the API build and `npx tsc --noEmit` also ran on this commit alone.
+The rest of the web suite and `tools/check_all.py` as a whole were not run in
+that pass.
+
+Re-verified on 19 December 2026 on branch `public/fx-date-basis-rate`, one
+commit over the scheduled FX cash fixing change (pending review and merge;
+`master` at `f91d05ee`), with PostgreSQL `19.0`, .NET SDK `10.0.402`, Node
+`22.23.5` and Python `3.13.18`, against isolated disposable PostgreSQL 19
+clusters and synthetic data: `OpenEtrm.Rates.Checks` (111 checks passed),
+`OpenEtrm.MarketData.Checks --fx-reporting` and `--parallel-rate-risk`,
+`OpenEtrm.Api.Checks --fx-reporting-selection`, the funded cash option check
+(`tools/check_cash_option_value.py`: default, `--margin-v2`, `--economic`; exit 0
+and 85 `PASS` lines each), the FX workspace check (exit 0, 102 `PASS` lines),
+`npx tsc --noEmit` and `node --test` of `tests/fx-workspace-browser.test.mjs` and
+`tests/pnl-view-browser.test.mjs` (60 of 60), decision-number uniqueness,
+migration identity, module boundaries, and ruff and ty on
+`tools/check_fx_workspace.py`. The `--solved` and `--economic --native-child`
+cash option variants, the rest of the web suite and `tools/check_all.py` as a
+whole were not run in that pass.
+
+Verified on 17 December 2026 on `claude/fx-date-basis-rate`, the source branch
+on the public fork before consolidation (stacked on `claude/fx-cash-anchor-v2`,
+over that fork's `master` at `1a9571f8`; the revisions named in this record are
+that branch's), on Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK
+`10.0.402`, Node `24.22.0` and Python `3.13.18`, against isolated disposable
+PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+Each check was written first and seen to fail. Against the earlier translation
+the date-basis check failed on the worked case: EUR 1,000,000 due in 100 days
+and sold at the bundle's dated parity forward, worth nothing in either
+currency, translated to more than USD 10. The engine check failed against a
+classifier that stated no timing (`expected discount timing UtcDate, got
+Unstated`), and on its own for an FX forward booked undiscounted (`must not
+declare a current present value; got CurrentPresentValue`). The API check failed
+against a mapping that ignored timing (`expected DatedPresentValue, got
+CurrentPresentValue`). The page test failed on the label of the new rate use
+(`Other`) and on the note for a saved report.
+
+An independent review of the change found one defect, checks that a wrong
+implementation would have passed, and consequences the record did not state.
+The defect: a value already in the reporting currency reads no rate, yet under a
+scheduled bundle it was withheld when its discount timing was mixed or unstated,
+and took the consolidated total with it. A check reproduced it before the fix
+(`A UnstatedTiming value already in the reporting currency must be stated at
+face: fx_value_timing`). The review also found a condition for a factor rolled
+from an earlier clock that no accounting valuation can reach, since each is
+valued at its own snapshot's clock; it was removed. The checks added for the
+gaps: swaps and enrolled swaps state the timing of their own scope's factors,
+four scopes in one portfolio each state their own, the store returns the instant
+and the dated endpoint rate and the cash rate from one bundle, a holding whose
+timing changes between the endpoints reads each endpoint on its own, any leg of
+a two-leg path on the other basis is refused, and a funded cash option with
+margin still due states mixed timing against PostgreSQL. The consequences are in
+D643, the design, the pilot guide and the plan.
+
+A second independent read, of the changes made after the review, found no
+defect in them. It found that the API check classified holdings that were all in
+the reporting currency, so nothing took a valued foreign holding from the
+store's classification through the translation; the check now does.
+
+| Check | Result |
+|---|---|
+| `OpenEtrm.Rates.Checks --fx-date-basis` (`FxDateBasisChecks`) | Passed. Fixing at 16:00 UTC, spot two days later at 22:00 UTC, EUR at 5% and USD at 3%: the dated anchor rate and the rate from the instant each match a closed form worked beside the implementation and differ by more than USD 10 on EUR 1,000,000; the dated receivable sold at parity translates to nothing on the dated basis and to more than USD 10 on the other; each holding asks for and converts with the endpoint rate of its own basis at both endpoints and for its opening correction; a holding dated at the opening and on the instant at the close asks for exactly its three rates; a holding with no single stated basis is unavailable alone with the total withheld; a value already in the reporting currency is stated at face on every basis with no rate supplied, and one that declares no present value is still refused (`fx_value_basis`); a rate, or either leg of a two-leg path, is refused under the other basis's use (`fx_rate_context`). |
+| `OpenEtrm.Rates.Checks --discount-timing` (`ValuationDiscountTimingChecks`) | Passed. Eight holdings valued by the engine at 06:00 UTC through real providers: an FX forward on each currency's dated curve reads whole UTC days; a timed cash payment on an instant curve reads the instant; a forward with one currency on each reads both; a forward on a supplied scalar, and a timed cash payment carried at its face amount inside a value declared present, state none; a forward valued on its value date has nothing left to discount; a forward booked undiscounted, due later or on the valuation date, has no entry. A discounted FX forward and FX swap declare a current present value and undiscounted ones declare none. |
+| `OpenEtrm.Rates.Checks`, whole suite, for `SwapValuationChecks` (no selector runs it alone) | Passed. One portfolio of four scopes: a swap on a dated curve and an enrolled swap on the same curve read whole UTC days, an enrolled swap on an instant curve reads the instant, and an undiscounted swap has no entry. |
+| `OpenEtrm.MarketData.Checks --parallel-rate-risk` | Passed. A prepared portfolio whose payment inputs cannot be established (`risk_rate_inputs`) states no discount timing. |
+| `OpenEtrm.Api.Checks --fx-reporting-selection` (`FxReportingValueBasisChecks` beside the selection and wire checks) | Passed. Under a scheduled bundle the eight holdings map to the dated basis, the instant basis (the timed payment and the forward on its value date), no stated timing (both timings, the scalar and the face-amount payment) and no translation (both undiscounted forwards). Under a table every current present value reads the declared basis alone and the undiscounted forwards are not translated. The same valued holdings, reported in the other currency after an opening that held none, ask for exactly the instant and the dated endpoint rate; the dated, the instant and the value-date holdings are translated, the three with no stated timing are withheld (`fx_value_timing`), the two undiscounted forwards are withheld (`fx_value_basis`) and the total is withheld (`fx_pnl_incomplete`). From one bundle anchored at 16:00 UTC and published at its 16:05 release, under the released-bundle cash policy, the store's rate for an endpoint equals the curve's factor from the instant or from the anchor date as asked, only the dated rate is marked as such, cash ten minutes later reads its own instant, and the market admits each under its own use; cash at the anchor is refused (`fx_fixing_missing`), and a bundle published before its release is refused for both endpoint bases (`fx_fixing_revision`). |
+| Fifteen single-change variants of the translation, the classifier, the evidence and the store, each built and run against the checks above | All fifteen failed a check: the date-basis mark validated on a path's first leg only; the opening correction asked for on the closing basis; the own-currency rule removed; the classifier reading an instrument's first declaration in place of each scope's payments; one scope's timing reported for all; face-amount inputs skipped; a value that declares no present value given an entry; undeclared payment inputs read as nothing to discount, or left to fail; a payment-day factor counted as unstated; dated and instant exchanged; the store's dated endpoint reading the instant rate, not treated as an endpoint, or every endpoint dated; and an unstated timing mapped to the instant basis. |
+| `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `111 rate convention checks passed`. |
+| `OpenEtrm.MarketData.Checks`, whole suite | Exit 0, `889 managed core checks passed`. |
+| `OpenEtrm.Api`, `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` and `OpenEtrm.Api.Checks` builds | 0 warnings, 0 errors each. |
+| Funded cash option against PostgreSQL 19 (`tools/check_cash_option_value.py`: default, `--economic`, `--solved`, `--margin-v2`, `--economic --native-child`) | Exit 0 and 85 `PASS` lines in each of the five. The booked option, valued through the report's own accounting capture with its margin still due, declares a current present value on mixed discount timing: its expiry cash on the dated currency curve and its margin from the instant. Reported in another currency under a scheduled bundle, that holding is therefore unavailable. |
+| FX workspace against PostgreSQL 19 (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. Its Trading P&L step runs under a table and requires `fx_gross_pnl_translation_v2`; its translated figures are unchanged. It reads no scheduled bundle. |
+| Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | Before the review, 3,015 tests: 3,005 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that also fail on an unmodified checkout of `1a9571f8` here. The review changed no client source; after it the build and `tests/fx-workspace-browser.test.mjs` were run again, 3 of 3: a rate of the new use reads "Value discounted by calendar date, at a report date", a holding with no single timing states its reason in words, a report saved under the earlier policy says so, and no code is shown. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`) | 491 tests, `OK`. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Both exit 0. |
+| Pinned ruff and ty (`uv run --locked`) on the changed line of `tools/check_fx_workspace.py` | No finding on it. |
+
+Not run: `tools/check_all.py` as a whole; a Feature video recording, since no
+recorded flow reaches the reporting-currency section; and any read of a
+scheduled bundle against a database. The store's selection of the bundle for an
+endpoint and its loading from PostgreSQL are therefore not executed by any
+check for either basis; only the rates it derives from a loaded bundle are. The
+timing evidence resolves every payment factor of each current present value
+once per endpoint, and its cost on a large book was not measured. A funded
+physical futures option was not valued by a check; its timing follows from the
+same declarations as the cash option's.
+
 ## Scheduled FX cash receipts state their own business day (`fix/fx-receipt-profile-cache` branch)
 
 Verified on 25 December 2026 on branch `fix/fx-receipt-profile-cache` over

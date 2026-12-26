@@ -946,15 +946,28 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             ? ccyRow.Text("display_code")
             : selection.Currency.Code;
 
+        // A present value converts with the endpoint rate of the discount timing its own valuation states, or states why
+        // it cannot. Execution P&L is no present value and converts with the rate at the instant.
+        var pvUses = new Dictionary<JsonObject, FxPnlRateUse>(ReferenceEqualityComparer.Instance);
+        var refused = new Dictionary<JsonObject, MarketDataException>(ReferenceEqualityComparer.Instance);
         var queries = new List<FxPnlRateQuery>();
         foreach (var row in rows)
         {
             if (row["unavailableReason"] is not null) continue;
             if (row["currencyReference"]?.Deserialize<ReferenceKey>(TradingBlotter.Json) is not {} ccy) continue;
-            queries.Add(new(ccy, frame.At, knownAt, FxPnlRateUse.Endpoint));
+            if (row["presentValue"] is not null)
+            {
+                try
+                {
+                    pvUses[row] = FxReportingStore.EndpointUse(selection, TradingBlotter.StatedDiscountTiming(row), ccy);
+                    queries.Add(new(ccy, frame.At, knownAt, pvUses[row]));
+                }
+                catch (MarketDataException error) when (error.Code == "fx_value_timing") { refused[row] = error; }
+            }
+            if (row["executionPnl"] is not null) queries.Add(new(ccy, frame.At, knownAt, FxPnlRateUse.Endpoint));
         }
 
-        var prepared = await new FxReportingStore(database).Prepare(connection, selection, queries, ct);
+        var prepared = await new FxReportingStore(database).Prepare(connection, selection, [..queries.Distinct()], ct);
         var pvValues = new List<ExactMoney>();
         var pnlValues = new List<ExactMoney>();
         string? pvError = null;
@@ -965,13 +978,24 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         {
             if (row["unavailableReason"] is not null) { hasUnvalued = true; continue; }
             if (row["currencyReference"]?.Deserialize<ReferenceKey>(TradingBlotter.Json) is not {} ccy) continue;
+            var rateUse = FxPnlRateUse.Endpoint;
             try
             {
                 if (row["presentValue"]?.GetValue<string>() is {} pvText)
                 {
-                    var convertedPv = prepared.Market.Convert(ExactMoney.Parse(pvText, ccy), frame.At, knownAt, FxPnlRateUse.Endpoint);
-                    pvValues.Add(convertedPv);
-                    row["reportingPresentValue"] = convertedPv.ToExactString();
+                    try
+                    {
+                        if (refused.TryGetValue(row, out var refusal)) throw refusal;
+                        rateUse = pvUses[row];
+                        var convertedPv = prepared.Market.Convert(ExactMoney.Parse(pvText, ccy), frame.At, knownAt, rateUse);
+                        pvValues.Add(convertedPv);
+                        row["reportingPresentValue"] = convertedPv.ToExactString();
+                    }
+                    catch (MarketDataException error)
+                    {
+                        row["reportingUnavailableReason"] = error.Message;
+                        pvError ??= error.Message;
+                    }
                 }
                 if (row["executionPnl"]?.GetValue<string>() is {} pnlText)
                 {
@@ -980,9 +1004,10 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                     row["reportingExecutionPnl"] = convertedPnl.ToExactString();
                 }
                 row["reportingCurrency"] = ccyLabel;
+                if (row["reportingUnavailableReason"] is not null) continue;
                 if (ccy == selection.Currency)
                     row["reportingFxRate"] = "1";
-                else if (prepared.Market.Rates.TryGetValue(new(ccy, frame.At, knownAt, FxPnlRateUse.Endpoint), out var r))
+                else if (prepared.Market.Rates.TryGetValue(new(ccy, frame.At, knownAt, rateUse), out var r))
                     row["reportingFxRate"] = FormatRatio(r.Factor);
             }
             catch (MarketDataException error)
@@ -1008,6 +1033,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             {
                 sourceCurrency = r.Key.Currency.Code,
                 targetCurrency = selection.Currency.Code,
+                use = r.Key.Use == FxPnlRateUse.DatedEndpoint ? "dated_endpoint" : "endpoint",
                 factorDecimal = FormatRatio(r.Value.Factor),
                 numerator = r.Value.Factor.Numerator.ToString(CultureInfo.InvariantCulture),
                 denominator = r.Value.Factor.Denominator.ToString(CultureInfo.InvariantCulture)

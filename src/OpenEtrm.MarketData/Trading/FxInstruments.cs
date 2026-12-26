@@ -221,7 +221,7 @@ public sealed record FxForwardInstrument : SidedInstrument
         }
         return new(Id, $"{ModelVersion}/{ValuationPolicy}", [], UnitQuantity.Specification, Currency)
         {
-            ValueBasis = ValuationValueBasis.CurrentPresentValue,
+            ValueBasis = Discounting ? ValuationValueBasis.CurrentPresentValue : ValuationValueBasis.Unqualified,
             Time = ValuationTimeDependency.Between(context.CalculationAt, PaymentDatePolicy.OverdueBoundary(BaseSide.PaymentAt)),
             DiscountInputs = discounts.ToImmutable(),
             FxInputs = [fxInput]
@@ -409,7 +409,7 @@ public sealed record FxSwapInstrument : SidedInstrument
         }
         return new(Id, $"{ModelVersion}/{ValuationPolicy}", [], UnitQuantity.Specification, Currency)
         {
-            ValueBasis = ValuationValueBasis.CurrentPresentValue,
+            ValueBasis = Discounting ? ValuationValueBasis.CurrentPresentValue : ValuationValueBasis.Unqualified,
             Time = ValuationTimeDependency.Between(context.CalculationAt, PaymentDatePolicy.OverdueBoundary(NearBaseSide.PaymentAt)),
             DiscountInputs = discounts.ToImmutable(),
             FxInputs = fxInputs

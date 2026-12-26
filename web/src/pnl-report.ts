@@ -6,7 +6,7 @@ import {currencyKey} from './currency-labels.js';
 import {bridgeChart} from './pnl-bridge.js';
 import {displayDate} from './market-view.js';
 import {riskDeltaLabel,riskGammaLabel,volatilityDynamicsLabel} from './risk-report.js';
-import {amount,commissionBridgePolicy,estimates,isZero,quietPosition,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type ReportingCurrencyLine,type Total,type Values} from './pnl-model.js';
+import {amount,commissionBridgePolicy,estimates,grossTranslationPolicy,isZero,quietPosition,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type ReportingCurrencyLine,type Total,type Values} from './pnl-model.js';
 
 type Shown={instant:(at:string)=>string;currency:number;chooseCurrency:(index:number)=>void};
 const currencyId=(c:Currency)=>currencyKey({code:c.code,...c.revision});
@@ -60,9 +60,10 @@ export function drawReport(host:HTMLElement,report:Report,shown:Shown){
 
 const totalErrors:Record<string,string>={fx_pnl_incomplete:'at least one position could not be translated.',fx_numeric_range:'the amounts exceed the range this report adds exactly.'};
 const flowKinds:Record<string,string>={economic_cash:'Cash',non_earning_transfer:'Non-earning transfer',commission:'Commission payment'};
-// What a rate converts: a holding's value or an unpaid fee balance at a report date, cash or a fee payment at its own date, or a
-// transfer at its own.
-const rateUses:Record<number,string>={1:'Value or unpaid fees at a report date',2:'Cash or fee payment',3:'Non-earning transfer'};
+// What a rate converts: a holding's value or an unpaid fee balance at a report date, cash or a fee payment at its own date, a
+// transfer at its own, or at a report date a value whose payments are discounted by calendar date.
+const rateUses:Record<number,string>={1:'Value or unpaid fees at a report date',2:'Cash or fee payment',3:'Non-earning transfer',
+ 4:'Value discounted by calendar date, at a report date'};
 const rateUse=(use:number)=>rateUses[use]??'Other';
 // Why the backend could not translate a figure or read a rate, by its reason code.
 const fxReasons:Record<string,string>={
@@ -75,6 +76,7 @@ const fxReasons:Record<string,string>={
  rate_coverage:'The interest-rate curves of the selected FX source do not cover this date.',
  discount_coverage:'The interest-rate curves of the selected FX source do not cover this date.',
  fx_value_basis:'The value of this holding is not on a basis this report translates.',
+ fx_value_timing:'The payments of this holding are not all discounted on one stated time basis, so no single FX rate applies to its value.',
  fx_numeric_range:'The amounts exceed the range this report adds exactly.',
  pnl_incomplete_valuation:'The value of this holding in its own currency is incomplete.'};
 const fxReason=(code:string|null|undefined)=>fxReasons[code??'']??'Unavailable';
@@ -85,6 +87,8 @@ function reportingCurrencySection(report:Report,shown:Shown){
  const ccy=fx.currencyLabel??fx.currency.code.toUpperCase();
  const part=section('pnl-reporting-fx',`Reporting currency consolidation (${ccy})`);
  part.append(node('p','Consolidated figures are translated by the backend using the selected FX source and knowledge cutoffs. Native currency results above remain unchanged.'));
+ // A saved report keeps the figures it stored, whatever translation has replaced the one that produced them.
+ if(fx.policy!==grossTranslationPolicy)part.append(node('p','The consolidated figures in this saved report were translated by an earlier method. Run the report again to translate them by the current one.'));
  // Opening FX rates corrected after the opening knowledge cutoff move the consolidated figure; the part they move is stated with
  // it. Commission payments are stated beside P&L and are no part of it. A line stated as zero is not drawn; one the backend
  // could not state is drawn as unavailable. A listed commission payment rests on the commission figures, so they are drawn

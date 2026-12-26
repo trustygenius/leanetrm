@@ -404,7 +404,7 @@ def check_translated_pnl(
             fx["currencyLabel"],
             fx["totalError"],
         ) == (
-            "fx_gross_pnl_translation_v1",
+            "fx_gross_pnl_translation_v2",
             "fx_reporting_leaf_half_even_18_v1",
             "EUR",
             None,
@@ -473,8 +473,10 @@ def check_scheduled_fx_receipts(
     editor: PreviewClient,
     approver: PreviewClient,
     native_check: Callable[[dict[str, Any]], None],
-) -> None:
+) -> tuple[str, str, int]:
     """Record a Friday close that retains the scheduled EUR/USD bundle, then check weekend cash receipts against it.
+
+    Returns the recorded close and the session and version that retain the bundle.
 
     Args:
         query: Runs SQL as the database owner.
@@ -523,7 +525,7 @@ def check_scheduled_fx_receipts(
         for f in manifest["frames"]
         if str(f["at"])[:16].replace(" ", "T") == "2020-12-18T16:00"
     ]
-    record_close(
+    close = record_close(
         query,
         manifest,
         session,
@@ -544,6 +546,132 @@ def check_scheduled_fx_receipts(
                 "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"');"
             ),
         }
+    )
+    return close, session, version
+
+
+def check_blotter_reporting_timing(
+    trader: PreviewClient,
+    context: dict[str, Any],
+    book: str,
+    reference: dict[str, str],
+    definition_revision: str,
+    close: tuple[str, str, int],
+    fx_valuation: dict[str, Any],
+    undiscounted_swap: str,
+) -> None:
+    """Translate the blotter into EUR through the scheduled EUR/USD bundle (D643).
+
+    The USD swap booked with discounting values its payments on the USD currency default, which discounts by UTC date,
+    so its row states that timing and converts with the bundle's dated rate, as the translated P&L would. A swap and
+    the FX forwards and FX swap booked without discounting declare no current present value, and the futures
+    execution P&L is none: they state no timing and convert with the instant rate, as the Blotter did before.
+
+    Args:
+        trader: The demo trader.
+        context: A current-knowledge blotter context.
+        book: The book holding the swap and the futures trade.
+        reference: The reference catalog and revision of the currencies.
+        definition_revision: The definition revision of the EUR/USD CIP curve.
+        close: The Friday close that retains the bundle, with its session and version.
+        fx_valuation: The FX table selection that values the book's undiscounted FX forwards and FX swap.
+        undiscounted_swap: The trade of the book's swap booked without discounting.
+    """
+    recorded, code, version = close
+    (snapshot,) = [
+        f["id"]
+        for f in trader.call("workspace")["frames"]
+        if f.get("originCloseId") == recorded
+    ]
+    reporting = {
+        "currency": {"revision": reference, "code": "eur"},
+        "numericalPolicy": "fx_reporting_leaf_half_even_18_v1",
+        "valuePolicy": "fx_declared_current_pv_v1",
+        "paths": [
+            {
+                "currency": {"revision": reference, "code": "usd"},
+                "legs": [
+                    {
+                        "definitionRevisionId": definition_revision,
+                        "curve": "fx_eur_usd",
+                        "session": code,
+                        "sessionVersion": version,
+                        "inverse": True,
+                    }
+                ],
+            }
+        ],
+    }
+    view = {
+        "mode": "trades",
+        "bookIds": [book],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    blotter = trader.call(
+        "trading/blotter",
+        {
+            "context": {**context, "snapshotId": snapshot},
+            "view": view,
+            "reportingFx": reporting,
+            "fxValuation": fx_valuation,
+        },
+    )
+    rates = {
+        rate["use"]: Fraction(int(rate["numerator"]), int(rate["denominator"]))
+        for rate in blotter["reportingTotals"]["rates"]
+        if rate["sourceCurrency"] == "usd"
+    }
+    assert set(rates) == {"endpoint", "dated_endpoint"}, blotter["reportingTotals"]
+    shown = {
+        rate["use"]: rate["factorDecimal"]
+        for rate in blotter["reportingTotals"]["rates"]
+        if rate["sourceCurrency"] == "usd"
+    }
+    assert rates["endpoint"] != rates["dated_endpoint"], rates
+
+    def rounded(amount: Fraction) -> Fraction:
+        """Round once to the reporting numerical policy's 18 decimals, half to even."""
+        with localcontext() as exact:
+            exact.prec = 80
+            value = Decimal(amount.numerator) / Decimal(amount.denominator)
+            return Fraction(value.quantize(Decimal("1e-18"), rounding=ROUND_HALF_EVEN))
+
+    holdings = blotter["holdings"]
+    swaps = [h for h in holdings if h["instrumentType"] == "financial_swap"]
+    discounted = [h for h in swaps if h["tradeId"] != undiscounted_swap]
+    (undiscounted,) = [h for h in swaps if h["tradeId"] == undiscounted_swap]
+    assert discounted, holdings
+    for row in discounted:
+        assert row.get("discountTiming") == "utc_date", row
+        expected = rounded(Fraction(row["presentValue"]) * rates["dated_endpoint"])
+        assert Fraction(row["reportingPresentValue"]) == expected, (row, expected)
+        assert row["reportingFxRate"] == shown["dated_endpoint"], row
+    # The other swap and the book's FX forwards and FX swap are booked undiscounted and declare no current present value.
+    hedges = [h for h in holdings if h["instrumentType"] in ("fx_forward", "fx_swap")]
+    assert hedges, holdings
+    for row in [undiscounted, *hedges]:
+        assert "discountTiming" not in row, row
+        expected = rounded(Fraction(row["presentValue"]) * rates["endpoint"])
+        assert Fraction(row["reportingPresentValue"]) == expected, (row, expected)
+        assert row["reportingFxRate"] == shown["endpoint"], row
+    futures = [h for h in holdings if h.get("executionPnl") is not None]
+    assert futures, holdings
+    for row in futures:
+        assert "discountTiming" not in row, row
+        expected = rounded(Fraction(row["executionPnl"]) * rates["endpoint"])
+        assert Fraction(row["reportingExecutionPnl"]) == expected, (row, expected)
+        assert row["reportingFxRate"] == shown["endpoint"], row
+    assert blotter["reportingTotals"]["presentValue"] is not None, blotter[
+        "reportingTotals"
+    ]
+    print(
+        "PASS blotter reporting-currency timing: under the scheduled EUR/USD bundle a USD swap discounted by UTC date "
+        "converts with the dated rate; undiscounted swap, FX forward and FX swap values and futures execution P&L, "
+        "which state no timing, with the instant rate",
+        flush=True,
     )
 
 
@@ -2198,4 +2326,16 @@ def run_checks(
         flush=True,
     )
     if native_check is not None:
-        check_scheduled_fx_receipts(query, manifest, editor, approver, native_check)
+        close = check_scheduled_fx_receipts(
+            query, manifest, editor, approver, native_check
+        )
+        check_blotter_reporting_timing(
+            trader,
+            base_ctx,
+            book,
+            ref_obj,
+            manifest["revisionId"],
+            close,
+            fx_val_rev2,
+            booked_swap["tradeId"],
+        )

@@ -45,9 +45,10 @@ export type ReportingCurrencyCommissionRow={bookId:string;nativeCurrency:Currenc
   periodDeterminations:Money;periodReversals:Money;periodPayments:Money;fxRemeasurement:Money;quantizationAdjustment:Money;closingUnpaid:Money}|null;
  paidErrorCode:string|null;paidDetail:string|null;paid:{opening:Money;fxCorrection:Money;corrections:Money;restatedOpening:Money;closing:Money}|null};
 // One rate the report asked for. Use is 1 for a holding's value or an unpaid fee balance at a report date, 2 for cash or a fee
-// payment and 3 for a transfer.
+// payment, 3 for a transfer and 4 for a value discounted by calendar date at a report date.
 export type ReportingCurrencyRateQuery={currency:Currency;at:string;knownAt:string;use:number};
 export const commissionBridgePolicy='fx_commission_unpaid_paid_bridge_v2';
+export const grossTranslationPolicy='fx_gross_pnl_translation_v2';
 // A report saved before the consolidation named its policy states neither the opening FX correction nor unconverted earlier cash,
 // and one saved before each holding stated its own commission payments has only the report's.
 export type ReportingCurrencyPnl={currency:Currency;currencyLabel?:string;numericalPolicy:string;policy?:string;totalError:string|null;total:ReportingCurrencyAmounts|null;

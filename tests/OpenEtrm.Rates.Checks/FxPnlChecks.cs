@@ -99,7 +99,7 @@ internal static class FxPnlChecks
         var history=new[]{receipt,payment,transfer};
         // A restated report recognizes them equally at both endpoints under one cutoff, so it reads no rate for them.
         var restatedOpening=Point(at,later,"100",history);var restatedClosing=Point(end,later,"100",history);
-        Same(FxReportingPnl.Queries(restatedOpening.Accounting,restatedClosing.Accounting),Query(at,later,FxPnlRateUse.Endpoint),Query(end,later,FxPnlRateUse.Endpoint));
+        Same(FxReportingPnl.Queries(restatedOpening,restatedClosing),Query(at,later,FxPnlRateUse.Endpoint),Query(end,later,FxPnlRateUse.Endpoint));
         var restated=FxReportingPnl.Compare(restatedOpening,restatedClosing,
             Market([Rate(at,later,FxPnlRateUse.Endpoint,"1.1"),Rate(end,later,FxPnlRateUse.Endpoint,"1.2")]));
         Equal(restated.Total!.EconomicPnl,"10");Equal(restated.Total.PriorCashKnowledgeAdjustment,"0");Equal(restated.Total.NonEarningTransfers,"0");
@@ -110,7 +110,7 @@ internal static class FxPnlChecks
         var opening=Point(at,known,"100",history);var closing=Point(end,later,"100",history);
         var endpoints=new[]{Rate(at,known,FxPnlRateUse.Endpoint,"1.1"),Rate(end,later,FxPnlRateUse.Endpoint,"1.2"),Rate(at,later,FxPnlRateUse.Endpoint,"1.1")};
         FxPnlRateUse Use(AccountingFlow flow)=>flow.Kind==AccountingFlowKind.NonEarningTransfer?FxPnlRateUse.Transfer:FxPnlRateUse.Cash;
-        Same(FxReportingPnl.Queries(opening.Accounting,closing.Accounting),
+        Same(FxReportingPnl.Queries(opening,closing),
             [..endpoints.Select(r=>r.Key),..history.SelectMany(f=>new[]{Query(f.EffectiveAt,known,Use(f)),Query(f.EffectiveAt,later,Use(f))})]);
         FxMissingRate NoClose(string? state="2029-11-28:none")=>new("fx_bundle_missing","The scheduled FX close is missing at this knowledge cutoff.",state);
         KeyValuePair<FxPnlRateQuery,FxMissingRate>[] Unread(Func<AccountingFlow,FxMissingRate> before,Func<AccountingFlow,FxMissingRate> after)=>
@@ -159,7 +159,7 @@ internal static class FxPnlChecks
         var paid=Point(end,later,null,received);var start=Point(at,known,"100");
         var cash=Rate(received.EffectiveAt,later,FxPnlRateUse.Cash,"1.12");
         var asKnown=new[]{Rate(at,known,FxPnlRateUse.Endpoint,"1.1"),cash};var correctedOpening=Rate(at,later,FxPnlRateUse.Endpoint,"1.12");
-        Same(FxReportingPnl.Queries(start.Accounting,paid.Accounting),[..asKnown.Select(r=>r.Key),correctedOpening.Key]);
+        Same(FxReportingPnl.Queries(start,paid),[..asKnown.Select(r=>r.Key),correctedOpening.Key]);
         var corrected=FxReportingPnl.Compare(start,paid,Market([..asKnown,correctedOpening]));
         Equal(corrected.Native.Positions.Single().EconomicPnl,"0");Equal(corrected.Total!.PeriodCash,"112");Equal(corrected.Total.EconomicPnl,"2");
         Equal(corrected.OpeningFxCorrection.Amount!,"2");Equal(corrected.Positions.Single().OpeningFxCorrection.Amount!,"2");
@@ -207,12 +207,12 @@ internal static class FxPnlChecks
             Rate(eur,funded.EffectiveAt,FxPnlRateUse.Transfer,"1.3"),Rate(eur,fee.EffectiveAt,FxPnlRateUse.Cash,"1.25")};
         var sterling=new[]{Rate(gbp,at,FxPnlRateUse.Endpoint,"1.5"),Rate(gbp,end,FxPnlRateUse.Endpoint,"1.6")};
         var opening=Point(at,"100");var closing=Point(end,"130");
-        if(!FxReportingPnl.Queries(opening.Accounting,closing.Accounting).ToHashSet().SetEquals(euro.Concat(sterling).Select(r=>r.Key)))
+        if(!FxReportingPnl.Queries(opening,closing).ToHashSet().SetEquals(euro.Concat(sterling).Select(r=>r.Key)))
             throw new Exception("The translated report does not ask for exactly the rates its holdings and period flows need.");
         FxPnlPosition Row(FxPnlReport report,AccountingPositionKey position)=>report.Positions.Single(p=>p.Native.Position==position);
 
         var report=FxReportingPnl.Compare(opening,closing,new(usd,FxReportingNumerics.Policy,[..euro,..sterling]));
-        if(report.Policy!="fx_gross_pnl_translation_v1"||report.NumericalPolicy!="fx_reporting_leaf_half_even_18_v1")
+        if(report.Policy!="fx_gross_pnl_translation_v2"||report.NumericalPolicy!="fx_reporting_leaf_half_even_18_v1")
             throw new Exception("The translated report does not state its translation and numerical policies.");
         // EUR 100 at 1.10 to EUR 130 at 1.20 is USD 46. The receipt adds USD 11.50; the transfer of USD 32.50 is not earned.
         var held=Row(report,first).Values!;
@@ -263,29 +263,4 @@ internal static class FxPnlChecks
     }
     private static void Equal(ExactMoney value,string expected)
     {if(value.ToExactString()!=expected)throw new Exception($"Expected {expected}, got {value.ToExactString()}.");}
-}
-
-internal static class FxPnlFixture
-{
-    internal static FxReportingRate Rate(ReferenceKey from,ReferenceKey to,DateTimeOffset at,DateTimeOffset known,string mid)
-        =>FxReportingRate.FromQuote(Curve(from,to,at,known,mid).At(at),false,known);
-    internal static FxForwardCurve Curve(ReferenceKey from,ReferenceKey to,DateTimeOffset at,DateTimeOffset known,string mid,
-        string baseRate="0",string quoteRate="0",int lag=1)
-    {
-        var revision=new DefinitionRevision(from.Revision.CatalogId,Guid.NewGuid());var sourceKey=new ReferenceKey(from.Revision,"synthetic_fx");
-        var series=Enumerable.Range(0,3).Select(_=>new SeriesKey(revision,Guid.NewGuid())).ToArray();
-        var observations=series.Select((s,i)=>new MarketObservation(new(revision.CatalogId,Guid.NewGuid()),s,sourceKey,
-            i==0?ObservationRole.IndexFixing:ObservationRole.Parameter,PublicationState.Final,at,ExactDecimal.Parse(i==0?mid:i==1?baseRate:quoteRate))).ToArray();
-        var snapshot=new MarketSnapshot(Guid.NewGuid(),revision,at,at,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,
-            [..observations.Select(o=>new SelectedObservation(new(o.Series,o.Role==ObservationRole.IndexFixing?InputUse.FrozenFact:InputUse.Variable),o))]).WithKnowledge(Guid.NewGuid(),known);
-        var day=DateOnly.FromDateTime(at.UtcDateTime);
-        var calendar=new CalendarDefinition(new(from.Revision,"synthetic_all_days"),day.AddDays(-1),day.AddDays(366),0,[],CalendarDefinition.Implementation);
-        var pair=new FxPairDefinition(new(revision,"synthetic_pair"),from,to,series[0],sourceKey,FxMath.ZeroBasis);
-        var clock=OpenEtrm.MarketData.Power.PowerClock.Capture(TimeZoneInfo.Utc);
-        var fixing=new FxSpotFixing(Guid.NewGuid(),1,pair,snapshot,observations[0].Key,day,at.AddDays(lag),at,at,new(lag,calendar,calendar,FxSpotSettlement.Policy),
-            new(clock,clock,TimeOnly.FromDateTime(at.UtcDateTime),FxSpotDateRule.Policy));
-        CurrencyDiscountCurve Curve(ReferenceKey currency,int n)=>new(Guid.NewGuid(),currency,new(new(revision,"rates_"+n),currency,sourceKey,
-            RateConventionSet.Parse("actual_365_fixed","simple","linear_zero","none","decimal_per_year"),[new("1Y",series[n],day.AddDays(365))],Guid.NewGuid(),1));
-        return new(new(fixing,Curve(from,1),snapshot,Curve(to,2),snapshot,FxForwardCurve.BundlePolicy,RateDiscountTiming.Version));
-    }
 }

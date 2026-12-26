@@ -6,7 +6,9 @@ using OpenEtrm.Shared.Numerics;
 
 namespace OpenEtrm.Rates;
 
-public enum FxPnlRateUse { Endpoint=1,Cash,Transfer }
+// Endpoint is the rate at a report instant measured from that instant, and DatedEndpoint the rate at the same instant for
+// a value discounted by UTC date. An observed table states one rate for a date and is read under Endpoint alone.
+public enum FxPnlRateUse { Endpoint=1,Cash,Transfer,DatedEndpoint }
 public sealed record FxPnlRateQuery(ReferenceKey Currency,DateTimeOffset At,DateTimeOffset KnownAt,FxPnlRateUse Use);
 public sealed record FxReportingLeg(FxForwardQuote? Quote,bool Inverse,FxTableQuote? TableQuote=null);
 public sealed class FxReportingRate
@@ -67,8 +69,9 @@ public sealed class FxReportingMarket
         if(rates is null)throw new MarketDataException("fx_rate_context","Supply the exact prepared FX selections explicitly.");
         var selected=rates.ToArray();var absent=(missing??[]).ToArray();
         if(selected.Select(p=>p.Key).Distinct().Count()!=selected.Length||selected.Any(p=>p.Key is null||p.Value is null||
-            !Enum.IsDefined(p.Key.Use)||p.Key.Currency!=p.Value.Source||currency!=p.Value.Target||p.Key.At!=p.Value.At||p.Key.KnownAt!=p.Value.KnownAt))
-            throw new MarketDataException("fx_rate_context","Every selected conversion must match one distinct exact currency, instant, purpose and knowledge cutoff.");
+            !Enum.IsDefined(p.Key.Use)||p.Key.Currency!=p.Value.Source||currency!=p.Value.Target||p.Key.At!=p.Value.At||p.Key.KnownAt!=p.Value.KnownAt||
+            p.Value.Legs.Any(l=>l.Quote is {} quote&&quote.DateBasis!=(p.Key.Use==FxPnlRateUse.DatedEndpoint))))
+            throw new MarketDataException("fx_rate_context","Every selected conversion must match one distinct exact currency, instant, purpose, timing basis and knowledge cutoff.");
         // The reporting currency converts at one, so it has no rate to be missing.
         if(absent.Any(p=>p.Key is null||p.Value is null||p.Key.Currency==currency||string.IsNullOrWhiteSpace(p.Value.Code)||string.IsNullOrWhiteSpace(p.Value.Detail)||
                 p.Value.SourceState is not null&&string.IsNullOrWhiteSpace(p.Value.SourceState))||

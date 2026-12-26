@@ -28,6 +28,52 @@ public static partial class RiskEngine
     internal static ImmutableDictionary<AccountingPositionKey,ValuationValueBasis> AccountingValueBases(PreparedConnectedPortfolioRisk prepared)=>
         prepared.Portfolios.SelectMany((portfolio,index)=>portfolio.Positions.Select(p=>KeyValuePair.Create(
             new AccountingPositionKey(p.Owner,p.BindingId,p.BookId),prepared.Contracts[index][portfolio.ScopeIndex(p)].ValueBasis))).ToImmutableDictionary();
+    // The discount timing of each held current present value at this endpoint, read from the exact prepared source
+    // that valued it. A holding that declares no current present value, or that no retained source valued, has no entry.
+    public static ImmutableDictionary<AccountingPositionKey,ValuationDiscountTiming> AccountingDiscountTiming(PnlAccountingPoint point,CancellationToken cancellation=default)
+    {
+        var result=ImmutableDictionary.CreateBuilder<AccountingPositionKey,ValuationDiscountTiming>();
+        foreach(var prepared in point.ValueSources)result.AddRange(DiscountTimings(prepared,cancellation));
+        return result.ToImmutable();
+    }
+    // The timing on which a valuation's discount factors discounted its payments. A payment due on the valuation date
+    // carries a factor of one and no timing. A supplied scalar and an undiscounted amount each leave the timing unstated.
+    public static ValuationDiscountTiming DiscountTiming(IEnumerable<SidePaymentFactor> factors)
+    {
+        var(dated,instant)=(false,false);
+        foreach(var factor in factors)
+        {
+            if(factor.Source==DiscountFactorSource.PaymentDay)continue;
+            if(factor.Source!=DiscountFactorSource.CurrencyDefault||factor.RateDefinition is not {} rate)return ValuationDiscountTiming.Unstated;
+            if(rate.Timing is null)dated=true;else instant=true;
+        }
+        return dated&&instant?ValuationDiscountTiming.Mixed:dated?ValuationDiscountTiming.UtcDate:instant?ValuationDiscountTiming.Instant:ValuationDiscountTiming.None;
+    }
+    // The timing on which one valued payment instrument discounted the payments still remaining at its own calculation instant.
+    public static ValuationDiscountTiming DiscountTiming(InstrumentValuation value)
+    {
+        var at=value.Context.UnitEvaluation.CalculationAt;
+        return DiscountTiming(value.Sides.SelectMany(s=>((PaymentSideValuation)s.Value).Payments).Select(p=>p.PaymentDiscount)
+            .Where(f=>!f.Payment.ReachedValuationBoundary(at)&&!f.Payment.OnPaymentDay(at)));
+    }
+    // The discount timing of each held current present value one prepared source values. A holding that declares no
+    // current present value has no entry.
+    public static ImmutableDictionary<AccountingPositionKey,ValuationDiscountTiming> DiscountTimings(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation=default)
+    {
+        var result=ImmutableDictionary.CreateBuilder<AccountingPositionKey,ValuationDiscountTiming>();
+        for(var g=0;g<prepared.Portfolios.Length;g++)
+        {
+            var portfolio=prepared.Portfolios[g];var scopes=new ValuationDiscountTiming?[portfolio.Scopes.Length];
+            foreach(var held in portfolio.Positions)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var scope=portfolio.ScopeIndex(held);
+                if(prepared.Contracts[g][scope].ValueBasis!=ValuationValueBasis.CurrentPresentValue)continue;
+                result.Add(new(held.Owner,held.BindingId,held.BookId),scopes[scope]??=DiscountTiming(prepared,g,scope));
+            }
+        }
+        return result.ToImmutable();
+    }
     internal static void RequireActualAccounting(PreparedConnectedPortfolioRisk prepared)
     {
         if(prepared.Scenario.ParentId is not null)

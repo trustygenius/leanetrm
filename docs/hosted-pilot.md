@@ -646,8 +646,7 @@ No stored business-data change and no required stop.
 
 ### Scheduled FX cash fixing at the anchor (D642, migration 0573)
 
-Implemented on branch `public/fx-cash-fixing-anchor`, stacked on the change above
-and pending review and merge.
+Implemented and merged.
 
 - **Migration.** `0573_fx_cash_fixing_at_anchor.sql` replaces the check on
   `market_data.fx_curves.fixing_policy` so that it admits
@@ -694,6 +693,45 @@ and pending review and merge.
   policy and seals; an authorized reader is told each revision's policy; any
   other value, and a locally changed constraint, are refused. The check holds no
   saved report.
+
+### Endpoint FX rate on the discount timing of the value (D643)
+
+Implemented on branch `public/fx-date-basis-rate`, stacked on the change above
+and pending review and merge. No migration, no stored business-data change and
+no required stop. Any starting release is supported.
+
+- **Affected interface.** The `reportingCurrency` part of a Trading P&L result
+  (`POST /api/portfolio/pnl/run`, and the same result when saved) within report
+  format `trading_pnl_report_v2`. `policy` reads `fx_gross_pnl_translation_v2`.
+  The `use` of an applied or unread rate may be 4, the rate at a report instant
+  for a value discounted by UTC date. A holding may state `fx_value_timing`.
+- **Behavior under a scheduled bundle.** A holding whose remaining payments are
+  discounted by UTC date converts at each endpoint with the dated rate of the
+  same bundle, so its translated figures differ from the earlier release by the
+  difference between the two rates. A holding with payments on both timings, or
+  on one its discount factors do not state, is unavailable and withholds the
+  consolidated total; native figures are unchanged. A current present value
+  already in the reporting currency reads no rate and is stated as before.
+- **Holdings that lose their translation under a scheduled bundle.** A funded
+  futures option with margin still due, cash-settled or physically delivered:
+  its expiry is discounted by UTC date and its margin dues from the valuation
+  instant. A holding discounted by a supplied scalar factor. Timed cash valued
+  on an undiscounted provider. Each was translated with the rate measured from
+  the instant before this release. In a foreign currency each now shows as
+  unavailable with its reason, and a scope that holds one has no consolidated
+  translated total. There is no setting that restores the earlier figure. To
+  report a consolidated total, select a scope without those holdings, or an
+  observed FX table, which reads no discount timing.
+- **Behavior under an observed table.** Unchanged, except the next point.
+- **FX forwards and FX swaps booked undiscounted.** They no longer declare a
+  current present value and are not translated, under either source. Their
+  native figures are unchanged.
+- **Saved reports.** A saved report is a retained result and is not converted.
+  One saved before this release keeps its stored figures and still opens; the
+  page states that it was translated by an earlier method. Run the report again
+  for the current translation.
+- **Recovery.** Nothing beyond the ordinary release backup; the change writes no
+  business data.
 
 ## Page assistant
 
