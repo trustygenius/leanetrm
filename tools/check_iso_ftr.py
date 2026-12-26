@@ -529,6 +529,13 @@ def run_checks(
                     "nodeKind": "hub",
                     "activeFrom": "2026-06-01",
                 },
+                {
+                    "nodeCode": "NODE_E",
+                    "externalNodeId": "50005",
+                    "displayName": "PJM Node E",
+                    "nodeKind": "hub",
+                    "activeFrom": "2026-06-01",
+                },
             ],
         },
     )
@@ -620,6 +627,7 @@ def run_checks(
     node_b = nodes_by_code[("pjm", "NODE_B")]
     node_c = nodes_by_code[("pjm", "NODE_C")]
     node_d = nodes_by_code[("pjm", "NODE_D")]
+    node_e = nodes_by_code[("pjm", "NODE_E")]
     hb_west = nodes_by_code[("ercot", "HB_WEST")]
     hb_houston = nodes_by_code[("ercot", "HB_HOUSTON")]
     ny_west = nodes_by_code[("nyiso", "NY_WEST")]
@@ -1846,6 +1854,105 @@ def run_checks(
     assert report["unvaluedPositions"] == 1, report["unvaluedPositions"]
     print(
         "PASS ISO FTR unvalued obligation: fixed reason code without message text, and the other positions keep their values",
+        flush=True,
+    )
+
+    # 12. D220: two day-ahead sources on a node leave only the obligation on that node unvalued; risk and funding still refuse
+    two_sources = trader.call(
+        "iso/ftr/book",
+        {
+            **{k: v for k, v in t1_req.items() if k != "periods"},
+            "requestId": str(uuid4()),
+            "sourceNodeId": node_e,
+            "sinkNodeId": node_b,
+            "valuationPolicy": "mark_to_auction_nodal_v1",
+            "memo": "Synthetic PJM E->B with two day-ahead sources",
+        },
+    )
+    for provider, dataset in (("PJM", "da_hrl_lmps"), ("OPERATOR_FILE", "da_copy")):
+        editor.call(
+            "iso/lmp/sources/save",
+            {
+                "requestId": str(uuid4()),
+                "nodeId": node_e,
+                "isoReferenceCatalogId": ref_cat,
+                "isoReferenceRevisionId": ref_rev,
+                "provider": provider,
+                "dataset": dataset,
+                "market": "DA",
+                "intervalMinutes": 60,
+                "seriesRole": "da_hourly_lmp",
+            },
+        )
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    row = rows[two_sources["tradeId"]]
+    assert (row["unavailableReason"], row["presentValue"]) == (
+        "iso_ftr_da_source_ambiguous",
+        None,
+    ), row
+    assert rows[unmarked["tradeId"]]["unavailableReason"] == "iso_ftr_mta_missing"
+    assert _exact(rows[t1["tradeId"]]["presentValue"]) == Fraction(13200)
+    assert report["unvaluedPositions"] == 2, report["unvaluedPositions"]
+    current = risk_client.call(
+        "trading/blotter", {"context": ws_ctx, "view": TRADES_VIEW}
+    )
+    refused = risk_client.call(
+        "portfolio/risk/catalog",
+        {
+            "context": {
+                **retained_ctx,
+                "contextId": current["context"]["contextId"],
+            },
+            "bookIds": [book1_id],
+            "portfolioIds": [],
+        },
+        expected=422,
+    )
+    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    refused = trader.call(
+        "iso/ftr/funding/determine",
+        {**det_req, "requestId": str(uuid4())},
+        expected=422,
+    )
+    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+    detail = trader.call(
+        f"iso/ftr/trades/{two_sources['tradeId']}?snapshotId={snap_id}"
+    )
+    assert detail["valuation"] is None and "day-ahead" in detail["valuationError"], (
+        detail
+    )
+    credit = risk_client.call(
+        "margin/evaluate",
+        {
+            "context": {
+                "snapshotId": snap_id,
+                "convention": manifest["futuresConvention"],
+                "knowledgeMode": "current",
+                "contextId": None,
+            },
+            "methodology": "IsoPjmFtrCredit",
+            "isoMarketCode": "pjm",
+            "bookIds": [book1_id],
+            "parameterSetVersion": "pjm_tariff_2026_r1",
+            "minimumPerMwhFloor": "0.10",
+            "undiversifiedAdderPerMwh": "0.25",
+            "postedCreditLimit": "50000",
+        },
+    )
+    excluded = {e["tradeId"]: e["reason"] for e in credit["excludedPositions"]}
+    assert "day-ahead" in excluded[two_sources["tradeId"]], excluded
+    assert t1["tradeId"] not in excluded, excluded
+    print(
+        "PASS ISO FTR node with two day-ahead sources: its obligation alone is unvalued, credit lists it as excluded, and risk and funding refuse it",
         flush=True,
     )
 
