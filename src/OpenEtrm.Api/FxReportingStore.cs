@@ -73,7 +73,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();var missing=new List<KeyValuePair<FxPnlRateQuery,FxMissingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();var diagnostics=ImmutableArray.CreateBuilder<object>();
         var cache=new Dictionary<(FxReportingLegSelection,FxPnlRateQuery),(FxReportingRate Rate,FxSourceReceipt Receipt)>();
-        var bundleCache=new Dictionary<(FxReportingLegSelection,DateOnly,DateTimeOffset,DateTimeOffset),CachedBundle>();
+        var bundleCache=new Dictionary<(FxReportingLegSelection,DateOnly,DateTimeOffset,DateTimeOffset,ReadInputCoordinates),CachedBundle>();
         foreach(var query in queries)
         {
             ct.ThrowIfCancellationRequested();
@@ -202,7 +202,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
 
     private async Task<(FxReportingRate Rate,FxSourceReceipt Receipt)> Read(NpgsqlConnection connection,FxReportingLegSelection selected,
         FxPnlRateQuery query,CancellationToken ct,FxSourceReceipt? retained=null,
-        Dictionary<(FxReportingLegSelection,DateOnly,DateTimeOffset,DateTimeOffset),CachedBundle>? bundleCache=null)
+        Dictionary<(FxReportingLegSelection,DateOnly,DateTimeOffset,DateTimeOffset,ReadInputCoordinates),CachedBundle>? bundleCache=null)
     {
         var catalog=database.Manifest.CatalogId;
         var profile=await database.TemporaryView(connection,"fx_reporting_source",async()=>
@@ -233,7 +233,9 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         return (terms,definition,calendarKeys,sourceClock,settlementClock,schedule,anchor,day,profileContext);
         },ct);
         var (terms,definition,calendarKeys,sourceClock,settlementClock,schedule,anchor,day,profileContext)=profile;
-        var bundleKey=(selected,day,anchor,query.KnownAt);
+        // A bundle is shared only by queries that resolved the same profile: each receipt states its own payment's
+        // business day, and its replay rereads that day's definitions.
+        var bundleKey=(selected,day,anchor,query.KnownAt,ReadInputCoordinates.From(profileContext));
         if(retained is null&&bundleCache is not null&&bundleCache.TryGetValue(bundleKey,out var cached))
             return Finish(selected,query,cached,retained);
         ReferenceKey R(string field)=>new(terms.ReferenceRevision,definition.Text(field));

@@ -2721,8 +2721,32 @@ def main():
             elif args.fx_workspace_check:
                 from check_fx_workspace import run_checks as check_fx_workspace
 
+                def fx_receipts(body: dict[str, object]) -> None:
+                    """Run the native scheduled FX receipt check with its fixture."""
+                    path = temporary / "fx-scheduled-receipts.json"
+                    path.write_text(json.dumps(body))
+                    subprocess.run(
+                        [
+                            str(dotnet),
+                            "run",
+                            "--project",
+                            "tests/OpenEtrm.Api.Checks",
+                            "--",
+                            "--fx-scheduled-receipts",
+                            str(path),
+                        ],
+                        cwd=ROOT,
+                        env=app_env,
+                        check=True,
+                        timeout=240,
+                    )
+
                 check_fx_workspace(
-                    url, query, manifest, run_worker=risk_worker_runner()
+                    url,
+                    query,
+                    manifest,
+                    run_worker=risk_worker_runner(),
+                    native_check=fx_receipts,
                 )
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers

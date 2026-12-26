@@ -308,6 +308,7 @@ if(args is ["--gas-billing-operating"]){GasBillingOperatingChecks.Run();return;}
 if(args is ["--gas-billing-enrollment-native",var gasEnrollmentPacket]){await GasBillingEnrollmentNativeChecks.Run(gasEnrollmentPacket);return;}
 if(args is ["--gas-billing-enrollment"]){GasBillingEnrollmentChecks.Run();return;}
 if(args is ["--gas-billing-read-work",var billingReadFixture]){await GasBillingReadChecks.Run(billingReadFixture);return;}
+if(args is ["--fx-scheduled-receipts",var fxReceiptFixture]){await FxScheduledReceiptChecks.Run(fxReceiptFixture);return;}
 if(args is ["--stream-read-faults",var streamFixture]){await DirectReadChecks.StreamFault(streamFixture);return;}
 if(args is ["--stored-credentials",var credentialFixture]){CredentialCustodyChecks.Stored(credentialFixture);return;}
 if (args is ["--power-imports"])

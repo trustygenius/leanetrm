@@ -85,9 +85,14 @@ Known gaps in reporting-currency P&L, recorded with D608:
   table-backed FX selection against a database: one and two cutoffs, an opening
   cutoff before the table and a table with no opening-day rate. The Trading P&L
   page selects only that kind of source. Reads from scheduled CIP bundles are
-  reachable through the API only, and no check in the repository runs them, or
-  the translated fee bridge over recorded commissions, against a database. No
-  database check therefore reads a close for a rate or produces a listed earlier
+  reachable through the API only. The same check records a synthetic EUR/USD
+  fixing and a close retaining it, and reads Saturday and Sunday cash at one
+  cutoff, in either order, from that Friday bundle in the store
+  (`FxScheduledReceiptChecks`, pending review and merge on branch
+  `fix/fx-receipt-profile-cache`): each receipt states the business day of its
+  own payment and replays, and both share the Friday close. No check runs a
+  Trading P&L report from a scheduled bundle, or the translated fee bridge over
+  recorded commissions, against a database, and none produces a listed earlier
   flow; the source-state rule and the listing are covered by domain and API
   checks only.
 
