@@ -164,16 +164,32 @@ Remaining:
   recording also uses) defines one: the synthetic EUR/USD curve `fx_eur_usd`.
   The ordinary preview defines none, so there it offers the fixing form to
   nobody.
-- The browser acceptance flow shows which forms each person is offered and the
-  CIP curve table's columns. It submits none: saving is checked over HTTP, and
-  the other tables' columns and the forms' saves by the page's own test against
-  a supplied workspace read.
-- With no market snapshot selected in the header the page reads today's UTC
-  date, because `GET /api/fx/workspace` takes that date when it is given neither
-  a snapshot nor `effectiveOn`. The synthetic preview has no catalogue
-  publication for today, so the page then shows the read's refusal and no
-  workspace.
-  The browser flow selects the 18 December 2020 snapshot first.
+- The browser acceptance flow shows which forms each person is offered, the
+  CIP curve table's columns, the prompt for a market close and the editor's
+  read-only historical view. It submits none: saving and the refusals are
+  checked over HTTP, and the other tables' columns and the forms' saves by the
+  page's own test against a supplied workspace read.
+
+### The selected market context and the market date
+
+D646, implemented on branch `public/fx-market-context` (pending review and
+merge). The FX endpoints follow the rules every other market page follows:
+historical requests keep their selected context and stay read-only, and no read
+takes its market date from the clock.
+
+| Request | Working data | Session viewing a selected market context |
+| --- | --- | --- |
+| `POST /api/fx/tables/save`, `/fixings/record`, `/currency-discount-defaults` | As before | `403` without the endpoint's permission; with it, `422 historical_read_only`. Nothing is recorded. |
+| `GET /api/fx/workspace` with no `knownAt` or `knowledgeMode` | Current knowledge at the snapshot's business day, or at `effectiveOn`; `422 fx_market_date` with neither | The selected context, retained as selected, at its own date or an earlier `effectiveOn`; `working` is false and no write is offered |
+| `GET /api/fx/workspace` stating a knowledge view | That view; `422 fx_market_date` when neither `effectiveOn` nor `snapshotId` gives its date | Current knowledge is `422 historical_read_only`; a cutoff later than the selected context's, or a later date, is `422 temporal_context`; an earlier cutoff is read under the selected context's bound |
+| `POST /api/fx/tables/convert`, `/tables/paths`, `/dated-cash` | As stated; `422 fx_market_date` without `effectiveOn` | As for the workspace read |
+
+The page sends the header's snapshot and no knowledge view, so it reads the
+context the header selected. Where the read states `working: false` it shows
+**This view is read-only. Return to working data to record FX tables,
+fixings or currency discount defaults.** above the tabs and offers no form. With
+no market close chosen in working data it shows **Choose a market close in the
+header to read FX markets.** in place of the workspace rather than an error.
 
 ## A person's default reporting selection
 
@@ -214,8 +230,8 @@ reporting selection through the API.
 Remaining: the default holds no triangulation paths; Trading P&L takes the single suggested
 path for each currency and refuses a table that offers more than one. Trading
 P&L lists FX tables for its current date as known at the Risk scope's knowledge
-cutoff; it reads them again when that date changes, and not when a cutoff is
-typed on the form.
+cutoff; it reads them again when that date changes, and (D646) at the cutoff
+the run sends when one is typed on the form.
 
 ## The reporting currency in the header
 
@@ -231,7 +247,7 @@ is not stored and no calculation reads it.
 |---|---|
 | Start | The header reads the FX workspace at its own close and knowledge cutoff, again on each entry to Risk, and starts on the person's default as offered there (D644). Without a default it starts on "Native currencies"; with one the view cannot offer it reads "Native currencies · default unavailable", and the pages say why. |
 | Choose | A choice made in the header stands until "Use my default", a reload or another person signing in. Saving a different default, from any page, moves the fields the person has not chosen. A chosen currency or table the header's view does not list stays selected under its own name, as not in this view. Choosing a currency with no table opens As of details to ask for one. |
-| Resolve | The header names a table, not a revision. Each page resolves it in its own view to the newest revision listed there: Trading P&L at its current date as known at the Risk scope's cutoff, a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
+| Resolve | The header names a table, not a revision. Each page resolves it in its own view to the newest revision listed there: Trading P&L at its current date as known at the cutoff its run sends (D646), a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
 | Send | The page sends the currency, that exact revision and the single suggested path for each currency, as `reportingFx`. A currency with several paths is refused. |
 | Cannot use | No table chosen, a currency not defined in the page's view, or a table not known there: the page names the reason and refuses to run. Nothing is substituted, including native currencies. |
 | Not read | FX tables the header could not read leave its default unknown: a choice made in the header stands, and without one the field reads "Default not known", "Read the FX tables again" reads them again, and runs that would convert stop until a currency or Native currencies is chosen there. Only a refusal of access (HTTP 403) means FX tables refused to the person: native currencies, and the pages say so. |
@@ -248,8 +264,7 @@ The trade blotter, its risk editor included, stays in native currencies: it is
 for checking trades, and a book's value in the reporting currency is P&L
 explain's, which converts each holding's values and lists the rates it applied.
 
-Remaining: the header choice does not survive a reload. Trading P&L does not read its FX tables again when a cutoff is
-typed on the form.
+Remaining: the header choice does not survive a reload.
 
 ## Value basis and first consumers
 

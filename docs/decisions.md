@@ -17908,7 +17908,8 @@ single suggested path for each currency and refuses a table with more than one.
 Trading P&L lists FX tables as known at the Risk scope's knowledge cutoff; a
 cutoff typed on the form does not read the list again, so the default follows
 its table as of the scope's cutoff, and a revision not known at the typed cutoff
-gives no rate, so the report withholds its translated figures as before. The
+gives no rate, so the report withholds its translated figures as before. (D646
+reads the list at the cutoff the run sends.) The
 other FX calculators still start on the first listed currencies. The profile
 lists the FX tables of the date chosen in the header and asks for a date when
 none is chosen; the save checks the currency against the reference data of the
@@ -17956,8 +17957,8 @@ table revision it converts with.
   setup line says the same.
 - The header names a table, not a revision. Each page resolves it in its own
   view to the newest revision of that table listed there, shows that revision
-  and sends it: Trading P&L at its current date as known at the Risk scope's
-  cutoff (a cutoff typed on the form does not read the list again, as in D644),
+  and sends it: Trading P&L at its current date as known at the cutoff the run
+  sends (D646; before it, at the Risk scope's cutoff, as in D644),
   a Scenarios & Greeks run at the Risk scope's close and cutoff, at which the
   backend requires the revision to be known. A run reads the scope in the same
   step as its form, and while its reporting currency is resolved it says so and
@@ -18028,5 +18029,74 @@ has no consumer that P&L explain does not already serve.
 **Remaining.** VaR / ES, joint and economic runs stay in native currencies, as the
 backend requires. The header choice does not survive a reload. A currency with
 several triangulation paths in the chosen table is refused rather than one path
-chosen. Trading P&L does not read its FX tables again when a cutoff is typed on
-the form.
+chosen.
+
+## D646 — FX markets follow the header's market context and name their market date
+
+Decided by the owner on 2026-12-17; implemented on branch
+`public/fx-market-context`, stacked on D645 and pending review and merge. No
+migration and no stored data change.
+
+**Problem.** The architecture requires that a historical request keep its
+selected context and stay read-only, that a historical context carry its
+knowledge cutoff through every business read, and that a missing input be
+refused rather than defaulted. The FX endpoints now keep the selected context:
+a historical or live view refuses FX writes and current-knowledge FX reads, and
+a stated cutoff is bounded by the selected context's. Two gaps remained. With
+neither a snapshot nor `effectiveOn`, and no selected context, an FX read took
+the server's UTC date, which the synthetic preview has no catalogue publication
+for, so **Markets → FX markets** showed an unexplained error. A historical
+view showed FX markets without saying it was read-only. And Trading P&L read
+its FX tables at the Risk scope's cutoff while its run sent the cutoff typed on
+the form, so it could show and send a table revision from one knowledge view and
+run under another.
+
+**Decision.**
+
+- While the session views a selected market context (a historical view, or a
+  live view's pinned snapshot), each FX write (`POST /api/fx/tables/save`,
+  `/api/fx/fixings/record`, `/api/fx/currency-discount-defaults`) answers
+  `422 historical_read_only` to a caller who holds its permission. The
+  permission is checked first, so a caller without it receives `403`. A person's
+  own default reporting currency (D644) is not FX data and is not refused.
+- A workspace read that states no knowledge view reads the selected context,
+  retained as selected, or current knowledge at the snapshot's date in working
+  data. In a selected context, a read of current knowledge is refused
+  `422 historical_read_only`; a stated cutoff later than the selected context's,
+  or a market date after its date, is refused `422 temporal_context`; an earlier
+  cutoff is read as stated under the selected context's bound. The conversion,
+  path and dated cash reads follow the same rules.
+- Every FX read names its market date: `effectiveOn`, the snapshot's date, or
+  the selected context's own date. Without one it is refused
+  `422 fx_market_date`, whatever knowledge view it states; the server's clock is
+  never used.
+- Trading P&L resolves the header's FX table at the cutoff its run sends: the
+  form's knowledge cutoff for the current date, resolved as the run resolves it,
+  or the Risk scope's until one is entered. Changing that cutoff reads the FX
+  tables again, and a run whose cutoff or current date differs from the one the
+  tables were read at reads them again and stops, so the revision, the suggested
+  paths and the request all come from one view. A read answered after a later
+  one is dropped. The prior date's distinct cutoff, under original knowledge, is
+  sent as chosen. The server resolves the selection again at the run's own
+  cutoffs and never converts with another revision or path: a revision not
+  known at the closing cutoff gives no rate there, so the translated total is
+  withheld beside the native totals, and a revision never recorded or a held
+  currency with no path is refused or withheld in the same way.
+- The workspace read states `working`: true only for a working-data read at
+  current knowledge. Where it is false the page says "This view is
+  read-only. Return to working data to record FX tables, fixings or currency
+  discount defaults." and offers no form. Where the read was refused for lack of
+  a market date, the page asks for a market close instead of reporting an error.
+
+**Rejected alternatives.** Taking the date from the server clock, which reads a
+day nobody chose. Honouring a stated current-knowledge read in a selected
+context, which substitutes current data for the selected view. Returning a
+recorded request's first outcome in a selected context, which no other write
+route does.
+
+**Transition (D541).** Callers change behaviour, not data. An integration that
+read FX data with neither `snapshotId` nor `effectiveOn` now states one. Writes
+recorded before the change are unchanged. Any starting release is supported,
+with no intermediate stop and no recovery step. See
+[the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date)
+and the [pilot operations guide](hosted-pilot.md#fx-reads-name-their-market-date-d646).

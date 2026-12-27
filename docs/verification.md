@@ -1,3 +1,48 @@
+## FX markets follow the header's market context and name their market date (D646, `public/fx-market-context` branch)
+
+Verified on 27 December 2026 on branch `public/fx-market-context`, one commit on
+`public/reporting-header` at `d7686586` (D645; pending review and merge), and
+then rebased unchanged onto that branch at `590f26b8`, on
+Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK `10.0.402`,
+Node `22.23.5` and Python `3.13.18`, against isolated disposable PostgreSQL 19
+clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The change was rebuilt from the fork's earlier FX market context work. `master`
+had since added the refusal of FX writes and current-knowledge reads in a
+historical or live view, and a bound on a stated cutoff, so that implementation
+was kept and only the market date rule, the `working` flag, the page's notices
+and the Trading P&L cutoff were added.
+
+- Page tests written first: the FX workspace test of the read-only notice and
+  the market close prompt failed before the change; of the six new Trading P&L
+  tests, the five on the cutoff (a cutoff typed on the form, no revision at a
+  cutoff, a run before the tables were read at its cutoff, a late answer for an
+  earlier cutoff, a distinct opening cutoff) failed before it, and the test that
+  opening a saved report reads no FX tables passed before and after. Then the
+  Trading P&L and FX workspace page tests passed 90 of 90.
+- `tools/run_preview.py --check --fx-workspace-check --browser-check`: exit 0,
+  177 `PASS` lines, among them the refusal of undated workspace, path,
+  conversion and dated cash reads, the Trading P&L selection check, and 51 FX
+  markets and 16 reporting-default browser checks. The undated HTTP check was
+  not run against the unchanged server.
+- The Trading P&L selection check found that the server does not refuse a
+  revision unknown at the closing cutoff: it withholds the translated total
+  (`fx_pnl_incomplete`, each position `fx_rate_missing`) beside unchanged native
+  totals, as D644 records. A revision never recorded and a held currency with no
+  path are withheld the same way. The check asserts that outcome.
+- Whole web suite: 3,245 of 3,255 tests passed; the 10 failures are the
+  typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs`, which fail
+  on `master` in this environment too.
+- `tests/test_check_all.py`, `tests/test_documentation_check.py`, module
+  boundaries and frozen migrations (575): pass. Pinned ruff and ty: nothing on
+  the changed lines of `tools/check_fx_workspace.py`.
+- An independent adversarial review found nothing blocking. Its two should-fix
+  findings were fixed: the Trading P&L selection check printed the server's
+  answers without asserting them, and a test constant was never used. Of its
+  nits, the notice now reads "This view is read-only" since a live view shows it
+  too; the others are listed as remaining work.
+- `tools/check_all.py` as a whole was not run (it requires Node `24.22.0`).
+
 # Local verification and continuous integration
 
 ## The reporting currency in the header (D645, `public/reporting-header` branch)

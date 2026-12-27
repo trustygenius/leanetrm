@@ -72,8 +72,9 @@ export function setupPnlView(host:HTMLElement,o:Options){
  const result=node('div'),library=node('details'),libraryBody=node('div');library.append(node('summary','Saved P&L reports'),libraryBody);library.className='pnl-library';
  host.classList.add('pnl-view');host.replaceChildren(title,controls,advanced,note,result,library);
  let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,listed:Frame[]=[];
- // The FX tables of this form's view, which resolve the header's choice to the exact table revision a run sends.
- let fxCatalog:FxView|undefined;
+ // The FX tables of this form's view, which resolve the header's choice to the exact table revision a run sends, and the view
+ // they were read for: the current date's snapshot and the knowledge cutoff a run sends. A run under any other view reads them again.
+ let fxCatalog:FxView|undefined,fxKey='';
  // What the form last showed it would send, so a change of the header can be compared with it.
  let shownFx='';
  // What the form knows of the FX tables of its view: not read yet, read, refused to the person (reports here are in native
@@ -209,19 +210,26 @@ export function setupPnlView(host:HTMLElement,o:Options){
   await loadFxCatalog();
   describeBump();
  }
- // Reads the FX tables of the form's current date and knowledge cutoff, and says whether this read is the one shown.
+ // The knowledge cutoff a run sends for the current date: the form's, resolved as the run resolves it, or the Risk scope's until
+ // one is entered.
+ const fxCutoff=async()=>known.value?await knownAt.instant():o.knownAt()||null;
+ const fxView=(snapshot:string|undefined,cutoff:string|null)=>`${snapshot??''} ${cutoff??''}`;
+ // Reads the FX tables of the form's current date at the cutoff a run sends, and says whether this read is the one shown.
  async function loadFxCatalog(){
-  const read=++fxRead;
-  let view:FxView;
-  try{view=await readFxView(o.api,closing.value||o.selected(),o.knownAt()||null);}
+  const read=++fxRead,snapshot=closing.value||o.selected();
+  let cutoff:string|null,view:FxView;
+  // A cutoff that cannot be resolved yet (a repeated local time without its offset) leaves the tables unread; Run asks for it.
+  try{cutoff=await fxCutoff();}
+  catch{if(read!==fxRead)return false;fxApplied=read;fxState='unread';fxCatalog=undefined;fxKey='';showFx();return true;}
+  try{view=await readFxView(o.api,snapshot,cutoff);}
   catch(error){
    if(read!==fxRead)return false;
    // A refusal of access is an answer: the person cannot read FX tables here. Any other failure leaves the reporting currency unknown.
-   fxApplied=read;fxState=(error as {status?:number}).status===403?'refused':'unknown';fxCatalog=undefined;showFx();
+   fxApplied=read;fxState=(error as {status?:number}).status===403?'refused':'unknown';fxCatalog=undefined;fxKey=fxView(snapshot,cutoff);showFx();
    return true;
   }
   if(read!==fxRead)return false;
-  fxApplied=read;fxState='read';fxCatalog=view;showFx();
+  fxApplied=read;fxState='read';fxCatalog=view;fxKey=fxView(snapshot,cutoff);showFx();
   return true;
  }
  // The header's reporting currency is not known: its default could not be read and nothing was chosen there.
@@ -282,9 +290,10 @@ export function setupPnlView(host:HTMLElement,o:Options){
    if(unseen)throw Error('The settings the backend offers are now shown, Advanced settings included. Check them, then run again.');
    const asked=headerPlan(o.reporting());
    if(typeof asked==='string')throw Error(notKnown(asked));
-   // So is the reporting currency a run converts to: where the FX tables of this view are not read, or could not be read, they
-   // are read first. Native currencies need no FX table.
-   if(asked&&(fxApplied!==fxRead||fxState==='unread'||fxState==='unknown')){
+   const cutoff=await knownAt.instant();if(!guarded(version))return;
+   // So is the reporting currency a run converts to: where the FX tables of the view this run reads (its current date at this
+   // cutoff) are not read, or could not be read, they are read first. Native currencies need no FX table.
+   if(asked&&(fxApplied!==fxRead||fxState==='unread'||fxState==='unknown'||fxKey!==fxView(closing.value,cutoff))){
     await loadFxCatalog();if(!guarded(version))return;describeBump();
     throw Error(fxState==='unknown'?'The FX tables could not be read, so the reporting currency is not known. Try Run P&L again.':'The reporting currency this report converts with is now shown. Check it, then run again.');
    }
@@ -295,7 +304,6 @@ export function setupPnlView(host:HTMLElement,o:Options){
    const configured=basis.value==='configured',factorBump=configured?null:selectedBump();
    if(agreements.some(input=>!input.value.trim()))throw Error('Enter the three numerical agreement tolerances.');
    const agreement={absoluteTolerance:absolute.value.trim(),deltaRelativeTolerance:deltaAgreement.value.trim(),gammaRelativeTolerance:gammaAgreement.value.trim()};
-   const cutoff=await knownAt.instant();if(!guarded(version))return;
    const fxSelection=typeof fx==='object'?await reportingSelection(o.api,fxCatalog!,fx,cutoff):null;if(!guarded(version))return;
    if(knowledgeMode.value===originalKnowledge&&!priorKnown.value)throw Error('Choose the prior endpoint knowledge cutoff.');
    const openingCutoff=knowledgeMode.value===originalKnowledge?await priorKnownAt.instant():cutoff;if(!guarded(version))return;
@@ -328,6 +336,8 @@ export function setupPnlView(host:HTMLElement,o:Options){
  clock.onchange=inputsChanged;timeMode.onchange=()=>{askClock();inputsChanged();};
  // A repeated local time adds an offset selector beside its input. Either control changes the retained cutoff.
  for(const field of [knownField,priorKnownField])field.addEventListener('change',inputsChanged,true);
+ // The current date's cutoff selects the FX table revision a run converts with: a change of it reads the FX tables again.
+ knownField.addEventListener('change',followFxDate,true);
  knowledgeMode.onchange=()=>{priorKnownField.hidden=knowledgeMode.value!==originalKnowledge;inputsChanged();};
  for(const field of [basis,steps,ticks,...agreements,rateMode,rateBump,rateAbsolute,rateRelative])field.onchange=()=>{bumpChosen=true;describeBump();inputsChanged();};
  volDynamics.onchange=()=>{describeBump();inputsChanged();};

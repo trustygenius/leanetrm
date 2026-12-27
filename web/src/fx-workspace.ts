@@ -37,6 +37,8 @@ export type CurrencyDiscountDefaultRecord={
 };
 export type FxWorkspacePayload={
  context:{effectiveOn:string;knownAt:string;knowledgeMode?:string;contextId:string|null};
+ // Whether the read is working data; a historical view or a stated cutoff offers no write.
+ working:boolean;
  referenceRevision:{catalogId:string;revisionId:string};
  definitionRevision:{catalogId:string;revisionId:string};
  currencies:FxCurrencyOption[];
@@ -106,6 +108,8 @@ type FxTab='tables'|'curves'|'defaults'|'dated-cash';
 export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  let epoch=0;
  let data:FxWorkspacePayload|null=null;
+ // The read refused because no market date was chosen: a choice to make, not a failure.
+ let undated=false;
  let activeTab:FxTab='tables';
  let selectedTableKey:string|null=null;
  let selectedCurveKey:string|null=null;
@@ -189,9 +193,10 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   renderTabs();
   body.replaceChildren();
   if(!data){
-   body.append(el('p','Load FX markets to inspect tables, CIP curves, currency discount defaults and conversions.','exchange-intake-empty'));
+   body.append(el('p',undated?'Choose a market close in the header to read FX markets.':'Load FX markets to inspect tables, CIP curves, currency discount defaults and conversions.',undated?'fx-note':'exchange-intake-empty'));
    return;
   }
+  if(!data.working)body.append(el('p','This view is read-only. Return to working data to record FX tables, fixings or currency discount defaults.','fx-note'));
   if(activeTab==='tables')renderTablesTab(data);
   else if(activeTab==='curves')renderCurvesTab(data);
   else if(activeTab==='defaults')renderDefaultsTab(data);
@@ -692,15 +697,17 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const version=++epoch;
   const snap=o.snapshotId();
   const qs=snap?`?snapshotId=${encodeURIComponent(snap)}`:'';
-  const loaded=await o.api<FxWorkspacePayload>(`fx/workspace${qs}`);
+  let loaded:FxWorkspacePayload|null=null;
+  try{loaded=await o.api<FxWorkspacePayload>(`fx/workspace${qs}`);}
+  catch(error){if((error as {code?:string})?.code!=='fx_market_date')throw error;}
   if(version!==epoch)return;
-  data=loaded;
+  data=loaded;undated=!loaded;
   render();
  }
 
  return{
   load,
-  reset(){epoch++;data=null;activeTab='tables';selectedTableKey=null;selectedCurveKey=null;pendingRequests.clear();status.textContent='';body.replaceChildren();},
+  reset(){epoch++;data=null;undated=false;activeTab='tables';selectedTableKey=null;selectedCurveKey=null;pendingRequests.clear();status.textContent='';body.replaceChildren();},
   refresh(){refreshUserTimes(host,o.zone());},
  };
 }

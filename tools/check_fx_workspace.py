@@ -629,6 +629,43 @@ def check_translated_pnl(
     )
     # A table with no rate on the opening day.
     unavailable(run(reporting_fx), None)
+    # The server resolves the selection itself at the run's own cutoffs, whatever a page resolved. A revision not
+    # known at the closing cutoff gives no rate there: the translated total is withheld and the native totals stand.
+    unavailable(
+        risk.call(
+            "portfolio/pnl/run",
+            {**request, "knownAt": before_table, "fx": two_closes},
+            timeout=300,
+        )["report"],
+        None,
+    )
+
+    def stated(selection: dict[str, Any]) -> str:
+        """Run with a selection the server cannot use, and return how it says so: never a native result."""
+        response = risk.call(
+            "portfolio/pnl/run",
+            {**request, "fx": selection},
+            expected=(200, 422),
+            timeout=300,
+        )
+        if risk.last_status == 422:
+            assert response["code"].startswith("fx_"), response
+            return response["code"]
+        report = response["report"]
+        fx = report["reportingCurrency"]
+        assert report["totals"] == native["totals"] and fx is not None, report
+        assert fx["total"] is None and fx["totalError"], fx
+        assert all(p["values"] is None and p["errorCode"] for p in fx["positions"]), fx
+        return fx["totalError"]
+
+    unrecorded = stated({**two_closes, "table": {**two_closes["table"], "revision": 2}})
+    pathless = stated({**two_closes, "table": {**two_closes["table"], "paths": []}})
+    print(
+        "PASS Trading P&L reportingFx selection (D646): a revision not known at the closing cutoff withholds the "
+        f"translated total; a revision never recorded ({unrecorded}) and a held currency with no path ({pathless}) "
+        "are stated, never converted otherwise or reported native",
+        flush=True,
+    )
     print(
         f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
@@ -1518,6 +1555,64 @@ def run_checks(
     )
     gbp_paths = unique_paths["pathsByCurrency"][0]["suggestedPaths"]
     assert len(gbp_paths) == 1 and len(gbp_paths[0]["legs"]) == 2, unique_paths
+
+    # A read names its market date: with no snapshot and no effective date there is none to read, whatever the
+    # cutoff, and none is taken from the server clock.
+    eur_usd_path = {
+        "currency": {
+            "code": "eur",
+            "revision": {"catalogId": ref_cat, "revisionId": ref_rev},
+        },
+        "legs": [{"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": False}],
+    }
+    undated_reads = {
+        "fx/tables/convert": {
+            "tableId": table_id,
+            "revision": 2,
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+        "fx/tables/paths": {
+            "tableId": table_id,
+            "revision": 2,
+            "reportingCurrency": "eur",
+            "sourceCurrencies": ["gbp"],
+        },
+        "fx/dated-cash": {
+            "tableId": table_id,
+            "revision": 2,
+            "reportingCurrency": "usd",
+            "paths": [eur_usd_path],
+            "items": [
+                {
+                    "id": "C-undated",
+                    "amount": "100",
+                    "currencyCode": "eur",
+                    "paymentDate": "2020-12-18",
+                }
+            ],
+        },
+    }
+    undated_cutoff = quote(
+        viewer.call(f"fx/workspace?snapshotId={snap_id}")["context"]["knownAt"], safe=""
+    )
+    for undated in (
+        "fx/workspace",
+        "fx/workspace?knowledgeMode=current",
+        f"fx/workspace?knowledgeMode=at&knownAt={undated_cutoff}",
+    ):
+        refusal = viewer.call(undated, expected=422)
+        assert refusal["code"] == "fx_market_date", (undated, refusal)
+    for endpoint, body in undated_reads.items():
+        refusal = viewer.call(endpoint, body, expected=422)
+        assert refusal["code"] == "fx_market_date", (endpoint, refusal)
+    print(
+        "PASS FX reads without a market date: the workspace, path, conversion and dated cash reads refuse instead of reading the server's date",
+        flush=True,
+    )
 
     ambig_paths = viewer.call(
         "fx/tables/paths",

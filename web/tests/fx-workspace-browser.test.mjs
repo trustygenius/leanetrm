@@ -16,6 +16,7 @@ const defRev={catalogId:'20000000-0000-4000-8000-000000000001',revisionId:'20000
 
 const fxWorkspaceFixture=()=>({
  context:{effectiveOn:'2026-11-05',knownAt:'2026-11-05T18:00:00Z',knowledgeMode:'current',contextId:'30000000-0000-4000-8000-000000000001'},
+ working:true,
  referenceRevision:refRev,
  definitionRevision:defRev,
  currencies:[
@@ -300,6 +301,34 @@ test('FX workspace offers each write form only when the workspace read states it
   return offered;
  })()`);
  assert.deepEqual(offered,{none:[],canWriteTables:['canWriteTables'],canImportFixings:['canImportFixings'],canSealDefaults:['canSealDefaults']});
+}));
+
+test('FX workspace says a historical view is read-only, and asks for a market date the read refused for lack of one',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const shown=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const open=answer=>setupFxWorkspace(host,{api:async path=>{if(!path.startsWith('fx/workspace'))return {};if(answer instanceof Error)throw answer;return answer;},
+   zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  const notes=()=>[...host.querySelectorAll('.fx-note')].map(p=>p.textContent);
+  const shown={};
+  for(const [name,working] of [['working',true],['historical',false]]){
+   const ws=${JSON.stringify(fxWorkspaceFixture())};
+   ws.working=working;
+   if(!working)for(const flag of Object.keys(ws.permissions))ws.permissions[flag]=false;
+   await open(ws).load();
+   shown[name]={notes:notes(),tables:+!!host.querySelector('.exchange-intake-table')};
+  }
+  const refusal=code=>Object.assign(Error('refused'),{status:422,code});
+  await open(refusal('fx_market_date')).load();
+  shown.undated={notes:notes(),tables:+!!host.querySelector('.exchange-intake-table')};
+  try{await open(refusal('catalogue_missing')).load();shown.otherRefusal='shown on the page';}
+  catch(error){shown.otherRefusal=error.code;}
+  return shown;
+ })()`);
+ assert.deepEqual(shown.working,{notes:[],tables:1});
+ assert.deepEqual(shown.historical,{notes:['This view is read-only. Return to working data to record FX tables, fixings or currency discount defaults.'],tables:1});
+ assert.deepEqual(shown.undated,{notes:['Choose a market close in the header to read FX markets.'],tables:0});
+ assert.equal(shown.otherRefusal,'catalogue_missing');
 }));
 
 test('FX workspace grids show each of their columns and name each row by its record',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{

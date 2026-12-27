@@ -76,9 +76,12 @@ currencies", a run is not translated. The header starts on the person's saved
 default (D644, implemented on branch `public/reporting-fx-default`, pending
 review and merge) and a choice made there stands until "Use my default", a
 reload or another person signing in. The page resolves the header's table to
-the newest revision listed for the form's current date as known at the Risk
-scope's knowledge cutoff; a cutoff typed on the form does not read the list
-again. The
+the newest revision listed for the form's current date as known at the cutoff
+the run sends: the form's knowledge cutoff, or the Risk scope's until one is
+entered. Changing the cutoff reads the FX tables again, and a run whose cutoff
+or current date differs from the one they were read at reads them again and
+stops, so that the revision shown is the revision sent (D646, implemented on
+branch `public/fx-market-context`, pending review and merge). The
 closed Advanced settings line then reads, for example, "reporting currency EUR
 with Desk FX EOD (Rev 2)", and a note under Advanced settings says it is the
 header's. A changed header choice clears a result run under another. A choice
