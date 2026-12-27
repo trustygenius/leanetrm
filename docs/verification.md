@@ -1,5 +1,124 @@
 # Local verification and continuous integration
 
+## The reporting currency in the header (D645, `public/reporting-header` branch)
+
+Rebuilt on 27 December 2026 as one commit on `public/reporting-fx-default` at
+`93fc9ecf` (D644, pending review and merge); pending review and merge. The
+records below name the decision D645 (D613 on the fork). The rebuild keeps
+master's FX markets layout and the explicit quote multipliers on it.
+
+The rebuild also fixes a disclosure of the earlier person's FX tables. After a
+switch to another person whose read of the FX tables failed (`503`), choosing a
+currency showed the earlier person's table names and identities, and a refusal
+(`403`) left them as disabled options in the page. The header now returns both
+fields to their placeholders when a switch to another person is sent, when the
+person's permissions are read again, on a refusal and on a loss of market data
+access, and a read still on its way for the earlier person changes nothing; the
+profile's default fields do the same, and a save still on its way for the
+earlier person no longer changes what the next person's profile holds. A choice
+made in the header still stands across a failed read for the person who made it.
+The header tests of the switch with a failed read, of a refusal, a loss of
+access and a missing view failed before the fix; the test of a late answer for
+the earlier person passed before it too, since the header already dropped a
+superseded read. Also failing before the fix: the cleared profile
+fields and a save landing after the next person's read in the profile tests; and
+the clearing before a switch is sent and on a new read of permissions in the
+account tests. An independent adversarial review found nothing blocking; its two
+should-fix findings (a new read of permissions and a switch whose outcome is
+unknown did not clear the header) and one nit (the save landing late) were fixed
+with those tests. Its other nit, that a missing view keeps the same person's
+options, is intended. After the fixes, on Node `22.23.5` and PostgreSQL `19.0`:
+the whole web suite passed 3,238 of 3,248 tests, the 10 failures being the
+typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs`, which fail on
+`master` in this environment too; `tools/run_preview.py --check
+--fx-workspace-check --browser-check` exited 0 with 172 `PASS` lines, among them
+48 FX markets and 16 reporting-default browser checks. `tools/check_all.py` as a
+whole was not run (it requires Node `24.22.0`).
+
+Verified on 17 December 2026 on `claude/clever-thompson-ezc3r0`, the source
+branch on the public fork before consolidation (stacked on
+`claude/reporting-fx-default` at `0592042f`), on
+Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK `10.0.402`,
+Node `22.23.5` for the page tests, Node `24.22.0` for the recorder and Python `3.13.18`, against isolated
+disposable PostgreSQL 19 clusters and synthetic data. Nothing below ran on a
+GitHub runner.
+
+The recorded flow's check that VaR / ES offers no reporting currency failed
+against a bundle built before the views were told apart (`FAIL VaR / ES, which
+does not convert, shows no reporting currency in the header`).
+
+An independent adversarial review of the change found three defects, three
+risks, one missed path and three smaller points. A default saved on another page
+did not reach the header, which had already read that view. Any status below
+500 was taken as a refusal, so a failed read could leave the field showing a
+currency while runs went out in native currencies. A default the view cannot
+offer ran in native currencies with its reason only inside the closed As of
+details. A Scenarios & Greeks run waited for the FX tables before reading its
+form, so it could be pressed twice, or built on a scope changed in the
+meantime. A header whose read failed blocked runs even where the person had
+chosen native currencies. The address of a Risk job opened Risk without reading
+the header. The profile still said Trading P&L had fields of its own; tables
+recorded since were not offered until the close changed; and a chosen value
+missing from a view was not named. Each was fixed, with a test that failed
+against the bundle built before the fix: 12 tests of the three page test files
+below failed there. The review's other point, that Trading P&L resolves the
+table at the Risk scope's cutoff and not at a cutoff typed on the form, was
+already listed as open by D644; the documents that said otherwise were
+corrected. A field reading "Default not known" while the header's default is
+unknown was added after the review, test first.
+
+A second independent review confirmed those fixes and found one defect and
+smaller points. A choice kept from an earlier view lost its currency's name when
+only the table was changed, and choosing again around a kept option stacked its
+words. A header whose read failed could be read again only by leaving Risk.
+Trading P&L read its date's FX tables before a run even where the header chose
+native currencies, so a failed read stopped a native run. While a Scenarios &
+Greeks run resolved its reporting currency, nothing said so and a retained job
+could be opened over it; a queued run with too many parts was refused only
+after the currency was resolved. The profile help kept a parameter no page
+used. Each was fixed; the three new tests failed against the bundle built
+before the fixes and pass after them.
+
+| Check | Result |
+|---|---|
+| FX workspace against PostgreSQL 19 with its browser flow (`tools/run_preview.py --fx-workspace-check --browser-check`) | Exit 0, 118 `PASS` lines on the final bundle: 102 over HTTP and the flow's 16 in the browser. The flow starts with the header on native currencies, saves a default and sees the header and Trading P&L move to it at the table's newest revision, finds the table under As of details, chooses native currencies over the default and returns with Use my default, changes the Risk scope, checks that VaR / ES offers no reporting currency, opens the dated cash calculator on the default, reloads, clears the default from the FX markets page and finds the header in native currencies back on Trading P&L. |
+| Page tests of the affected files (`tests/reporting-context-browser.test.mjs`, `tests/pnl-view-browser.test.mjs`, `tests/risk-pricing-policy-browser.test.mjs`, `tests/reporting-fx-default-browser.test.mjs`, `tests/risk-workspace-loading-browser.test.mjs`, `tests/account-read-refresh.test.mjs`, `tests/fx-workspace-browser.test.mjs`) | 108 of 108 on the final bundle. |
+| Web client, whole suite (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3051 tests on the final source: 3041 pass, 10 fail. The 10 are the typed day quantity tests of `tests/deal-ticket-browser.test.mjs`, which fail the same way on the base branch. |
+| `npx tsc --noEmit -p .` (web) | No errors. |
+| Feature video recorder (`tools/record_feature_video.py --flow reporting-default`) | Exit 0 with Node `24.22.0` in an unprivileged user namespace: the flow's 16 browser steps passed and 60.8 seconds of video were encoded. The manifest names the uncommitted tree over `6987430a`. Recorded locally only; the Feature video run on GitHub is still to come. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Both exit 0; the second verified 546 contiguous migration files. |
+| Pinned ruff and ty (`uv run --locked`) | No finding on the changed lines of `tools/check_fx_workspace.py` (the converter commit). This change touches no Python. |
+
+Not run: `tools/check_all.py` as a whole, and the `OpenEtrm.Api` build, which
+this change does not touch. No check runs a converted Scenarios & Greeks report
+from the browser: the page tests check the request it sends, and the FX
+workspace check covers the converted report over HTTP.
+
+On 18 December 2026 the branch merged `claude/reporting-fx-default` at
+`9bc9589d`, which had merged that fork's `master` and renumbered its decisions to
+D608–D612 and its migrations to 0556–0557; this decision became D613. On the merged tree,
+on the same machine: the affected page tests listed above passed 109 of 109;
+`tools/run_preview.py --fx-workspace-check --browser-check`
+exited 0 with 119 `PASS` lines; `npx tsc --noEmit -p .`,
+`tools/check_frozen_migrations.py --allow-shallow` and
+`tools/check_module_boundaries.py` passed. The whole web suite was not run again
+on the merged tree; the pull request's frontend check then ran it and failed one
+test, in `web/tests/fx-workspace-app.test.mjs` from `master`, whose harness runs
+`setPage` without the header's `showHeaderReporting`. With that harness given a
+stub, the file passed 3 of 3 locally, as did the ten other non-browser test
+files that read `web/src/app.ts`.
+
+## Explicit quote multipliers in the FX unit price converter (`public/reporting-header` branch)
+
+Verified on 17 December 2026 in the environment of the entry above. Before the
+change `POST /api/fx/tables/convert` read an omitted or blank multiplier as 1.
+
+| Check | Result |
+|---|---|
+| FX workspace against PostgreSQL 19 (`tools/run_preview.py --fx-workspace-check`) | Exit 0 in each run above. Its conversion check converts 60 p/therm to EUR/MWh with both multipliers stated and is refused with `fx_convert_input` when `sourceMultiplier` is omitted or `targetMultiplier` is blank, and when a money amount carries unit fields. |
+| Page tests (`tests/fx-workspace-browser.test.mjs`, `tests/reporting-fx-default-browser.test.mjs`) | 13 of 13 after the rebase onto `public/reporting-fx-default`; the whole suite above includes them. The multiplier fields start empty and the result names both price units. |
+| `OpenEtrm.Api` build (`dotnet build src/OpenEtrm.Api --no-restore`) | 0 errors after the rebase. |
+
 ## A person's default reporting currency and FX table (D644, `public/reporting-fx-default` branch)
 
 Rebuilt on 27 December 2026 as one commit on `master` at `5bbf8542`, then rebased without conflict onto `c5ac8510`, which adds FX fixing upgrade checks only (pending

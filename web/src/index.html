@@ -176,11 +176,13 @@
             <span id="close-recording" class="field-help" hidden></span>
             <details id="close-history" class="close-history" hidden><summary>Earlier closes for this day</summary><ul id="close-history-list"></ul></details>
           </div>
+          <div id="reporting-fx-table-control" class="date-control reporting-fx-table" hidden></div>
           <div id="date-context" class="context-controls" hidden><div class="knowledge-panel"><span id="knowledge-summary" class="field-help">Current knowledge</span>            <div class="context-field context-knowledge"><label for="date-context-view">As known on · <span data-user-time-zone></span></label><input id="date-context-view" data-context-coordinate="As known on" type="datetime-local" step="1" required></div>
             <p id="context-date-help" class="field-help"></p><p id="workspace-mode-label" role="status" class="field-help">Working data</p><p id="header-calculation-time" class="field-help context-read"></p><p id="environment-context-note" role="status" class="field-help">Current workspace · exact selected inputs</p>
             <div class="schedule-actions"><button id="date-context-latest" type="button" class="text-button">Use current knowledge</button><button id="follow-live" type="button" class="text-button" title="Follow committed corrections to these selected facts. Effective date, market date, observation times and contracts stay fixed.">Follow live corrections</button></div>
           </div></div>
         </div></details></div>
+        <div id="reporting-currency-control" class="context-field reporting-currency" hidden></div>
         </div>
         <div id="context-actions" class="context-actions" hidden><button id="back-view-context" type="button" class="secondary" hidden>Back</button><button id="apply-view-context" type="button">Apply</button><button id="use-business-date-current" type="button" class="secondary" hidden>Use business date with current knowledge</button><button id="current-view-context" type="button" class="secondary" title="Return to working data">Working data</button></div>
         <p id="close-window-note" class="field-help" role="status" hidden></p><span id="live-status" class="live-status" role="status" aria-live="polite" hidden></span><button id="live-retry" type="button" class="secondary" hidden>Retry refresh</button>

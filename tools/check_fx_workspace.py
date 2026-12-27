@@ -1603,26 +1603,24 @@ def run_checks(
 
     # UK NBP 60 p/therm (GBP/therm * 0.01) -> EUR/MWh exact unit+FX+multiplier conversion:
     # 60 * 0.01 GBP/therm * (1.35/1.25 EUR/GBP) * (18/5 GJ/MWh) / (105505585262/10^12 GJ/therm).
-    nbp_conv = viewer.call(
-        "fx/tables/convert",
-        {
-            "tableId": table_id,
-            "revision": 2,
-            "effectiveOn": "2020-12-18",
-            "valueDate": "2020-12-18",
-            "sourceCurrency": "gbp",
-            "targetCurrency": "eur",
-            "price": "60",
-            "sourceQuantity": "test_gas_therm_it",
-            "sourceMultiplier": "0.01",
-            "targetQuantity": "test_gas_megawatt_hour",
-            "targetMultiplier": "1",
-            "legs": [
-                {"baseCurrency": "gbp", "quoteCurrency": "usd", "inverse": False},
-                {"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": True},
-            ],
-        },
-    )
+    nbp_request = {
+        "tableId": table_id,
+        "revision": 2,
+        "effectiveOn": "2020-12-18",
+        "valueDate": "2020-12-18",
+        "sourceCurrency": "gbp",
+        "targetCurrency": "eur",
+        "price": "60",
+        "sourceQuantity": "test_gas_therm_it",
+        "sourceMultiplier": "0.01",
+        "targetQuantity": "test_gas_megawatt_hour",
+        "targetMultiplier": "1",
+        "legs": [
+            {"baseCurrency": "gbp", "quoteCurrency": "usd", "inverse": False},
+            {"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": True},
+        ],
+    }
+    nbp_conv = viewer.call("fx/tables/convert", nbp_request)
     expected_nbp = (
         Fraction(60, 100)
         * Fraction(135, 125)
@@ -1633,8 +1631,26 @@ def run_checks(
         nbp_conv["status"] == "converted"
         and Fraction(nbp_conv["targetPrice"]) == expected_nbp
     ), nbp_conv
+
+    # A unit price states both multipliers; an omitted or blank one is refused, never read as 1.
+    for field, value in (("sourceMultiplier", None), ("targetMultiplier", " ")):
+        request = {k: v for k, v in nbp_request.items() if k != field}
+        if value is not None:
+            request[field] = value
+        refused = viewer.call("fx/tables/convert", request, expected=422)
+        assert refused["code"] == "fx_convert_input" and field in str(refused), refused
+    # A money amount has no unit, so unit fields are refused rather than ignored.
+    money_request = {
+        k: v
+        for k, v in nbp_request.items()
+        if k not in {"price", "sourceQuantity", "targetQuantity", "targetMultiplier"}
+    }
+    money_with_unit = viewer.call(
+        "fx/tables/convert", {**money_request, "amount": "60"}, expected=422
+    )
+    assert money_with_unit["code"] == "fx_convert_input", money_with_unit
     print(
-        "PASS FX conversion HTTP: exact money, forward valueDate, backend /fx/tables/paths, triangulation prompt + explicit legs, AECO CAD/GJ->USD/MMBtu and UK NBP p/therm->EUR/MWh",
+        "PASS FX conversion HTTP: exact money, forward valueDate, backend /fx/tables/paths, triangulation prompt + explicit legs, AECO CAD/GJ->USD/MMBtu, UK NBP p/therm->EUR/MWh and explicit multipliers",
         flush=True,
     )
 

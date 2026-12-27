@@ -26,7 +26,8 @@ Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`; deployment
   `CAD/GJ ↔ USD/MMBtu` and UK NBP `GBP/therm_ec × 0.01 ↔ EUR/MWh`) under explicit
   paths, and opt into reporting-currency totals and base/up/down FX Delta/Gamma
   on the Blotter, Trading P&L and Portfolio Risk previews without mutating
-  native totals or instrument PV.
+  native totals or instrument PV. A unit price conversion requires explicit
+  source and target multipliers; a missing one is refused, never taken as one.
 - **Regional commodity foundations:** Positive sub-unit quote multipliers (for
   example UK NBP `GBP/therm_ec × 0.01`) are admitted across heat-rate calls,
   certified LNG cargo cash/composition, crude indexed/receipt cash, gas

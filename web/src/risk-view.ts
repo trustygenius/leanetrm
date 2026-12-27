@@ -46,7 +46,8 @@ export type RiskCalculationRequest=Scope&{pricingPolicy:unknown;bumps:ScenarioSh
   volatilityDynamics?:VolSurfaceDynamics;
   priceSettings?:{version:string;overrides:ScenarioShift[]};
   volatilityBumps?:VolSurfaceBump[];volatilityStress?:VolSurfaceShift[];
-  joint?:JointRequest;parametric?:ParametricRequest;historical?:HistoricalRequest;monteCarlo?:MonteCarloRequest;detail?:string};
+  joint?:JointRequest;parametric?:ParametricRequest;historical?:HistoricalRequest;monteCarlo?:MonteCarloRequest;detail?:string;
+  /** The reporting currency a sensitivity run converts its results to, as the header's choice resolves in the run's view. */reportingFx?:unknown};
 type Request=RiskCalculationRequest;
 export type JobState='queued'|'running'|'completed'|'failed'|'cancellation_requested'|'cancelled';
 /** The run a queued part belongs to (D222): the run's identity, which part this is and how many parts the run has. */
@@ -136,7 +137,12 @@ function setupText(setup:RunSetup|undefined):string{
  */
 export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;canRun:()=>boolean;
   /** Whether this session may record curve default shocks; the server decides each request (D506). */canRecordShockDefaults:()=>boolean;profile:()=>string;
-  scope:()=>Scope;/** What the scope asked for covers when it is narrower than the books on screen, said in place of the report's own line. */scopeNote?:()=>string|null;onDenied:()=>void;onChange:()=>void;failed?:(error:unknown)=>void;failureCleared?:()=>void;ranNow?:()=>void;edited?:()=>void;prefix?:string}){
+  scope:()=>Scope;/** What the scope asked for covers when it is narrower than the books on screen, said in place of the report's own line. */scopeNote?:()=>string|null;onDenied:()=>void;onChange:()=>void;failed?:(error:unknown)=>void;failureCleared?:()=>void;ranNow?:()=>void;edited?:()=>void;prefix?:string;
+  /** The header's reporting currency for a sensitivity run: the selection to send, or null for native currencies. It reads the
+   *  scope when called, before it first waits, and refuses a choice that cannot be used in the run's view. */
+  reportingFx?:()=>Promise<unknown|null>;
+  /** What the setup line adds for a run sent in native currencies, saying why where the header would convert; joint runs convert nothing. */
+  reportingNote?:(joint:boolean)=>string}){
   const prefix=options.prefix??'';
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(prefix+id) as T;
   const root=get('risk-report'),shelf=root.parentElement!,form=get<HTMLFormElement>('risk-form');
@@ -156,6 +162,8 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
   let sizes=new Map<string,{value:string;prefilled:boolean}>();
   // Queued runs whose submission has no known outcome for some part, by account: they are reconciled before another is queued.
   const submissions=new Map<string,Run>();
+  // A run whose reporting currency is being resolved: it is not sent twice, nor another job opened over it.
+  let preparing=false;
   let generation=0,pollTimer:ReturnType<typeof setTimeout>|undefined,run:Run|undefined,reviewing=false,recent:Job[]=[],runs=0;
   let calculationController:AbortController|undefined;
   type HistoryRead={owner:string;controller:AbortController;required?:{generation:number;result:Promise<boolean>}};
@@ -926,11 +934,24 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     // The history lists what was queued: a run queued in parts as one run. A part whose submission has no known outcome is left to Reconcile.
     if(version===generation)await readHistory(version);
   }
-  form.onsubmit=event=>{event.preventDefault();if(options.busy()||run?.making)return;const queued=(event as SubmitEvent).submitter?.id===prefix+'risk-queue';let readVersion=generation;const work=async()=>{
+  form.onsubmit=event=>{event.preventDefault();if(options.busy()||preparing||run?.making)return;const queued=(event as SubmitEvent).submitter?.id===prefix+'risk-queue';let readVersion=generation;const work=async()=>{
     // Commit the focused control's native change event before consuming its edits.
     const focused=document.activeElement;if(focused instanceof HTMLElement&&form.contains(focused))focused.blur();
     readVersion=generation;const plan=requests();
     if(queued&&plan.parts.length>catalog!.limits.maxParts)throw Error(`A queued run takes at most ${catalog!.limits.maxParts} parts of ${catalog!.limits.maxHoldingsBumps} shocks. Choose fewer, or run it now.`);
+    const choice=chosen(),joint=choice==='scenarios'||choice==='derivatives';
+    // The reporting currency is resolved for the scope this plan was read in: the call reads it in this turn, before it waits.
+    // Without a reporting currency to read, nothing is awaited: the run is made as it always was, in the same turn.
+    let reportingFx:unknown=null;
+    if(!joint&&options.reportingFx){
+     const resolving=options.reportingFx(),progress=get('risk-progress'),resolvingText='Resolving the reporting currency…';
+     try{preparing=true;progress.textContent=resolvingText;sync();reportingFx=await resolving;}
+     finally{preparing=false;if(progress.textContent===resolvingText)progress.textContent='';sync();}
+     // Another run or a change of scope in the meantime: this plan is no longer the form's.
+     if(readVersion!==generation)return;
+    }
+    if(reportingFx)plan.parts=plan.parts.map(part=>({...part,reportingFx}));
+    else{const note=options.reportingNote?.(joint);if(note)plan.setup={...plan.setup,label:plan.setup.label+note};}
     forgetRun();const version=readVersion=++generation;
     // What was run is no longer an edit: the run answers it, and the setup it was carried over in is the run's.
     edits.clear();get('risk-carried').hidden=true;
@@ -986,7 +1007,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const status=get('risk-history-status'),retry=get<HTMLButtonElement>('risk-history-retry');
     status.textContent=historyRead?'Reading recent risk jobs…':historyFailed?'Recent risk jobs could not be read.':'';
     status.hidden=!status.textContent;retry.hidden=!historyFailed;retry.disabled=options.busy();
-    get<HTMLSelectElement>('risk-job-history').disabled=options.busy()||!!historyRead||historyFailed;
+    get<HTMLSelectElement>('risk-job-history').disabled=options.busy()||preparing||!!historyRead||historyFailed;
   }
   function restoreSources(current:Run,receipt:Job){
     const pending=current.parts.filter(part=>part.recovery?.command);
@@ -1222,7 +1243,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
 
   function sync(){
     describeStatus();
-    const retained=uncertain(run).length>0,locked=options.busy()||!!run?.making||running()||retained||reviewing||reading||!catalog;
+    const retained=uncertain(run).length>0,locked=options.busy()||preparing||!!run?.making||running()||retained||reviewing||reading||!catalog;
     root.setAttribute('aria-busy',String(!!calculationController));
     form.hidden=reviewing||retained||statisticalRun();get<HTMLFieldSetElement>('risk-fields').disabled=locked;
     const runnable=options.canRun(),reason=get('risk-run-note');
@@ -1232,7 +1253,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     get<HTMLButtonElement>('risk-stress-parent').disabled=locked||!stress.length;get<HTMLButtonElement>('risk-stress-clear').disabled=locked||!stress.length;get<HTMLButtonElement>('risk-stress-add').disabled=locked||!!catalog&&stress.length>=catalog.limits.maxStress;
     volStressAdd.disabled=locked||!!catalog&&stress.length>=catalog.limits.maxStress;
     historyControls();get<HTMLButtonElement>('risk-reload').disabled=options.busy();
-    for(const id of ['risk-job-refresh','risk-job-retry','risk-job-cancel','risk-job-return','risk-job-discard'])get<HTMLButtonElement>(id).disabled=options.busy();
+    for(const id of ['risk-job-refresh','risk-job-retry','risk-job-cancel','risk-job-return','risk-job-discard'])get<HTMLButtonElement>(id).disabled=options.busy()||preparing;
     options.onChange();
   }
   get('risk-reload').onclick=()=>void options.act(open);

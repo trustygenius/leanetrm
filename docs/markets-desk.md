@@ -512,7 +512,9 @@ presentation-only workspace over the `/api/fx/*` operations:
 - **Conversion and triangulation calculator:** convert exact money amounts and
   unit prices (`POST /api/fx/tables/convert`) and discover explicit direct or
   triangulated paths (`POST /api/fx/tables/paths`) without inferring rates or
-  defaulting missing pairs.
+  defaulting missing pairs. A unit price states both quote multipliers (such as
+  `0.01` for pence); a missing one is refused rather than read as one, and a
+  money amount refuses unit fields. Price results show both price units.
 - **FX fixings, dated cash projection and currency discount defaults:** record
   observed FX fixings (`POST /api/fx/fixings/record`, `ImportObservations`),
   project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern

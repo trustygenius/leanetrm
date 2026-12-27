@@ -136,6 +136,24 @@ test('a save that lands after the profile was read again leaves the default unkn
  assert.deepEqual(await evaluate('saves()'),[{currency:'usd',tableId:desk},{currency:null,tableId:null}],'the clear is sent, since the server may hold the save that landed');
 }));
 
+test('a change of person or a loss of access leaves none of the earlier person\'s choices in the profile, and a save in flight confirms nothing for the next',browser,()=>page(async evaluate=>{
+ const leaked=`(()=>{const html=document.querySelector('#host').innerHTML;return ['Desk FX','Month-end','${desk}','${month}'].filter(t=>html.includes(t));})()`;
+ await evaluate(setup);
+ await evaluate(`workspace.reportingDefault={currency:'eur',tableId:'${desk}',revision:2,unavailable:null};fields.load(true)`);
+ await evaluate('fields.load(false)');
+ assert.deepEqual(await evaluate(leaked),[],'a person without market data access is shown nothing of the default read before');
+ await evaluate('fields.load(true)');
+ await evaluate(`pick('Default FX table','${month}');window.answer=body=>new Promise(r=>{window.release=()=>r({default:{currency:body.currency,tableId:body.tableId}});})`);
+ await evaluate('window.saving=outcome(()=>fields.save());0');
+ await evaluate('fields.forget()');
+ assert.deepEqual(await evaluate(leaked),[]);
+ assert.deepEqual(await evaluate("options('Default reporting currency')"),['No default']);
+ await evaluate('fields.load(true)');
+ await evaluate('release()');
+ assert.notEqual(await evaluate('saving'),'saved','the earlier person\'s save is not reported as the next person\'s');
+ assert.equal(await evaluate('fields.save()'),false,'the earlier person\'s save does not make the next person\'s read default unknown, so an unchanged default is not sent again');
+}));
+
 test('without market data access, or when the FX tables cannot be read, the fields say so and nothing is saved',browser,()=>page(async evaluate=>{
  await evaluate(setup);await evaluate('fields.load(false)');
  assert.equal(await evaluate("document.querySelector('#host').hidden"),true);

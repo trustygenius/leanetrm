@@ -498,12 +498,15 @@ extrapolation policy written as stored identifiers (for example `'eur/usd'` and
 [D644](decisions.md#d644--a-persons-default-reporting-currency-and-fx-table)
 (implemented on branch `public/reporting-fx-default`, pending
 review and merge) lets a person save a default reporting currency and FX table
-in their profile, with migration 0575; Trading P&L and the dated cash FX
-calculator start on it and every report still sends its own selection. Open
-after it: reporting-currency forms on the trade blotter and on Portfolio Risk,
-which take a selection through their APIs only and will start on the same
-default; reading the FX tables again when a knowledge cutoff is typed on the
-Trading P&L form; and triangulation paths, which the default does not hold.
+in their profile, with migration 0575; the dated cash FX calculator starts on
+it and every report still sends its own selection.
+[D645](decisions.md#d645--the-reporting-currency-in-the-header) (implemented on
+branch `public/reporting-header`, stacked on D644, pending review and
+merge) puts the reporting currency and FX table in the header, starting on that
+default; Trading P&L and Scenarios & Greeks runs convert with them and Trading
+P&L's own fields are removed; the trade blotter stays in native currencies.
+Open after it: reading the FX tables again when a knowledge cutoff is typed on
+the Trading P&L form; and triangulation paths, which the default does not hold.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

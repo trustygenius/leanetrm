@@ -1,5 +1,6 @@
 import {emptyGridLayout,renderDataGrid,type GridLayout} from './data-grid.js';
 import {auditDetails,fxCashFixingLabel} from './display-labels.js';
+import {priceUnit} from './desk-model.js';
 import {displayDate,friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {refreshUserTimes,userTime} from './user-time-display.js';
@@ -62,6 +63,7 @@ type ConvertResult={
  sourceCurrency:string;targetCurrency:string;valueDate:string;
  factorDecimal?:string;factorNumerator?:string;factorDenominator?:string;
  targetNumerator?:string;targetDenominator?:string;
+ sourceQuantity?:string;sourceMultiplier?:string;targetQuantity?:string;targetMultiplier?:string;
  legs?:ConvertLeg[];
  suggestedPaths?:{legs:ConvertLeg[]}[];
 };
@@ -158,6 +160,8 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   return found?found.displayCode:friendly(code);
  };
  const ccyOptionText=(c:FxCurrencyOption)=>`${c.displayCode} · ${c.name}`;
+ const unitLabel=(currency:string,quantity?:string,multiplier?:string)=>priceUnit({currency:ccyDisplay(currency),
+  unit:data?.quantities.find(q=>q.code===quantity)?.unitSymbol??friendly(quantity??''),quoteMultiplier:multiplier});
  const fillCurrencySelect=(select:HTMLSelectElement,selected?:string)=>{
   select.replaceChildren(...(data?.currencies??[]).map(c=>new Option(ccyOptionText(c),c.code,false,c.code===selected)));
  };
@@ -282,8 +286,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    srcQty.add(new Option(`${q.unitSymbol} · ${q.name}`,q.code));
    dstQty.add(new Option(`${q.unitSymbol} · ${q.name}`,q.code));
   }
-  const srcMult=el('input'); srcMult.type='text'; srcMult.value='1'; srcMult.dataset.fx='convert-src-mult';
-  const dstMult=el('input'); dstMult.type='text'; dstMult.value='1'; dstMult.dataset.fx='convert-dst-mult';
+  const srcMult=el('input'); srcMult.type='text'; srcMult.inputMode='decimal'; srcMult.dataset.fx='convert-src-mult';
+  const dstMult=el('input'); dstMult.type='text'; dstMult.inputMode='decimal'; dstMult.dataset.fx='convert-dst-mult';
+  for(const m of [srcMult,dstMult])m.placeholder='1, or 0.01 for pence/cents';
   unitRow.append(field('Source unit',srcQty),field('Source multiplier',srcMult),field('Target unit',dstQty),field('Target multiplier',dstMult));
   modeSel.onchange=()=>{unitRow.hidden=modeSel.value!=='price';};
 
@@ -300,7 +305,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    const payload:Record<string,unknown>={
     tableId,revision:Number(revText),valueDate:valDate.value,
     sourceCurrency:srcCcy.value,targetCurrency:dstCcy.value,
-    ...(modeSel.value==='money'?{amount:val}:{price:val,sourceQuantity:srcQty.value,sourceMultiplier:srcMult.value.trim()||'1',targetQuantity:dstQty.value,targetMultiplier:dstMult.value.trim()||'1'}),
+    ...(modeSel.value==='money'?{amount:val}:{price:val,sourceQuantity:srcQty.value,sourceMultiplier:srcMult.value.trim(),targetQuantity:dstQty.value,targetMultiplier:dstMult.value.trim()}),
     ...(explicitLegs?{legs:explicitLegs}:{useUniqueSuggestedPath:true}),
     effectiveOn:ws.context.effectiveOn,knownAt:ws.context.knownAt,knowledgeMode:'at',
    };
@@ -325,7 +330,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    }
    const resultText=res.mode==='money'
     ?`${res.sourceAmount} ${ccyDisplay(res.sourceCurrency)} = ${res.targetAmount} ${ccyDisplay(res.targetCurrency)}`
-    :`${res.sourcePrice} ${ccyDisplay(res.sourceCurrency)} → ${res.targetPrice} ${ccyDisplay(res.targetCurrency)}`;
+    :`${res.sourcePrice} ${unitLabel(res.sourceCurrency,res.sourceQuantity,res.sourceMultiplier)} → ${res.targetPrice} ${unitLabel(res.targetCurrency,res.targetQuantity,res.targetMultiplier)}`;
    const summary=el('p',resultText,'fx-convert-result');
    convOut.append(summary,el('p',`Effective FX factor: ${res.factorDecimal} (value date ${displayDate(res.valueDate)})`,'exchange-intake-note'));
    if(res.legs?.length){

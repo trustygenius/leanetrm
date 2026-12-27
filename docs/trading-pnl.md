@@ -69,28 +69,36 @@ date, at a report date" and gives the withheld holding a plain reason. A saved
 report translated under an earlier policy says so. See
 [discount timing of an endpoint value](fx-reporting-design.md#discount-timing-of-an-endpoint-value).
 
-The reporting currency and FX table are chosen under Advanced settings and sent
-with each run; left on "Native currencies only", a run is not translated. A
-person may save a default for both in their profile (D644, implemented on branch
-`public/reporting-fx-default`, pending review and merge). The form then starts
-on that currency and on the newest revision of that table known in the view, and
-the closed Advanced settings line reads, for example, "reporting currency EUR
-with Desk FX EOD (Rev 2), your default". A choice made on the page stands until
-the person presses "Restore offered values", changes the Risk scope or the
-header date, or another person signs in. Changing the current date on the form
-reads the FX tables of that date: unchosen fields follow the default to the
-revision known there, and a chosen revision the date does not list is asked for
-again. Saving a different default in the profile while the page is open moves
-unchosen fields to it and clears a result run under the earlier fields. Choosing "Native currencies only" over a default gives
-a native-currency run. A default the view cannot offer preselects nothing and
-the line says why, also where the view lists no FX table at all. Only the newest
-read of the FX tables is shown. When the FX tables cannot be read for a reason
-other than the person's access, the line reads "reporting currency not known"
-and Run reads them again and stops, so that a run is never sent in native
-currencies by accident; when they are refused to the person, reports are in
-native currencies and the line says so. The run sends what the form shows and
-never reads the saved default. See
-[a person's default reporting selection](fx-reporting-design.md#a-persons-default-reporting-selection).
+The reporting currency and FX table are chosen in the header, beside As of, and
+sent with each run (D645, implemented on branch
+`public/reporting-header`, pending review and merge); left on "Native
+currencies", a run is not translated. The header starts on the person's saved
+default (D644, implemented on branch `public/reporting-fx-default`, pending
+review and merge) and a choice made there stands until "Use my default", a
+reload or another person signing in. The page resolves the header's table to
+the newest revision listed for the form's current date as known at the Risk
+scope's knowledge cutoff; a cutoff typed on the form does not read the list
+again. The
+closed Advanced settings line then reads, for example, "reporting currency EUR
+with Desk FX EOD (Rev 2)", and a note under Advanced settings says it is the
+header's. A changed header choice clears a result run under another. A choice
+the form's view cannot use (no table chosen, a currency not defined there, a
+table not known there) is named on the line and the run is refused; it is
+never replaced by native currencies. Only the newest read of the FX tables is
+shown. Only a run that converts needs the FX tables of the form's date. When a
+reporting currency is chosen and they cannot be read for a reason other than a
+refusal of access (HTTP 403), the line reads "reporting currency not known" and
+Run reads them again and stops, so that a run is never sent in native currencies
+by accident. When they are refused for the form's date although the header
+could read its own, the line reads "reporting currency not usable" and the run
+is refused. When the header's FX tables are refused to the person, reports are
+in native currencies and the note says so. A saved default the header cannot
+offer leaves the run in native currencies and the line says why. When the header
+could not read its own FX tables and nothing was chosen there, Run stops until a
+reporting currency or Native currencies is chosen in the header. Native
+currencies chosen in the header run without reading the FX tables. The run
+sends what the form shows and never reads the saved default.
+See [the reporting currency in the header](fx-reporting-design.md#the-reporting-currency-in-the-header).
 
 In a reporting currency (D608), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening

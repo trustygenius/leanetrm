@@ -47,6 +47,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
  for(const name of views)
   context[name]={reset:noop,invalidate:noop,clear:noop};
  const assistantResets=[];for(const name of ['assistant','ask'])context[name]={reset:()=>assistantResets.push(name)};
+ for(const name of ['headerReporting','reportingDefaultFields'])context[name]={forget:()=>assistantResets.push(name)};
  let closeClears=0;
  context.closeDetails.clear=()=>closeClears++;
  for(const name of ['exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name),leave:()=>{}};
@@ -69,7 +70,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
   refreshing=context.openProfile().catch(error=>error.message);await flush();
   assert.equal(accessReads,2,'a changed permission list must enter identity refresh and await fresh access');
   assert.equal(roadmapShown,null,'the former desk roadmap must clear while fresh access is pending');
-  assert.deepEqual(assistantResets,['assistant','ask'],'the former conversation must clear while fresh access is pending');
+  assert.deepEqual(assistantResets,['assistant','ask','headerReporting','reportingDefaultFields'],'the former conversation and reporting choices must clear while fresh access is pending');
   assert.equal(closeClears,1,'clear the previous close recording while fresh access is pending');
   assert.equal(perspectiveResets,1,'perspectives must release the previous account state before fresh access returns');
   assert.equal(locationResets,1);assert.equal(node('gas-locations-page').hidden,true);
@@ -114,6 +115,7 @@ async function opening(permissions=['ReadMarketData'],arrived={}){
  for(const name of ['schedulingRoadmap','forgetCurveQuery','forgetLastCloses','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
   context[name]=Object.assign(()=>{},{show:noop,reset:noop,start:noop,resetAll:noop});
  for(const name of ['assistant','ask'])context[name]={reset(){forgotten.push(name);}};
+ for(const name of ['headerReporting','reportingDefaultFields'])context[name]={forget(){forgotten.push(name);}};
  Object.assign(context.ask,{leave:noop,async open(linked){applied.push(`Ask, ${linked?'':'not '}by a link`);}});
  for(const name of views)context[name]={reset:noop,invalidate:noop,clear:noop,contextChanged:noop,views:async()=>{}};
  context.savedPreferences=preferenceSession(api,noop);context.closeConventionDefaults=closeConventionProfile(api);
@@ -153,7 +155,7 @@ test('an account asks only for what its permissions cover',async()=>{
 
 test('an opening that fails reports its first refusal and drops the answers it no longer needs',async()=>{
  const {asked,applied,opened,forgotten}=await opening();
- assert.deepEqual(forgotten,['assistant','ask'],'the last account’s conversation goes before anything of the next one is read');
+ assert.deepEqual(forgotten,['assistant','ask','headerReporting','reportingDefaultFields'],'the last account’s conversation and reporting choices go before anything of the next one is read');
  const refused=assert.rejects(opened,/^Error: Synthetic preferences refusal$/);
  asked.get('workspace/navigation').reject(Error('Synthetic directory refusal'));await flush();
  asked.get('settings/preferences').reject(Error('Synthetic preferences refusal'));await refused;
@@ -164,12 +166,12 @@ test('an opening that fails reports its first refusal and drops the answers it n
 for(const admitted of [true,false])test(admitted?'an accepted actor is named even when its selected market context cannot load':'a refused actor switch keeps the original identity',async()=>{
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',hidden:false,open:true,selectedOptions:[],setAttribute(name,value){this[name]=value;},close(){this.open=false;}});return nodes.get(id);};
  node('profile').options=[{value:'viewer',textContent:'Viewer'},{value:'trader',textContent:'Trader'}];node('profile').value='trader';node('profile-label').textContent='Viewer';node('profile-title').textContent='Viewer';
- let failure,identityLoads=0,backs=0;
+ let failure,identityLoads=0,backs=0,forgotten=0;
  const context={currentProfile:'viewer',permissions:['ReadMarketData'],bootstrapPath:'bootstrap',hostedPilot:false,
   $:node,select:node,text(id,value){node(id).textContent=value;},friendly:value=>value,
   choose(id,options,value){node(id).options=options.map(option=>({value:option.value,textContent:option.name}));const selected=options.find(option=>option.value===value);node(id).value=value;node(id).selectedOptions=selected?[{textContent:selected.name}]:[];},
   deadlines:{read(){}},setHostMode(){},mayLeaveForDialog:async()=>true,
-  futures:{ended(){}},savedPreferences:{invalidate(){}},blotterBack:async()=>{backs++;},
+  futures:{ended(){}},savedPreferences:{invalidate(){}},blotterBack:async()=>{backs++;},headerReporting:{forget(){forgotten++;}},reportingDefaultFields:{forget(){forgotten++;}},
   profileAction:async(_control,work)=>{try{await work();}catch(error){failure=error.message;}},
   api:async(path,body)=>{if(path==='profile'){assert.equal(body.profile,'trader');if(!admitted)throw Error('Synthetic actor admission denied');return {};}
    assert.equal(path,'bootstrap');return {profiles:[{id:'viewer',name:'Viewer'},{id:'trader',name:'Trader'}],customProfiles:[],requestDeadlines:{},mode:'preview'};},
@@ -180,6 +182,7 @@ for(const admitted of [true,false])test(admitted?'an accepted actor is named eve
  assert.equal(node('profile-label').textContent,admitted?'Trader':'Viewer','the header must name the actor whose admission succeeded');
  assert.equal(node('profile-title').textContent,admitted?'Trader':'Viewer');
  assert.equal(identityLoads,admitted?1:0);assert.equal(backs,admitted?0:1);
+ assert.equal(forgotten,2,'the header\'s reporting currency and the profile\'s default fields are cleared before the switch is sent, whose outcome may be unknown');
  assert.equal(failure,admitted?'Choose a market date above.':'Synthetic actor admission denied','the original source or admission refusal remains visible');
  assert.equal(node('profile-dialog').open,true,'a context refusal must not look like a completed dialog action');
  if(admitted)assert.match(node('profile-access').textContent,/Book Trade/);
