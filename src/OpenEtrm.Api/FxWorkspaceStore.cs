@@ -367,11 +367,13 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         };
     }
 
+    // A read names its market date (D646): the server's clock does not supply one.
     private async Task<ScheduleContext> ResolveContext(NpgsqlConnection connection, string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
-        var day = effectiveOn ?? DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (effectiveOn is null)
+            throw new MarketDataException("fx_market_date", "Choose the market date to read: select a market close or state the effective date.");
         var mode = knowledgeMode ?? "current";
-        return (await new KnowledgeResolver(Catalog).Source(connection, new(day, knownAt, mode), ct)).Context;
+        return (await new KnowledgeResolver(Catalog).Source(connection, new(effectiveOn, knownAt, mode), ct)).Context;
     }
 
     private async Task<ScheduleContext> ResolveReadContext(NpgsqlConnection connection, ScheduleContext? sessionContext,
@@ -548,6 +550,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                     new { id = FxBumpSpecification.RelativeConvention, label = "Relative rate bump (symmetric central)" },
                 }
             },
+            // Whether this read is working data; a historical or live view, or a stated cutoff, offers no write.
+            working = isWorkingRead,
             permissions = new { canWriteTables, canImportFixings, canSealDefaults }
         };
     }

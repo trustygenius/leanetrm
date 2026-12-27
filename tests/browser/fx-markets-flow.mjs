@@ -5,7 +5,7 @@ const seen=selector=>`!!${page}.querySelector(${JSON.stringify(selector)})?.chec
 const status="document.querySelector('#status').textContent";
 // The view of the selected tab, drawn once the page has read its workspace.
 const view='[data-fx="tab-view"]';
-// The synthetic market date the page is read at: without a selected snapshot the page reads today's date.
+// The synthetic market date the page is read at: without a selected snapshot the page asks for one (D646).
 const frameOf="(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()";
 // The write forms whose appearance depends on the person alone: the tab that holds each, the row to open where the form
 // records against a chosen FX curve (the FX workspace check's synthetic EUR/USD curve) and the columns of the table that
@@ -46,9 +46,24 @@ async function chooseTab({wait,click,idle},tab){
  await wait(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-selected')==='true'&&`+idle,20000);
 }
 
+const note=`${page}.querySelector('.fx-note')?.textContent`;
+const readOnly='This view is read-only. Return to working data to record FX tables, fixings or currency discount defaults.';
+const tableForm='[data-fx="table-save"]';
+
 export async function runFxMarketsFlow(actions,step=async()=>{}){
- const {check,wait,click,idle}=actions;
+ const {check,wait,click,set,persona,evaluate,idle}=actions;
  let synthetic=' All data shown is synthetic.';
+ // A read names its market date: with no market close chosen the page asks for one instead of reading the server's date.
+ await persona('viewer');
+ await set('#snapshot','');
+ await wait(idle,20000);
+ await click('#nav-fx-markets');
+ await wait(`!!${page}.querySelector('.fx-note')&&`+idle,20000);
+ await check('With no market close chosen FX markets asks for one and shows no error',
+  `${note}==='Choose a market close in the header to read FX markets.'&&!${page}.querySelector('${view} section')&&document.querySelector('#error').hidden`,
+  `({note:${note},error:document.querySelector('#error').textContent})`);
+ await step('With no market close chosen, FX markets asks for one.'+synthetic,'#fx-markets-page');
+ synthetic='';
  for(const person of people){
   await showFxMarketsAs(actions,person.id);
   await check(`FX markets is on screen and named in the status line for the ${person.id}`,
@@ -76,6 +91,25 @@ export async function runFxMarketsFlow(actions,step=async()=>{}){
    synthetic='';
   }
  }
+ // A historical view replays the market context selected in the header: it is read-only, whatever the person holds.
+ await showFxMarketsAs(actions,'editor');
+ await evaluate("document.querySelector('#as-of-context').open=true");
+ await set('#date-context-on','2020-12-18');
+ await wait(idle,20000);
+ await click('#date-context-latest');
+ await click('#apply-view-context',60000);
+ await wait(`document.querySelector('#workspace-mode-label').textContent.startsWith('Historical view')&&!!${page}.querySelector('${view} section')&&`+idle,60000);
+ await chooseTab(actions,'tables');
+ await check('In a historical view the editor reads FX markets, is told it is read-only and is offered no FX table form',
+  `${note}===${JSON.stringify(readOnly)}&&${seen(view)}&&!${page}.querySelector(${JSON.stringify(tableForm)})&&document.querySelector('#error').hidden`,
+  `({note:${note},form:!!${page}.querySelector(${JSON.stringify(tableForm)}),mode:document.querySelector('#workspace-mode-label').textContent,error:document.querySelector('#error').textContent})`);
+ await step('In a historical view FX markets is read-only: the editor is offered no form until they return to working data.','#fx-markets-page .fx-note');
+ await click('#current-view-context',60000);
+ await wait(`document.querySelector('#workspace-mode-label').textContent.startsWith('Working data')&&`+idle,60000);
+ await showFxMarketsAs(actions,'editor');
+ await chooseTab(actions,'tables');
+ await check('Back in working data the editor is offered Record or revise FX table again',
+  `${seen(tableForm)}&&!${page}.querySelector('.fx-note')&&document.querySelector('#error').hidden`,`({note:${note}})`);
 }
 
 // Every tab, with each form the preview offers, fits desktop, tablet and phone widths. The editor is offered the FX

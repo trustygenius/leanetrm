@@ -515,6 +515,12 @@ presentation-only workspace over the `/api/fx/*` operations:
   defaulting missing pairs. A unit price states both quote multipliers (such as
   `0.01` for pence); a missing one is refused rather than read as one, and a
   money amount refuses unit fields. Price results show both price units.
+- **The header's market context (D646, on branch `public/fx-market-context`,
+  pending review and merge):** a historical view shows the page read-only, with
+  a notice and no write form, and with no market close chosen the page asks for
+  one; an FX read that names no market date is refused rather than read at the
+  server's date. See
+  [the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date).
 - **FX fixings, dated cash projection and currency discount defaults:** record
   observed FX fixings (`POST /api/fx/fixings/record`, `ImportObservations`),
   project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern

@@ -39,7 +39,12 @@ const setup=`(async()=>{window.calls=[];window.actor='risk';window.failSave=fals
    clocks:[{code:'UTC',kind:'fixed_offset',fixedOffsetSeconds:0,ianaZone:null,tzdbVersion:null}]};
   if(path==='portfolio/pnl/run')return {report,...capture};if(path==='portfolio/pnl/saved')return saved;if(path.startsWith('portfolio/pnl/saved/'))return stored;
   if(path==='amounts/display'&&display)return body.map(display);
-  if(path.startsWith('fx/workspace'))return window.fxWorkspace?structuredClone(fxWorkspace):{currencies:[],fxTables:[],reportingDefault:null};if(path==='fx/tables/paths'&&window.fxWorkspace)return fxPaths;
+  if(path.startsWith('fx/workspace')){
+   // The FX tables a read lists at its cutoff, and a read a test holds back until it releases it.
+   const at=new URLSearchParams(path.split('?')[1]??'').get('knownAt'),listed=()=>structuredClone(window.fxByCutoff?.[at]??window.fxWorkspace??{currencies:[],fxTables:[],reportingDefault:null});
+   if(window.holdFx===at)return new Promise(resolve=>{window.releaseFx=()=>resolve(listed());});
+   return listed();
+  }if(path==='fx/tables/paths'&&window.fxWorkspace)return fxPaths;
   if(path==='time/inspect')return {candidates:window.timeCandidates??[{instant:body.localTime+(body.localTime.length===16?':00Z':'Z'),offset:'+00:00'}]};
   if(path==='portfolio/pnl/save'){if(failSave)throw typeof failSave==='string'?Object.assign(Error('refused'),{code:failSave}):Error('connection lost');return {report,name:body.name,resultHash:'hash'};}throw Error(path);};
  window.options={api,act:f=>{window.lastWork=f().catch(e=>errors.push(e.message));return lastWork;},busy:()=>false,canRun:()=>true,identity:()=>actor,zone:()=>'UTC',convention:()=>convention,frames:()=>frames,selected:()=>selectedFrame,
@@ -991,4 +996,76 @@ test('an FX read that arrives after a later one changes nothing',browser,()=>hel
  await evaluate("heldFx.length=0;pick('Current date','opening')");
  await evaluate('desk.reset();heldFx[0]();'+settle);
  assert.match(await evaluate('summary()'),/ · reporting currency not known: the FX tables of this report's date are not read yet$/,'the form of the new scope waits for its own read');
+}));
+
+// The FX tables listed at an earlier cutoff, before revision 2 of the desk table was recorded.
+const earlier='2026-10-31T12:00:09',earlierAt=earlier+'Z',later='2026-11-01T00:00:07';
+const onlyRev1=`window.fxByCutoff={'${earlierAt}':{...structuredClone(fxWorkspace),context:{effectiveOn:'2026-01-02',knownAt:'${earlierAt}'},fxTables:fxWorkspace.fxTables.filter(t=>t.revision===1)}}`;
+const typeCutoff=(local,change=true)=>`(()=>{const input=field('Known as of · UTC');input.value='${local}';input.dispatchEvent(new Event('input'));${change?"input.dispatchEvent(new Event('change'));":''}return window.lastWork;})()`;
+const fxReads=`calls.filter(c=>c.path.startsWith('fx/workspace')).map(c=>new URLSearchParams(c.path.split('?')[1]).get('knownAt'))`;
+
+test('a cutoff typed on the form reads the FX tables at that cutoff, and the run sends the revision, paths and cutoff of that one view',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(onlyRev1);
+ await evaluate(typeCutoff(earlier));
+ assert.equal(await evaluate(`${fxReads}.at(-1)`),earlierAt);
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX \(Rev 1\)$/);
+ await evaluate('run()');
+ assert.deepEqual(await evaluate('errors'),[]);
+ assert.equal(await evaluate('sentFx().table.revision'),1);
+ assert.equal(await evaluate("calls.filter(c=>c.path==='fx/tables/paths').at(-1).body.knownAt"),earlierAt);
+ assert.equal(await evaluate("calls.filter(c=>c.path==='portfolio/pnl/run').at(-1).body.knowledge.closingKnownAt"),earlierAt);
+ // A revision recorded later, such as a correction, is used only at a cutoff that knows it.
+ await evaluate(typeCutoff(later));
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX EOD \(Rev 2\)$/);
+}));
+
+test('a cutoff at which the header\'s table has no revision is refused with its reason, never run in native currencies',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(`window.fxByCutoff={'${earlierAt}':{...structuredClone(fxWorkspace),fxTables:[]}}`);
+ await evaluate(typeCutoff(earlier));
+ assert.match(await evaluate('summary()'),/ · reporting currency not usable: the FX table is not known in this view$/);
+ await evaluate('run()');
+ assert.equal(await evaluate('runs()'),0);
+ assert.match(await evaluate('errors.at(-1)'),/the FX table is not known in this view/);
+}));
+
+test('a run under a cutoff the FX tables were not read at reads them at that cutoff and stops before sending',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(onlyRev1);
+ // The time is typed but not yet committed, so nothing has read the FX tables at it.
+ await evaluate(typeCutoff(earlier,false));
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX EOD \(Rev 2\)$/);
+ await evaluate("button('Run P&L').click();lastWork");
+ assert.equal(await evaluate('runs()'),0);
+ assert.match(await evaluate('errors.at(-1)'),/now shown/);
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX \(Rev 1\)$/);
+ await evaluate("button('Run P&L').click();lastWork");
+ assert.equal(await evaluate('sentFx().table.revision'),1);
+}));
+
+test('an FX read for an earlier cutoff that answers after the read for a later one changes nothing',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(onlyRev1);
+ await evaluate(`holdFx='${earlierAt}';${typeCutoff(earlier)};0`);
+ await evaluate(`holdFx=undefined;${typeCutoff(later)}`);
+ await evaluate('releaseFx();new Promise(r=>setTimeout(r,20))');
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX EOD \(Rev 2\)$/);
+ await evaluate('run()');
+ assert.equal(await evaluate('sentFx().table.revision'),2);
+}));
+
+test('a distinct opening cutoff is kept while the FX table is resolved at the current date\'s cutoff',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(onlyRev1);
+ await evaluate(typeCutoff(earlier));
+ await evaluate("pick('Knowledge view','original_endpoints_v1');field('Prior known as of · UTC').value='2026-10-30T12:00:09';field('Prior known as of · UTC').dispatchEvent(new Event('input'));run()");
+ assert.deepEqual(await evaluate("calls.filter(c=>c.path==='portfolio/pnl/run').at(-1).body.knowledge"),
+  {mode:'original_endpoints_v1',openingKnownAt:'2026-10-30T12:00:09Z',closingKnownAt:earlierAt});
+ assert.equal(await evaluate('sentFx().table.revision'),1);
+}));
+
+test('opening a saved report reads no FX tables and sends nothing: it shows the selection it was run with',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate("saved={reports:[{id:'kept',name:'Daily P&L',savedAt:'2026-01-03T08:00:00Z',openingAt:'2026-01-01T21:00:00Z',closingAt:'2026-01-02T21:00:00Z',books:['Gas options'],tradeSelection:'Selected trades'}],more:false};stored={report,name:'Daily P&L'};desk.load()");
+ const before=await evaluate(`${fxReads}.length`);
+ await evaluate(typeCutoff(earlier,false));
+ await evaluate("document.querySelector('.pnl-saved-link').click();lastWork");
+ assert.equal(await evaluate(`${fxReads}.length`),before);
+ assert.equal(await evaluate('runs()'),0);
+ assert.equal(await evaluate("document.querySelector('.pnl-save').textContent"),'Saved · Daily P&L');
 }));

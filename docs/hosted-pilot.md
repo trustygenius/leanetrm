@@ -733,6 +733,18 @@ no required stop. Any starting release is supported.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### FX reads name their market date (D646)
+
+Pending review and merge on branch `public/fx-market-context`. No migration, no
+stored data change and no required stop: the release's API image carries the
+change, and FX data recorded earlier stays as recorded. An FX read without a
+market date (`effectiveOn`, `snapshotId` for the workspace read, or a selected
+market context) answers `422 fx_market_date` instead of reading the server's UTC
+date; state the date. `GET /api/fx/workspace` also returns `working`. The refusal
+of FX writes and current-knowledge reads in a historical or live view is
+unchanged. An earlier API image keeps the earlier behaviour; returning to it
+needs no database step.
+
 ### A person's default reporting currency and FX table (D644, migration 0575)
 
 Implemented on branch `public/reporting-fx-default`, pending review and merge. No stored business-data change and no required

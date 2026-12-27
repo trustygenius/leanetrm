@@ -505,8 +505,14 @@ branch `public/reporting-header`, stacked on D644, pending review and
 merge) puts the reporting currency and FX table in the header, starting on that
 default; Trading P&L and Scenarios & Greeks runs convert with them and Trading
 P&L's own fields are removed; the trade blotter stays in native currencies.
-Open after it: reading the FX tables again when a knowledge cutoff is typed on
-the Trading P&L form; and triangulation paths, which the default does not hold.
+Open after it: triangulation paths, which the default does not hold.
+[D646](decisions.md#d646--fx-markets-follow-the-headers-market-context-and-name-their-market-date)
+(implemented on branch `public/fx-market-context`, stacked on D645, pending
+review and merge) refuses an FX read that names no market date instead of
+reading the server's date, and has FX markets say a historical view is
+read-only and ask for a market close when none is chosen; Trading P&L reads the
+FX tables at the cutoff its run sends, so a cutoff typed on the form selects the
+revision it converts with.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
