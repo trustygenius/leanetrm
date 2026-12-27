@@ -259,9 +259,10 @@ consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-mont
   path provenance.
 - **The header's reporting currency (D645, on branch `public/reporting-header`, pending review and merge):**
   a Scenarios & Greeks sensitivity run sends the header's reporting currency as
-  `reportingFx`, at the newest revision of its FX table known at the Risk
-  scope's close and knowledge cutoff, and refuses a choice that cannot be used
-  there. While the currency is resolved the progress line says so and no run or
+  `reportingFx`, at the revision of its FX table in force at the Risk scope's
+  close and knowledge cutoff (D647, on branch `public/fx-table-in-force`,
+  pending review and merge; before it, the newest revision known there), and
+  refuses a choice that cannot be used there. While the currency is resolved the progress line says so and no run or
   retained job can be started or opened. Joint runs are sent native and their
   setup line says so. The header offers the currency on P&L explain and
   Scenarios & Greeks only. The Blotter's risk editor runs in native

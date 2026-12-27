@@ -32,7 +32,7 @@ internal static class FxScheduledReceiptChecks
             var store=new FxReportingStore(database);
             foreach(var order in new[]{new[]{saturday,sunday},[sunday,saturday]})
             {
-                var prepared=await store.Prepare(connection,selection,[..order],ct);
+                var prepared=await store.Prepare(connection,selection,[..order],new(sunday.At,knownAt),ct);
                 if(prepared.Receipts.Length!=2)throw new Exception($"Two weekend payments need two receipts, not {prepared.Receipts.Length}.");
                 foreach(var receipt in prepared.Receipts)
                 {

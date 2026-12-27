@@ -129,22 +129,26 @@ read-only with no FX table form, and returns to working data. It submits no
 form. The acceptance suite then opens each tab at desktop, tablet
 and phone widths; the recording does not, because its video has one fixed size.
 
-The default reporting currency flow (`reporting-default`, D644, D645) reuses
+The default reporting currency flow (`reporting-default`, D644, D645, D647) reuses
 `tests/browser/reporting-default-flow.mjs` from the FX workspace check
 (`tools/run_preview.py --fx-workspace-check --browser-check`) and
 `tests/browser/record-reporting-default.mjs`. The standard fixture has one
 currency, so for this flow the recorder adds the FX workspace check's synthetic
-currencies and, once the API is running, records a desk FX table with two
-revisions through the API as the market data editor
+currencies and, once the API is running, records a desk FX table with three
+revisions through the API (at the flow's date one superseded, one in force and
+one effective later) as the market data editor
 (`tools/reporting_default_fixture.py`). As the risk analyst the flow opens
 Trading P&L with the header on native currencies, saves a default reporting
 currency and FX table in the profile, and shows the header move to it and the
-form convert with the table's newest revision without leaving the page. It
+form convert with the table's revision in force at the date without leaving
+the page. It
 shows the FX table under As of details, chooses native currencies in the header
 over the default, returns with "Use my default", changes the Risk scope and
 back, checks that VaR / ES offers no reporting currency, opens the dated cash
-FX calculator on the same default and checks that the page displays it,
-reloads the page, and clears the default. It runs no report: the
+FX calculator on the same default and checks that the page displays it and
+offers only the revision in force, reads the FX tables list for each revision's
+standing and the converter for the revision in force, reloads the page, and
+clears the default. It runs no report: the
 translated figures are covered by the checks, not by this recording.
 
 ## Record a flow

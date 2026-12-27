@@ -513,6 +513,25 @@ reading the server's date, and has FX markets say a historical view is
 read-only and ask for a market close when none is chosen; Trading P&L reads the
 FX tables at the cutoff its run sends, so a cutoff typed on the form selects the
 revision it converts with.
+[D647](decisions.md#d647--the-fx-table-revision-in-force-in-the-view)
+(implemented on branch `public/fx-table-in-force`, stacked on D646, pending
+review and merge) has every calculation read the revision of each FX table in
+force in its view, with migration 0576: the latest effective at or before the
+view's valuation instant among those visible under its cutoff. Each request still
+names its revision and any other is refused, by the server for Trading P&L as
+well; the header offers only tables with a revision in force, and each page
+resolves its choice to that revision. Trading P&L reads each rate from the
+revision in force at its own instant and cutoff. Its browser flow reaches the FX
+markets table list and converter as well as the dated cash calculator; the
+curves and discount defaults tabs are still reached by no browser check. Open
+after it: reporting-currency forms on the trade blotter and the FX trade ticket,
+which take a selection through their APIs only; a check that runs a view without
+a market snapshot through every FX route; one context for both FX table checks
+of a blotter request; a Trading P&L check with a payment between the closes, an
+earlier unconverted flow and a table revision on a second reference revision;
+and risk job submission that looks up its request identity before checking the
+request, so that a retry across a release that tightens a rule receives its
+first outcome (D238).
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

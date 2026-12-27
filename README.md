@@ -579,7 +579,10 @@ statement reconciliation and financial-accounting work for each.
   and merge) the header shows the reporting currency and FX table, starting on
   that default, and Trading P&L and Scenarios & Greeks runs convert with them;
   the trade blotter stays in native currencies, and P&L explain gives values and
-  totals in the reporting currency. Cross-currency commodity settlement,
+  totals in the reporting currency. On branch `public/fx-table-in-force` (D647,
+  migration `0576`, stacked on D646, pending review and merge), every
+  calculation reads the revision of each FX table in force in its view, and the
+  FX markets page states each revision's standing. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),

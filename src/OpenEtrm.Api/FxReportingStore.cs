@@ -53,6 +53,8 @@ public sealed record FxReportingSelection(ReferenceKey Currency,string Numerical
 internal sealed record FxSourceReceipt(FxReportingLegSelection? Selection,FxPnlRateQuery Query,ReadInputCoordinates ProfileInputs,
     ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement Evidence,FxTableSelection? TableSelection=null);
 internal sealed record FxReportingPrepared(FxReportingMarket Market,ImmutableArray<FxSourceReceipt> Receipts,ImmutableArray<object> Diagnostics);
+// The instant and knowledge cutoff of the view a report is read in: for Trading P&L its closing view.
+internal readonly record struct FxReportingView(DateTimeOffset At,DateTimeOffset KnownAt);
 
 // Every conversion reads its own source-day context. Native close history owns
 // bundle revisions; native observation metadata owns the original release;
@@ -63,13 +65,13 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         ReadInputCoordinates ProfileInputs,ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement BaseEvidence);
 
     internal async Task<FxReportingPrepared> Prepare(NpgsqlConnection connection,FxReportingSelection selection,
-        IEnumerable<FxPnlRateQuery> requested,CancellationToken ct)
+        IEnumerable<FxPnlRateQuery> requested,FxReportingView view,CancellationToken ct)
     {
         selection.Require();
         var queries=requested.Where(q=>q.Currency!=selection.Currency).Distinct().ToArray();
         if(queries.Length>4096)throw new MarketDataException("fx_reporting_capacity","Select at most 4,096 distinct FX currency/instant/knowledge/purpose queries.");
         if(selection.Table is {} tableSelection)
-            return await PrepareFromTable(connection,selection,tableSelection,queries,ct);
+            return await PrepareFromTable(connection,selection,tableSelection,queries,view,ct);
         var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();var missing=new List<KeyValuePair<FxPnlRateQuery,FxMissingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();var diagnostics=ImmutableArray.CreateBuilder<object>();
         var cache=new Dictionary<(FxReportingLegSelection,FxPnlRateQuery),(FxReportingRate Rate,FxSourceReceipt Receipt)>();
@@ -107,46 +109,42 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
     }
 
+    // A table selection names the revision in force in the report's own view (D647). Each rate reads the revision in
+    // force at its own instant under its own cutoff, which for an earlier instant or cutoff may be an earlier revision.
     private async Task<FxReportingPrepared> PrepareFromTable(NpgsqlConnection connection,FxReportingSelection selection,
-        FxTableSelection tableSelection,FxPnlRateQuery[] queries,CancellationToken ct)
+        FxTableSelection tableSelection,FxPnlRateQuery[] queries,FxReportingView view,CancellationToken ct)
     {
         var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();var missing=new List<KeyValuePair<FxPnlRateQuery,FxMissingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();
         var diagnostics=ImmutableArray.CreateBuilder<object>();
-        var tableCache=new Dictionary<(DateTimeOffset KnownAt,DateOnly Day),(FxObservedTable Table,ReadInputCoordinates Inputs,JsonElement Raw)>();
+        var views=new Dictionary<(DateTimeOffset KnownAt,DateTimeOffset At),(ImmutableArray<JsonElement> Tables,ReadInputCoordinates Inputs)>();
+        async Task<(ImmutableArray<JsonElement> Tables,ReadInputCoordinates Inputs)> Tables(DateTimeOffset at,DateTimeOffset knownAt)
+        {
+            if(!views.TryGetValue((knownAt,at),out var read))views.Add((knownAt,at),read=await ReadTables(connection,at,knownAt,ct));
+            return read;
+        }
+        var named=FxWorkspaceStore.RequireInForce((await Tables(view.At,view.KnownAt)).Tables,tableSelection.TableId,tableSelection.Revision);
+        if(FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,named).ReferenceRevision!=selection.Currency.Revision)
+            throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
         foreach(var query in queries)
         {
             ct.ThrowIfCancellationRequested();
-            // Once the exact selected revision is read at this cutoff, it is the whole source of this query's rate.
+            // The revision in force at this query's instant and cutoff, or none, is the whole source of its rate.
             string? state=null;
             try
             {
                 var path=tableSelection.Paths.SingleOrDefault(p=>p.Currency==query.Currency)??
                     throw new MarketDataException("fx_rate_missing","No exact currency path was selected for this amount.");
-                var valueDate=DateOnly.FromDateTime(query.At.UtcDateTime);
-                var cacheKey=(query.KnownAt,valueDate);
-                if(!tableCache.TryGetValue(cacheKey,out var loaded))
-                {
-                    loaded=await ReadTableAtCutoff(connection,tableSelection,query.At,query.KnownAt,ct);
-                    tableCache.Add(cacheKey,loaded);
-                }
-                var table=loaded.Table;
-                state=$"{table.TableId}:{table.Revision.ToString(CultureInfo.InvariantCulture)}";
-                if(table.ReferenceRevision!=selection.Currency.Revision)
-                    throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
-                var legs=path.Legs.Select(l=>new FxTableLeg(new(selection.Currency.Revision,l.BaseCurrency),new(selection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray();
-                var (factor,quotes)=table.Rate(query.Currency,selection.Currency,legs,valueDate);
-                FxReportingRate? rate=null;
-                for(var i=0;i<quotes.Length;i++)
-                {
-                    var legRate=FxReportingRate.FromTableQuote(quotes[i],legs[i].Inverse,query.At,query.KnownAt);
-                    rate=rate is null?legRate:rate.Then(legRate);
-                }
-                if(rate!.Source!=query.Currency||rate.Target!=selection.Currency)
-                    throw new MarketDataException("fx_path","The selected ordered FX table legs do not connect these exact source and reporting currencies.");
+                var (tables,inputs)=await Tables(query.At,query.KnownAt);
+                var raw=tables.Where(t=>t.Id("tableId")==tableSelection.TableId&&FxWorkspaceStore.InForce(t)).Select(t=>(JsonElement?)t).SingleOrDefault();
+                state=$"{tableSelection.TableId}:{raw?.GetProperty("revision").GetInt32().ToString(CultureInfo.InvariantCulture)??"none"}";
+                if(raw is not {} read)
+                    throw new MarketDataException("fx_bundle_missing","No revision of the selected FX table is in force at this instant under this knowledge cutoff.");
+                var table=FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,read);
+                var (rate,factor)=TableRate(table,selection.Currency,path,query);
                 rates.Add(KeyValuePair.Create(query,rate));
-                var evidence=TableReceiptEvidence(loaded.Raw,selection.Currency.Code,valueDate,factor);
-                receipts.Add(new(null,query,loaded.Inputs,loaded.Inputs,table.TableId,evidence,tableSelection));
+                var evidence=TableReceiptEvidence(FxWorkspaceStore.WithoutStanding(read),selection.Currency.Code,DateOnly.FromDateTime(query.At.UtcDateTime),factor);
+                receipts.Add(new(null,query,inputs,inputs,table.TableId,evidence,tableSelection with{Revision=table.Revision}));
             }
             catch(MarketDataException error)when(Missing(error))
             {
@@ -155,6 +153,27 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             }
         }
         return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
+    }
+
+    // The rate one FX table revision gives a query along its selected path, valued on the query's own UTC day. A
+    // revision saved on other reference data than the reporting currency's defines other currencies, so it gives
+    // that query no rate (D647); only the figures resting on it are withheld.
+    internal static (FxReportingRate Rate,OpenEtrm.Shared.Numerics.SignedRatio Factor) TableRate(FxObservedTable table,ReferenceKey reporting,
+        FxTablePathSelection path,FxPnlRateQuery query)
+    {
+        if(table.ReferenceRevision!=reporting.Revision)
+            throw new MarketDataException("fx_table_reference","The FX table revision in force at this instant under this knowledge cutoff uses a different currency reference revision.");
+        var legs=path.Legs.Select(l=>new FxTableLeg(new(reporting.Revision,l.BaseCurrency),new(reporting.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray();
+        var (factor,quotes)=table.Rate(query.Currency,reporting,legs,DateOnly.FromDateTime(query.At.UtcDateTime));
+        FxReportingRate? rate=null;
+        for(var i=0;i<quotes.Length;i++)
+        {
+            var legRate=FxReportingRate.FromTableQuote(quotes[i],legs[i].Inverse,query.At,query.KnownAt);
+            rate=rate is null?legRate:rate.Then(legRate);
+        }
+        if(rate!.Source!=query.Currency||rate.Target!=reporting)
+            throw new MarketDataException("fx_path","The selected ordered FX table legs do not connect these exact source and reporting currencies.");
+        return (rate,factor);
     }
 
     private static JsonElement TableReceiptEvidence(JsonElement rawTable,string reportingCurrencyCode,DateOnly valueDate,OpenEtrm.Shared.Numerics.SignedRatio factor)=>
@@ -167,8 +186,9 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             denominator=factor.Denominator.ToString(CultureInfo.InvariantCulture)
         },RiskJobs.Json);
 
-    private async Task<(FxObservedTable Table,ReadInputCoordinates Inputs,JsonElement Raw)> ReadTableAtCutoff(NpgsqlConnection connection,
-        FxTableSelection tableSelection,DateTimeOffset at,DateTimeOffset knownAt,CancellationToken ct,ReadInputCoordinates? retainedInputs=null)
+    // The FX table revisions known in the view at this instant and cutoff, or at a receipt's retained coordinates.
+    private async Task<(ImmutableArray<JsonElement> Tables,ReadInputCoordinates Inputs)> ReadTables(NpgsqlConnection connection,
+        DateTimeOffset at,DateTimeOffset knownAt,CancellationToken ct,ReadInputCoordinates? retainedInputs=null)
     {
         var catalog=database.Manifest.CatalogId;
         return await database.TemporaryView(connection,"fx_table_source",async()=>
@@ -177,11 +197,9 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                 ?(await new KnowledgeResolver(catalog).Source(connection,new(DateOnly.FromDateTime(at.UtcDateTime).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),knownAt.ToString("O"),"at"),ct)).Context
                 :await retainedInputs.Resolve(connection,catalog,ct);
             await PinnedContext.BindExact(connection,catalog,ctx,ct);
-            var rows=await FxWorkspaceStore.ReadRawTables(connection,catalog,ctx.ContextId!.Value,ct);
-            var found=rows.FirstOrDefault(r=>r.Id("tableId")==tableSelection.TableId&&r.GetProperty("revision").GetInt32()==tableSelection.Revision);
-            if(found.ValueKind==JsonValueKind.Undefined)
-                throw new MarketDataException("fx_bundle_missing","The exact selected FX table revision is unavailable at this knowledge cutoff.");
-            return (FxWorkspaceStore.ParseObservedTable(catalog,found),ReadInputCoordinates.From(ctx),found);
+            // The database values the view no later than its knowledge cutoff.
+            var rows=await FxWorkspaceStore.ReadTables(connection,catalog,ctx.ContextId!.Value,at,ct);
+            return (rows,ReadInputCoordinates.From(ctx));
         },ct);
     }
 
@@ -197,8 +215,8 @@ internal sealed class FxReportingStore(PreviewDatabase database)
     // between two cutoffs, so no state is stated and the rate is simply unavailable.
     internal static string? SourceState(IReadOnlyList<string> closes,int legs,string? unread)=>
         unread is not null&&closes.Count==legs-1?string.Join(";",closes.Append(unread)):null;
-    private static bool Missing(MarketDataException e)=>e.Code is "fx_rate_missing" or "fx_fixing_missing" or "fx_bundle_missing" or
-        "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage" or "fx_table_coverage";
+    internal static bool Missing(MarketDataException e)=>e.Code is "fx_rate_missing" or "fx_fixing_missing" or "fx_bundle_missing" or
+        "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage" or "fx_table_coverage" or "fx_table_reference";
 
     private async Task<(FxReportingRate Rate,FxSourceReceipt Receipt)> Read(NpgsqlConnection connection,FxReportingLegSelection selected,
         FxPnlRateQuery query,CancellationToken ct,FxSourceReceipt? retained=null,
@@ -317,7 +335,12 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             {
                 if(receipt.Selection is not null)
                     throw new MarketDataException("fx_receipt","FX source receipt cannot combine curve and table selections.");
-                var loaded=await ReadTableAtCutoff(connection,tableSelection,receipt.Query.At,receipt.Query.KnownAt,ct,receipt.ProfileInputs);
+                // The receipt names the revision it read, which is reread exactly at the receipt's own coordinates.
+                var (tables,_)=await ReadTables(connection,receipt.Query.At,receipt.Query.KnownAt,ct,receipt.ProfileInputs);
+                var raw=tables.Where(t=>t.Id("tableId")==tableSelection.TableId&&t.GetProperty("revision").GetInt32()==tableSelection.Revision)
+                    .Select(t=>(JsonElement?)FxWorkspaceStore.WithoutStanding(t)).SingleOrDefault()??
+                    throw new MarketDataException("fx_bundle_missing","The exact selected FX table revision is unavailable at this knowledge cutoff.");
+                var loaded=(Table:FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,raw),Raw:raw);
                 if(loaded.Table.TableId!=receipt.CloseId||receipt.Evidence.ValueKind!=JsonValueKind.Object||
                     !receipt.Evidence.TryGetProperty("reportingCurrency",out var ccyProp)||ccyProp.ValueKind!=JsonValueKind.String||
                     string.IsNullOrWhiteSpace(ccyProp.GetString()))

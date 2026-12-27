@@ -97,8 +97,8 @@ public sealed class FxTradeStore(PreviewDatabase database)
         var trades = await PreviewDatabase.HasPermission(connection, "ReadTrades", ct);
         var parties = await PreviewDatabase.HasPermission(connection, "ReadTradeParties", ct);
         var fxTables = frame.ContextId is { } ctxId
-            ? (await FxWorkspaceStore.ReadRawTables(connection, Catalog, ctxId, ct))
-                .Where(t => t.Id("referenceCatalogId") == pins.CatalogId && t.Id("referenceRevisionId") == pins.RevisionId)
+            ? (await FxWorkspaceStore.ReadTables(connection, Catalog, ctxId, frame.At, ct))
+                .Where(t => FxWorkspaceStore.InForce(t) && t.Id("referenceCatalogId") == pins.CatalogId && t.Id("referenceRevisionId") == pins.RevisionId)
                 .Select(t => new
                 {
                     id = t.Id("id"),
@@ -243,7 +243,7 @@ public sealed class FxTradeStore(PreviewDatabase database)
             throw new MarketDataException("fx_trade_context", "Valuation requires a certified context.");
         if (fxValuation is null)
             throw new MarketDataException("fx_table_not_selected", "Select an explicit FX table and conversion path to value this FX trade.");
-        var (fxBinding, _) = await FxTradePortfolio.ResolveFxBinding(connection, Catalog, contextId, fxValuation, null, ct);
+        var (fxBinding, _) = await FxTradePortfolio.ResolveFxBinding(connection, Catalog, contextId, frame.At, fxValuation, null, ct);
         var snapshot = MarketSnapshotBinding.Bind(data.Snapshot(frame), contextId, knownAt);
 
         ISideDiscounting provider;

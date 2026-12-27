@@ -529,13 +529,22 @@ presentation-only workspace over the `/api/fx/*` operations:
 - **A person's default reporting currency and FX table (D644, on branch
   `public/reporting-fx-default`, pending review and merge):** the dated cash
   calculator starts on the default saved in the profile
-  (`POST /api/fx/reporting-default`, `ReadMarketData`), at the newest revision
-  of the table known in the view, and says so. With no default it asks for an
+  (`POST /api/fx/reporting-default`, `ReadMarketData`), at the revision of the
+  table in force in the view, and says so. With no default it asks for an
   FX table and a reporting currency instead of starting on the first listed.
   See [the design](fx-reporting-design.md#a-persons-default-reporting-selection).
+- **The revision in force (D647, on branch `public/fx-table-in-force`, pending
+  review and merge):** the table list states each revision's standing in the
+  view (In force, Superseded, Effective later), and the converter and the dated
+  cash calculator offer only the revision in force and run in the page's view,
+  at its market snapshot. The converter starts on the revision opened in the
+  list only when it is in force, and otherwise asks for a table. A request naming another revision is refused with the
+  revision to choose. See
+  [the design](fx-reporting-design.md#the-fx-table-revision-in-force).
 
-The D644 browser flow checks that the dated cash calculator is displayed. The
-page's other tabs have page tests against supplied reads only
+The D644 browser flow checks that the dated cash calculator is displayed, and
+the D647 branch's flow also reads the table list and the converter. The curves
+and discount defaults tabs have page tests against supplied reads only
 ([plan](plan.md)).
 
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and

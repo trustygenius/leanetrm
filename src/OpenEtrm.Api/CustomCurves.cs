@@ -441,15 +441,26 @@ public static partial class CustomCurves
         var fxNodes=definition.Nodes.Where(n=>n.Kind==RecipeEngine.FxConvert).ToArray();
         if(fxNodes.Length>0&&collectObservations is null)
         {
-            (FxObservedTable Table,Guid TableRevisionId)[] parsedTables;
-            if(workerFxTables is {} pinnedTables)
-                parsedTables=pinnedTables.Select(p=>(p.Table,p.TableRevisionId)).ToArray();
-            else
+            // A worker replays the revisions its job pinned. Otherwise a source names, or resolves to, the revision in force in
+            // this view (D647).
+            var rawTables=workerFxTables is null&&context?.ContextId is {} fxCtxId
+                ?await FxWorkspaceStore.ReadTables(connection,database.Manifest.CatalogId,fxCtxId,frame.At,ct)
+                :ImmutableArray<JsonElement>.Empty;
+            (FxObservedTable Table,Guid TableRevisionId) Resolve(string sourceSpec)
             {
-                var rawTables=context?.ContextId is {} fxCtxId
-                    ?await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,fxCtxId,ct)
-                    :ImmutableArray<JsonElement>.Empty;
-                parsedTables=rawTables.Select(t=>(FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,t),t.Id("id"))).ToArray();
+                var parts=sourceSpec.Split('@',2);
+                int? named=parts.Length==2&&int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out var rev)?rev:null;
+                if(parts.Length==2&&named is null)return default;
+                if(workerFxTables is {} pinnedTables)
+                {
+                    var pinned=pinnedTables.Where(t=>t.Table.Code==parts[0]&&(named is null||t.Table.Revision==named)).ToArray();
+                    return pinned.Length==1?(pinned[0].Table,pinned[0].TableRevisionId):default;
+                }
+                if(rawTables.FirstOrDefault(t=>t.Text("code")==parts[0]) is not {ValueKind:JsonValueKind.Object} known)return default;
+                var read=named is {} revision
+                    ?FxWorkspaceStore.RequireInForce(rawTables,known.Id("tableId"),revision)
+                    :FxWorkspaceStore.TableInForce(rawTables,known.Id("tableId"));
+                return (FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,read),read.Id("id"));
             }
             var converter=await UnitOperations.ReadConverter(connection,data.ReferenceRevision,ct);
             var sourceMap=sources.ToImmutable();
@@ -501,17 +512,9 @@ public static partial class CustomCurves
                 {
                     if(string.IsNullOrWhiteSpace(sourceSpec))
                         throw Invalid("Cross-currency FX conversion node requires an explicit fxSource table code or code@revision.");
-                    var parts=sourceSpec.Split('@',2);
-                    (FxObservedTable Table,Guid TableRevisionId) selectedTable=default;
-                    if(parts.Length==2&&int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out var rev))
-                        selectedTable=parsedTables.SingleOrDefault(t=>t.Table.Code==parts[0]&&t.Table.Revision==rev);
-                    else
-                    {
-                        var matches=parsedTables.Where(t=>t.Table.Code==sourceSpec).ToArray();
-                        selectedTable=matches.Length==1?matches[0]:default;
-                    }
+                    var selectedTable=Resolve(sourceSpec);
                     if(selectedTable.Table is null)
-                        throw Invalid($"FX source '{sourceSpec}' could not be uniquely resolved; specify an exact visible FX table as code@revision.");
+                        throw Invalid($"FX source '{sourceSpec}' could not be resolved; name a visible FX table by its code, or by code@revision for the revision in force.");
                     table=selectedTable.Table;
                     tableRevisionId=selectedTable.TableRevisionId;
                     var suggested=table.SuggestPaths(srcUnit.Currency,targetUnit.Currency);

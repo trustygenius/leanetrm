@@ -39,6 +39,7 @@ const fxWorkspaceFixture=()=>({
   code:'desk_fx_eod',
   name:'Desk FX EOD',
   revision:1,
+  standing:'in_force',
   previousId:null,
   referenceCatalogId:refRev.catalogId,
   referenceRevisionId:refRev.revisionId,
@@ -348,7 +349,7 @@ test('FX workspace grids show each of their columns and name each row by its rec
   Object.assign(shown,await evaluate(grids));
  }
  assert.deepEqual(shown,{
-  'fx-tables-grid':{columns:['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],rows:['40000000-0000-4000-8000-000000000001:1']},
+  'fx-tables-grid':{columns:['Table','Revision','Standing','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],rows:['40000000-0000-4000-8000-000000000001:1']},
   'fx-table-rates-grid':{columns:['Pair','Value date','Rate','Tenor type'],rows:['eur:usd:2026-11-05','usd:cad:2026-11-05','gbp:usd:2026-11-05']},
   'fx-curves-grid':{columns:['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Cash fixing','Latest fixing'],rows:[defRev.revisionId+':eur_usd_cip','10000000-0000-4000-8000-0000000000a2:eur_usd_cip']},
   'fx-fixings-grid':{columns:['Anchor time','Published time','Known time','Value','Source event','Revision'],rows:['60000000-0000-4000-8000-000000000001']},
@@ -507,7 +508,8 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
    positions:[{position:{tradeId:'t1',bindingId:'bi1',bookId:'b1'},values:null,errorCode:missing.code,detail:missing.detail,commissions:{amount:null,errorCode:missing.code,detail:missing.detail},
     openingFxCorrection:{amount:null,errorCode:missing.code,detail:missing.detail}},
     {position:{tradeId:'t2',bindingId:'bi2',bookId:'b1'},values:null,errorCode:mixed.code,detail:mixed.detail,commissions:none,openingFxCorrection:{amount:null,errorCode:mixed.code,detail:mixed.detail}}],
-   diagnostics:[{query:{currency:eur,at:'2026-11-05T16:00:00Z',knownAt:'2026-11-05T18:00:00Z',use:1},code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'}],rates:[]}},
+   diagnostics:[{query:{currency:eur,at:'2026-11-05T16:00:00Z',knownAt:'2026-11-05T18:00:00Z',use:1},code:'fx_bundle_missing',detail:'The scheduled FX close is missing at this knowledge cutoff.'},
+    {query:{currency:eur,at:'2026-10-30T16:00:00Z',knownAt:'2026-10-30T18:00:00Z',use:1},code:'fx_table_reference',detail:'The FX table revision in force at this instant under this knowledge cutoff uses a different currency reference revision.'}],rates:[]}},
    {instant:s=>'shown '+s.slice(0,13),currency:0,chooseCurrency:()=>{}});
   const partialPart=partialHost.querySelector('.pnl-reporting-fx');
   const partial={text:partialPart.textContent,cards:cards(partialPart),tables:[...partialPart.querySelectorAll('.table-wrap')].map(rows)};
@@ -597,6 +599,9 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
  // A holding whose payments are discounted on more than one timing, or on none it states, is withheld with a plain reason.
  assert.equal(res.partial.tables[0][2].at(-1),'The payments of this holding are not all discounted on one stated time basis, so no single FX rate applies to its value.');
  assert.deepEqual(res.partial.tables[1][1],['EUR','Value or unpaid fees at a report date','shown 2026-11-05T16','shown 2026-11-05T18',noClose]);
+ // An earlier revision in force on other reference data gives no rate for the report's currencies, and says so plainly.
+ assert.deepEqual(res.partial.tables[1][2],['EUR','Value or unpaid fees at a report date','shown 2026-10-30T16','shown 2026-10-30T18',
+  'The FX table revision in force at this date and knowledge cutoff defines its currencies in other reference data than the reporting currency.']);
  assert.doesNotMatch(res.settled,/FX rate correction|corrected|Commission/);
  // A listed commission payment has its figure beside it even when that figure is zero.
  assert.ok(res.resting.cards.some(card=>card.startsWith('Commission payments, not in P&L (USD)')),JSON.stringify(res.resting.cards));
@@ -604,7 +609,7 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
  // No reason code, policy name or backend message reaches the page, spelled as stored or with its underscores removed.
  for(const text of[res.reported,res.partial.text,res.settled])
   for(const raw of['non_earning_transfer','fx_bundle_missing','Fx bundle missing','fx_rate_missing','Fx rate missing','fx_value_timing','Fx value timing','no single stated timing basis','fx_pnl_incomplete','fx_opening_correction_incomplete','fx_fees_incomplete',
-   'fx_gross_pnl_translation_v2','fx_commission_unpaid_paid_bridge_v2','scheduled FX close is missing','exact currency conversion','effective instant'])
+   'fx_gross_pnl_translation_v2','fx_commission_unpaid_paid_bridge_v2','scheduled FX close is missing','exact currency conversion','effective instant','fx_table_reference','currency reference revision'])
    assert.equal(text.includes(raw),false,`${raw} must not appear in the visible report`);
  assert.equal(res.earlier.tables,0);
  assert.match(res.earlier.text,/fee balances in this saved report were translated by an earlier method and are not shown/);
@@ -614,11 +619,11 @@ test('Reporting currency P&L and Risk FX Delta/Gamma render alongside native fig
 }));
 
 
-// The saved default as the FX workspace read states it: resolved by the backend to the newest revision of its table known in this view.
+// The saved default as the FX workspace read states it: resolved by the backend to the revision of its table in force in this view.
 const datedCashStart=reportingDefault=>`(async()=>{
  const {setupFxWorkspace}=await import('/fx-workspace.js');
  const ws=${JSON.stringify({...fxWorkspaceFixture(),reportingDefault})};
- ws.fxTables.unshift({...ws.fxTables[0],id:'40000000-0000-4000-8000-000000000012',revision:2,previousId:ws.fxTables[0].id});
+ ws.fxTables.unshift({...ws.fxTables[0],id:'40000000-0000-4000-8000-000000000012',revision:2,previousId:ws.fxTables[0].id});ws.fxTables[1].standing='superseded';
  const ui=setupFxWorkspace(document.querySelector('#host'),{api:async path=>path.startsWith('fx/workspace')?structuredClone(ws):{},zone:()=>'UTC',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
  await ui.load();document.querySelector('[data-fx-tab="dated-cash"]').click();
  const shown=name=>document.querySelector('[data-fx="'+name+'"]').selectedOptions[0].textContent,note=document.querySelector('[data-fx="cash-default"]');
@@ -637,13 +642,54 @@ test('the dated-cash calculator starts on a saved default and says so, and says 
  assert.equal(started.chosen.note,'','a currency chosen on the page is no longer described as the default');
  const unknown=await evaluate(datedCashStart({currency:'eur',tableId:'40000000-0000-4000-8000-000000000009',revision:null,unavailable:'table'}));
  assert.equal(unknown.table,'Choose an FX table…');assert.equal(unknown.currency,'Choose a reporting currency…');
- assert.match(unknown.note,/^Your default FX table is not known in this view, so nothing is preselected\./);
+ assert.match(unknown.note,/^Your default FX table has no revision in force in this view, so nothing is preselected\./);
  assert.equal(unknown.chosen.note,unknown.note,'why the default is not offered stays while the person chooses');
  const undefinedCurrency=await evaluate(datedCashStart({currency:'jpy',tableId,revision:2,unavailable:'currency'}));
  assert.equal(undefinedCurrency.table,'Choose an FX table…','a default whose currency is not defined preselects neither field');
  assert.match(undefinedCurrency.note,/^Your default reporting currency is not defined in this view, so nothing is preselected\./);
  const none=await evaluate(datedCashStart(null));
  assert.deepEqual({table:none.table,currency:none.currency,note:none.note},{table:'Choose an FX table…',currency:'Choose a reporting currency…',note:''});
+}));
+
+// A table in three revisions as the read states them for its view: the second in force, the first superseded and the third
+// effective later. The list states each one's standing; the calculators offer only the one in force and run in the read's view.
+test('the FX tables list states each revision\'s standing, and the calculators offer only the revision in force, in the view of the read',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const ws=fxWorkspaceFixture(),[first]=ws.fxTables;
+ ws.fxTables=[{...first,id:'40000000-0000-4000-8000-000000000013',revision:3,standing:'effective_later',effectiveAt:'2026-11-06T16:00:00Z'},
+  {...first,id:'40000000-0000-4000-8000-000000000012',revision:2,standing:'in_force'},{...first,standing:'superseded'}];
+ await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const ws=${JSON.stringify(ws)};window.__calls=[];
+  const api=async(path,body)=>{window.__calls.push({path,body});
+   if(path.startsWith('fx/workspace'))return structuredClone(ws);
+   if(path==='fx/tables/convert')return{status:'converted',mode:'money',sourceAmount:'100',sourceCurrency:'eur',targetAmount:'110',targetCurrency:'usd',valueDate:'2026-11-05',factorDecimal:'1.1',legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:false,rateDecimal:'1.1'}]};
+   return {};};
+  window.ui=setupFxWorkspace(document.querySelector('#host'),{api,zone:()=>'UTC',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>'snapshot-1'});
+  await window.ui.load();
+ })()`);
+ await waitFor(evaluate,"!!document.querySelector('[data-fx=\"convert-run\"]')");
+ const standings=await evaluate(`[...(document.querySelector('select[aria-label="Filter Standing"]')?.options??[])].map(o=>o.textContent)`);
+ assert.deepEqual(standings.slice(1).sort(),['Effective later','In force','Superseded']);
+ const converterTables=`[...document.querySelector('[data-fx="convert-table"]').options].map(o=>o.textContent)`;
+ assert.deepEqual(await evaluate(converterTables),['Choose an FX table…','Desk FX EOD (Rev 2 · spot Nov 5, 2026)']);
+ await evaluate(`(()=>{
+  document.querySelector('[data-fx="convert-src-ccy"]').value='eur';
+  document.querySelector('[data-fx="convert-dst-ccy"]').value='usd';
+  document.querySelector('[data-fx="convert-value"]').value='100';
+  document.querySelector('[data-fx="convert-run"]').click();
+ })()`);
+ await waitFor(evaluate,"window.__calls.some(c=>c.path==='fx/tables/convert')");
+ const convert=await evaluate("window.__calls.find(c=>c.path==='fx/tables/convert').body");
+ assert.deepEqual([convert.revision,convert.snapshotId,convert.effectiveOn,convert.knownAt],[2,'snapshot-1','2026-11-05','2026-11-05T18:00:00Z'],'the conversion runs in the view the tables were read in');
+ // Opening the superseded revision in the list leaves the converter unchosen, not on another revision or table.
+ await evaluate(`[...document.querySelectorAll('#host .tabulator-row.openable-row')].find(r=>r.textContent.includes('Rev 1')).click()`);
+ await waitFor(evaluate,"document.body.textContent.includes('Desk FX EOD · Revision 1')");
+ assert.deepEqual(await evaluate(`(s=>[s.value,s.selectedOptions[0].textContent])(document.querySelector('[data-fx="convert-table"]'))`),['','Choose an FX table…']);
+ assert.deepEqual(await evaluate(converterTables),['Choose an FX table…','Desk FX EOD (Rev 2 · spot Nov 5, 2026)']);
+ await evaluate(`document.querySelector('[data-fx-tab="dated-cash"]').click()`);
+ await waitFor(evaluate,"!!document.querySelector('[data-fx=\"cash-table\"]')");
+ assert.deepEqual(await evaluate(`[...document.querySelector('[data-fx="cash-table"]').options].map(o=>o.textContent)`),['Choose an FX table…','Desk FX EOD (Rev 2)']);
+ assert.doesNotMatch(await evaluate('document.body.textContent'),/in_force|effective_later|superseded/);
 }));
 
 test('Empty FX tables render explicit selector placeholders, fail closed on convert, and gate write forms on permissions',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{

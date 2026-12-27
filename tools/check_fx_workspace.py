@@ -1,7 +1,9 @@
 """End-to-end live HTTP API + PostgreSQL verification for the FX Markets workspace, FX reporting blotter/risk, and sub-unit conversion."""
 
+import json
 import time
 from collections.abc import Callable
+from datetime import datetime
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from pathlib import Path
@@ -180,7 +182,7 @@ def check_reporting_default(
     """Verify each person's default reporting currency and FX table (D644).
 
     The default is the person's own, names a currency and an FX table of the catalog, and is replaced or cleared by a
-    later choice. The FX workspace read states it with the newest revision of the table known in that read's context.
+    later choice. The FX workspace read states it with the revision of the table in force in that read's view (D647).
     Saving the choice already saved changes nothing. A person who cannot read market data, an agent acting under a
     delegation and a request that does not state both members are refused.
 
@@ -323,13 +325,53 @@ def check_reporting_default(
     assert shown(viewer) is None, "A default is each person's own."
     assert save(editor, cleared) == {"default": None}
     print(
-        "PASS reporting FX default HTTP (D644): each person saves, replaces and clears their own default reporting "
-        "currency and FX table; the FX workspace states it with the newest table revision known at its cutoff, or "
-        "that the table is not known there; the saved choice saved again changes nothing; a retried request returns "
+        "PASS reporting FX default HTTP (D644, D647): each person saves, replaces and clears their own default "
+        "reporting currency and FX table; the FX workspace states it with the table revision in force in its view, or "
+        "that the table has none there; the saved choice saved again changes nothing; a retried request returns "
         "its first outcome and saves nothing, also after a later clear, and its identity cannot name another choice; "
         "a missing or nil request identity, an unknown table, an "
         "undefined currency, a half-stated choice, a request that omits a member or adds one, a person without "
         "market data access and an agent under a delegation are refused and leave it as it was",
+        flush=True,
+    )
+
+
+def check_fx_function_security(query: Callable[[str], str]) -> None:
+    """Check the owner, definer rights and grants of the reporting default and FX table functions (D644, D647)."""
+    # Signature: (definer rights, granted to the runtime). Every one is owned by the security owner and never PUBLIC.
+    expected = {
+        "security.reporting_fx_choice(uuid)": (True, True),
+        "security.choose_reporting_fx(uuid,uuid,text,uuid)": (True, True),
+        "security.read_fx_tables(uuid,uuid,timestamp with time zone)": (True, True),
+        "security.fx_table_standings(uuid,uuid,timestamp with time zone)": (
+            False,
+            False,
+        ),
+        "risk.retain_fx_tables()": (True, False),
+    }
+    for signature, (definer, runtime) in expected.items():
+        row = query(
+            "SELECT pg_get_userbyid(p.proowner)||' '||p.prosecdef||' '"
+            "||has_function_privilege('openetrm_runtime',p.oid,'EXECUTE')||' '"
+            "||EXISTS(SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a "
+            "WHERE a.grantee=0 AND a.privilege_type='EXECUTE') "
+            f"FROM pg_proc p WHERE p.oid='{signature}'::regprocedure;"
+        )
+        assert (
+            row
+            == f"openetrm_security_owner {str(definer).lower()} {str(runtime).lower()} false"
+        ), (
+            signature,
+            row,
+        )
+    assert (
+        query("SELECT to_regprocedure('security.read_fx_tables(uuid,uuid)') IS NULL;")
+        == "t"
+    ), "The two-argument FX table read was replaced (D647) and must not remain."
+    print(
+        "PASS FX function security (D644, D647): the reporting default, FX table read, standing and job pin functions "
+        "are owned by the security owner, run with the stated rights, are executable by the runtime only where it "
+        "calls them and never by PUBLIC; the two-argument FX table read no longer exists",
         flush=True,
     )
 
@@ -373,7 +415,10 @@ def check_translated_pnl(
         ),
         key=lambda f: f["at"],
     )
-    assert (prior["at"][:10], frame["at"][:10]) == ("2020-12-17", "2020-12-18"), (
+    assert tuple(datetime.fromisoformat(f["at"]) for f in (prior, frame)) == tuple(
+        datetime.fromisoformat(at)
+        for at in ("2020-12-17T16:00:00Z", "2020-12-18T16:00:00Z")
+    ), (
         prior["at"],
         frame["at"],
     )
@@ -524,21 +569,28 @@ def check_translated_pnl(
         },
     }
 
-    def run(fx: dict[str, Any], opening_known: str | None = None) -> dict[str, Any]:
+    def body(
+        fx: dict[str, Any], opening_known: str | None, closing_known: str
+    ) -> dict[str, Any]:
         known = (
-            {}
+            {"knownAt": closing_known}
             if opening_known is None
             else {
                 "knownAt": None,
                 "knowledge": {
                     "mode": "original_endpoints_v1",
                     "openingKnownAt": opening_known,
-                    "closingKnownAt": later,
+                    "closingKnownAt": closing_known,
                 },
             }
         )
+        return {**request, **known, "fx": fx}
+
+    def run(
+        fx: dict[str, Any], opening_known: str | None = None, closing_known: str = later
+    ) -> dict[str, Any]:
         return risk.call(
-            "portfolio/pnl/run", {**request, **known, "fx": fx}, timeout=300
+            "portfolio/pnl/run", body(fx, opening_known, closing_known), timeout=300
         )["report"]
 
     native = risk.call("portfolio/pnl/run", request, timeout=300)["report"]
@@ -553,17 +605,29 @@ def check_translated_pnl(
 
     opening = translated(values["openingValue"], "1.25")
     closing = translated(values["closingValue"], "1.28")
-    expected = {
-        "openingValue": opening,
-        "closingValue": closing,
-        "valueMovement": closing - opening,
-        "cash": Decimal(0),
-        "priorCash": Decimal(0),
-        "transfers": Decimal(0),
-        "economicPnl": closing - opening,
-    }
 
-    def complete(report: dict[str, Any]) -> None:
+    def complete(
+        report: dict[str, Any],
+        rates: tuple[str, str] = ("1.25", "1.28"),
+        corrected: str | None = None,
+    ) -> None:
+        """The report translates at the opening and closing rates, with the opening corrected to `corrected`."""
+        opening = translated(values["openingValue"], rates[0])
+        closing = translated(values["closingValue"], rates[1])
+        expected = {
+            "openingValue": opening,
+            "closingValue": closing,
+            "valueMovement": closing - opening,
+            "cash": Decimal(0),
+            "priorCash": Decimal(0),
+            "transfers": Decimal(0),
+            "economicPnl": closing - opening,
+        }
+        correction = (
+            Decimal(0)
+            if corrected is None
+            else translated(values["openingValue"], corrected) - opening
+        )
         assert report["totals"] == native["totals"], (
             "An FX selection changed a native total."
         )
@@ -587,7 +651,8 @@ def check_translated_pnl(
             )
             assert {v["currency"]["code"] for v in stated.values()} == {"eur"}, stated
         for line in (fx["openingFxCorrection"], position["openingFxCorrection"]):
-            assert line["errorCode"] is None and amount(line["amount"]) == 0, line
+            assert line["errorCode"] is None, line
+            assert amount(line["amount"]) == correction, (line, correction)
         assert position["errorCode"] is None and fx["unconvertedPriorFlows"] == [], fx
         bridge = fx["commissionBridge"]
         assert (
@@ -627,49 +692,575 @@ def check_translated_pnl(
     unavailable(
         run(two_closes, opening_known=before_table), "fx_opening_correction_incomplete"
     )
-    # A table with no rate on the opening day.
+    # A table with no revision in force at the opening close withholds the opening value; under two cutoffs neither
+    # has an opening rate, so its correction is withheld too.
     unavailable(run(reporting_fx), None)
-    # The server resolves the selection itself at the run's own cutoffs, whatever a page resolved. A revision not
-    # known at the closing cutoff gives no rate there: the translated total is withheld and the native totals stand.
-    unavailable(
-        risk.call(
-            "portfolio/pnl/run",
-            {**request, "knownAt": before_table, "fx": two_closes},
-            timeout=300,
-        )["report"],
-        None,
+    # The server resolves the selection itself at the run's own closing view, whatever a page resolved (D646, D647):
+    # a table its cutoff does not know is missing, and a revision that is not the one in force there is refused,
+    # naming the one that is.
+    early = risk.call(
+        "portfolio/pnl/run",
+        {**request, "knownAt": before_table, "fx": two_closes},
+        expected=422,
+        timeout=300,
     )
-
-    def stated(selection: dict[str, Any]) -> str:
-        """Run with a selection the server cannot use, and return how it says so: never a native result."""
-        response = risk.call(
-            "portfolio/pnl/run",
-            {**request, "fx": selection},
-            expected=(200, 422),
-            timeout=300,
-        )
-        if risk.last_status == 422:
-            assert response["code"].startswith("fx_"), response
-            return response["code"]
+    assert early["code"] == "fx_bundle_missing", early
+    unrecorded = risk.call(
+        "portfolio/pnl/run",
+        {
+            **request,
+            "fx": {**two_closes, "table": {**two_closes["table"], "revision": 2}},
+        },
+        expected=422,
+        timeout=300,
+    )
+    assert unrecorded["code"] == "fx_table_revision", unrecorded
+    assert "revision 1 is" in unrecorded["message"], unrecorded
+    # A held currency the selection gives no path for is stated, never converted otherwise or reported native.
+    response = risk.call(
+        "portfolio/pnl/run",
+        {
+            **request,
+            "fx": {**two_closes, "table": {**two_closes["table"], "paths": []}},
+        },
+        expected=(200, 422),
+        timeout=300,
+    )
+    if risk.last_status == 422:
+        assert response["code"].startswith("fx_"), response
+        pathless = response["code"]
+    else:
         report = response["report"]
         fx = report["reportingCurrency"]
         assert report["totals"] == native["totals"] and fx is not None, report
         assert fx["total"] is None and fx["totalError"], fx
         assert all(p["values"] is None and p["errorCode"] for p in fx["positions"]), fx
-        return fx["totalError"]
-
-    unrecorded = stated({**two_closes, "table": {**two_closes["table"], "revision": 2}})
-    pathless = stated({**two_closes, "table": {**two_closes["table"], "paths": []}})
+        pathless = fx["totalError"]
     print(
-        "PASS Trading P&L reportingFx selection (D646): a revision not known at the closing cutoff withholds the "
-        f"translated total; a revision never recorded ({unrecorded}) and a held currency with no path ({pathless}) "
-        "are stated, never converted otherwise or reported native",
+        "PASS Trading P&L reportingFx selection (D646, D647): a table the closing cutoff does not know is refused "
+        "(fx_bundle_missing) and a revision not in force there is refused naming the one that is (fx_table_revision); "
+        f"a held currency with no path ({pathless}) "
+        "is stated, never converted otherwise or reported native",
         flush=True,
     )
+    unavailable(
+        run(reporting_fx, opening_known=after_table), "fx_opening_correction_incomplete"
+    )
+
+    # Revisions known later (D647): a correction of both days effective with the first revision, then a revision
+    # effective between the closes. Each endpoint reads the revision in force at its own close under its own cutoff,
+    # and the request names the revision in force at the closing view.
+    for number, (effective, opening_rate, closing_rate) in enumerate(
+        (
+            ("2020-12-17T16:00:00Z", "1.24", "1.27"),
+            ("2020-12-18T00:00:00Z", "1.20", "1.30"),
+        ),
+        2,
+    ):
+        revised = editor.call(
+            "fx/tables/save",
+            {
+                **table_request,
+                "requestId": str(uuid4()),
+                "code": "pnl_two_closes",
+                "name": "Synthetic FX table for two closes",
+                "expectedRevision": number - 1,
+                "spotDate": "2020-12-17",
+                "effectiveAt": effective,
+                "reason": f"Revision {number} effective at {effective}",
+                "entries": [
+                    {
+                        "baseCurrency": "eur",
+                        "quoteCurrency": "usd",
+                        "valueDate": "2020-12-17",
+                        "rate": opening_rate,
+                        "isSpot": True,
+                    },
+                    {
+                        "baseCurrency": "eur",
+                        "quoteCurrency": "usd",
+                        "valueDate": "2020-12-18",
+                        "rate": closing_rate,
+                        "isSpot": False,
+                    },
+                ],
+            },
+        )
+        assert revised["revision"] == number, revised
+    time.sleep(0.05)
+    latest = cutoff()
+    third = {**two_closes, "table": {**two_closes["table"], "revision": 3}}
+
+    def revisions(report: dict[str, Any]) -> dict[tuple[str, datetime], int]:
+        return {
+            (
+                rate["query"]["at"][:10],
+                datetime.fromisoformat(rate["query"]["knownAt"]),
+            ): leg["revision"]
+            for rate in report["reportingCurrency"]["rates"]
+            for leg in rate["legs"]
+            if leg["kind"] == "fx_table"
+        }
+
+    known = {
+        k: datetime.fromisoformat(v)
+        for k, v in (("after", after_table), ("latest", latest))
+    }
+    # One cutoff: the corrected opening rate and the closing rate of the revision effective between the closes.
+    one = run(third, closing_known=latest)
+    complete(one, ("1.24", "1.30"))
+    assert revisions(one) == {
+        ("2020-12-17", known["latest"]): 2,
+        ("2020-12-18", known["latest"]): 3,
+    }, revisions(one)
+    # Two cutoffs: the opening keeps the rate its cutoff knew, and the correction known by the closing cutoff is the
+    # opening FX correction line.
+    two = run(third, opening_known=after_table, closing_known=latest)
+    complete(two, ("1.25", "1.30"), corrected="1.24")
+    assert revisions(two) == {
+        ("2020-12-17", known["after"]): 1,
+        ("2020-12-17", known["latest"]): 2,
+        ("2020-12-18", known["latest"]): 3,
+    }, revisions(two)
+    for superseded in (1, 2):
+        stale = {**two_closes, "table": {**two_closes["table"], "revision": superseded}}
+        refusal = risk.call(
+            "portfolio/pnl/run", body(stale, None, latest), expected=422, timeout=300
+        )
+        assert refusal["code"] == "fx_table_revision", refusal
+        assert "revision 3" in refusal["message"].lower(), refusal
     print(
         f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
         f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
-        "and a table without the opening day leave native totals and withhold the translated total",
+        "and a table with no revision in force at the opening leave native totals and withhold the translated total; with a "
+        "correction and a revision effective between the closes known later, each endpoint reads the revision in force at its "
+        "own close and cutoff (1.24 and 1.30 under one cutoff; 1.25, corrected to 1.24 on the opening FX correction line, and "
+        "1.30 under two), and a request naming a superseded revision is refused (D647)",
+        flush=True,
+    )
+
+
+def check_table_in_force(
+    clients: dict[str, PreviewClient],
+    snap_id: str,
+    trading: dict[str, Any],
+    table_request: dict[str, Any],
+    selections: dict[str, Any],
+    contexts: Contexts,
+    catalog: str,
+) -> None:
+    """Every FX page reads the FX table revision in force in its view (D647).
+
+    A table has three revisions known now: the first effective the day before the view's close, the second at the close
+    and the third four hours after it. A view valued at the close reads the second only, a view at a knowledge cutoff
+    that knew only the first reads the first, and a request without a snapshot, valued at its knowledge cutoff, reads the
+    third. Every page refuses another revision and names the one in force, and so does the database when a risk job
+    retains one. The database never values a view later than its knowledge cutoff.
+
+    Args:
+        clients: Signed-in people by profile: viewer, editor, trader and risk.
+        snap_id: The market snapshot valued at 2020-12-18T16:00:00Z.
+        trading: The trading context, the futures trade's identity, the blotter view and an FX trade's terms.
+        table_request: An FX table save request supplying the reference revision and policies.
+        selections: The reporting selection, FX valuation selection, FX-only risk request and FX conversion curve.
+        contexts: Binds request contexts in the disposable database, and runs SQL against it.
+        catalog: The market catalog the tables are recorded in.
+    """
+    viewer, editor, trader, risk = (
+        clients[k] for k in ("viewer", "editor", "trader", "risk")
+    )
+    query = contexts.query
+    workspace = f"fx/workspace?snapshotId={snap_id}"
+    frame_at = next(
+        f["at"] for f in viewer.call("workspace")["frames"] if f["id"] == snap_id
+    )
+    assert datetime.fromisoformat(frame_at) == datetime.fromisoformat(
+        "2020-12-18T16:00:00Z"
+    ), frame_at
+
+    def entries(spot: str, forward: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "valueDate": "2020-12-18",
+                "rate": spot,
+                "isSpot": True,
+            },
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "valueDate": "2021-06-18",
+                "rate": forward,
+                "isSpot": False,
+            },
+        ]
+
+    def cutoff() -> str:
+        time.sleep(0.05)
+        known = viewer.call(workspace)["context"]["knownAt"]
+        time.sleep(0.05)
+        return known
+
+    revisions = (
+        ("2020-12-17T16:00:00Z", "1.10", "1.12"),
+        ("2020-12-18T16:00:00Z", "1.30", "1.32"),
+        ("2020-12-18T20:00:00Z", "1.50", "1.52"),
+    )
+    cutoffs = []
+    for number, (effective, spot, forward) in enumerate(revisions, 1):
+        saved = editor.call(
+            "fx/tables/save",
+            {
+                **table_request,
+                "requestId": str(uuid4()),
+                "code": "desk_fx_slice",
+                "name": "Synthetic FX table in force by effective time",
+                "expectedRevision": number - 1,
+                "spotDate": "2020-12-18",
+                "effectiveAt": effective,
+                "reason": f"Revision {number} effective at {effective}",
+                "entries": entries(spot, forward),
+            },
+        )
+        assert saved["revision"] == number, saved
+        cutoffs.append(cutoff())
+    table_id = saved["tableId"]
+
+    def standing(known_at: str | None = None) -> dict[int, str]:
+        cut = (
+            ""
+            if known_at is None
+            else f"&knowledgeMode=at&knownAt={quote(known_at, safe='')}"
+        )
+        listed = viewer.call(workspace + cut)["fxTables"]
+        in_force = [t["tableId"] for t in listed if t["standing"] == "in_force"]
+        assert len(in_force) == len(set(in_force)), "Two revisions of a table in force"
+        return {
+            t["revision"]: t["standing"] for t in listed if t["tableId"] == table_id
+        }
+
+    assert standing() == {
+        1: "superseded",
+        2: "in_force",
+        3: "effective_later",
+    }, standing()
+    assert standing(cutoffs[0]) == {1: "in_force"}, standing(cutoffs[0])
+    assert standing(cutoffs[1]) == {1: "superseded", 2: "in_force"}
+
+    def refused(
+        client: PreviewClient, path: str, body: dict[str, Any], named: int
+    ) -> None:
+        refusal = client.call(path, body, expected=422)
+        assert refusal["code"] == "fx_table_revision", (path, refusal)
+        assert f"revision {named}" in refusal["message"].lower(), refusal
+        assert "_" not in refusal["message"], refusal
+
+    convert = {
+        "tableId": table_id,
+        "valueDate": "2020-12-18",
+        "sourceCurrency": "eur",
+        "targetCurrency": "usd",
+        "amount": "1000",
+        "useUniqueSuggestedPath": True,
+    }
+    at_close = {**convert, "snapshotId": snap_id}
+    converted = viewer.call("fx/tables/convert", {**at_close, "revision": 2})
+    assert Fraction(converted["targetAmount"]) == 1300, converted
+    for other in (1, 3):
+        refused(viewer, "fx/tables/convert", {**at_close, "revision": other}, 2)
+    # A blank effective date is refused as the workspace read refuses it, before the snapshot's date is compared.
+    blank_day = {**at_close, "revision": 2, "effectiveOn": " "}
+    blank = viewer.call("fx/tables/convert", blank_day, expected=422)
+    assert blank["code"] == "temporal_context", blank
+    # Without a snapshot the request is valued at its knowledge cutoff, when the third revision is in force.
+    current = {**convert, "effectiveOn": "2020-12-18", "knowledgeMode": "current"}
+    now = viewer.call("fx/tables/convert", {**current, "revision": 3})
+    assert Fraction(now["targetAmount"]) == 1500, now
+    refused(viewer, "fx/tables/convert", {**current, "revision": 2}, 3)
+
+    paths = {
+        "tableId": table_id,
+        "reportingCurrency": "usd",
+        "sourceCurrencies": ["eur"],
+        "snapshotId": snap_id,
+    }
+    suggested = viewer.call("fx/tables/paths", {**paths, "revision": 2})
+    assert [p["currencyCode"] for p in suggested["pathsByCurrency"]] == ["eur"]
+    refused(viewer, "fx/tables/paths", {**paths, "revision": 1}, 2)
+
+    reporting_fx = selections["reportingFx"]
+    ref_obj = reporting_fx["currency"]["revision"]
+    cash = {
+        "tableId": table_id,
+        "reportingCurrency": "usd",
+        "snapshotId": snap_id,
+        "paths": [
+            {
+                "currency": {"revision": ref_obj, "code": "eur"},
+                "legs": [
+                    {"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": False}
+                ],
+            }
+        ],
+        "items": [
+            {
+                "id": "eur-future",
+                "amount": "1000",
+                "currencyCode": "eur",
+                "paymentDate": "2021-06-18",
+            }
+        ],
+    }
+    (item,) = viewer.call("fx/dated-cash", {**cash, "revision": 2})["items"]
+    assert (
+        Fraction(item["forwardNominalAmount"]),
+        Fraction(item["spotCurrentAmount"]),
+    ) == (1320, 1300), item
+    refused(viewer, "fx/dated-cash", {**cash, "revision": 3}, 2)
+
+    context = trading["context"]
+    fx_trades = {**context, "convention": "fx_trade_v1"}
+    ticket = trader.call("fx/trades/catalog", {"context": fx_trades})
+    offered = [t["revision"] for t in ticket["fxTables"] if t["tableId"] == table_id]
+    assert offered == [2], offered
+
+    fx_valuation = {**selections["fxValuation"], "tableId": table_id}
+    preview = {"context": fx_trades, "terms": trading["fxForward"]}
+    # Undiscounted spot PV of buying 1,000,000 EUR at 1.20 against the in-force spot 1.30.
+    previewed = trader.call(
+        "fx/trades/preview", {**preview, "fxValuation": {**fx_valuation, "revision": 2}}
+    )
+    assert Fraction(previewed["valuation"]["presentValue"]) == 100000, previewed
+    refused(
+        trader,
+        "fx/trades/preview",
+        {**preview, "fxValuation": {**fx_valuation, "revision": 1}},
+        2,
+    )
+
+    slice_fx = {**reporting_fx, "table": {**reporting_fx["table"], "tableId": table_id}}
+    blotter = {"context": context, "view": trading["blotterView"]}
+    translated = trader.call(
+        "trading/blotter",
+        {
+            **blotter,
+            "reportingFx": {**slice_fx, "table": {**slice_fx["table"], "revision": 2}},
+        },
+    )
+    (row,) = (
+        h for h in translated["holdings"] if h["tradeId"] == trading["futuresTradeId"]
+    )
+    with localcontext() as exact:
+        exact.prec = 80
+        expected = (Decimal(row["executionPnl"]) / Decimal("1.30")).quantize(
+            Decimal("1e-18"), rounding=ROUND_HALF_EVEN
+        )
+    assert Decimal(row["reportingExecutionPnl"]) == expected, (row, expected)
+    refused(
+        trader,
+        "trading/blotter",
+        {
+            **blotter,
+            "reportingFx": {**slice_fx, "table": {**slice_fx["table"], "revision": 3}},
+        },
+        2,
+    )
+    refused(
+        trader,
+        "trading/blotter",
+        {**blotter, "fxValuation": {**fx_valuation, "revision": 1}},
+        2,
+    )
+
+    fx_risk = selections["fxRisk"]
+    risk_catalog = risk.call(
+        "portfolio/risk/catalog",
+        {
+            "context": context,
+            "bookIds": fx_risk["bookIds"],
+            "portfolioIds": [],
+            "tradeIds": fx_risk["tradeIds"],
+            "fxValuation": {**fx_valuation, "revision": 2},
+        },
+    )
+    in_force = {
+        **fx_risk,
+        "context": {
+            **context,
+            "knowledgeMode": "retained",
+            "contextId": risk_catalog["context"]["contextId"],
+        },
+        "fxValuation": {**fx_valuation, "revision": 2},
+        "reportingFx": {**slice_fx, "table": {**slice_fx["table"], "revision": 2}},
+    }
+    for stale in (
+        {**in_force, "fxValuation": {**fx_valuation, "revision": 1}},
+        {
+            **in_force,
+            "reportingFx": {**slice_fx, "table": {**slice_fx["table"], "revision": 3}},
+        },
+    ):
+        refused(risk, "portfolio/risk", stale, 2)
+        refused(
+            risk,
+            "portfolio/risk/jobs",
+            {"requestId": str(uuid4()), "request": stale},
+            2,
+        )
+
+    # The database refuses a retained job whose pinned table revision is not in force in the job's own view, whatever
+    # the application admitted: an accepted job copied with a superseded or an effective-later revision pinned is
+    # refused, and its exact copy is admitted.
+    queued = risk.call(
+        "portfolio/risk/jobs", {"requestId": str(uuid4()), "request": in_force}
+    )["id"]
+
+    def revision_id(number: int) -> str:
+        return query(
+            f"SELECT id FROM market_data.fx_tables WHERE table_id='{table_id}' AND revision={number};"
+        ).strip()
+
+    def copy(revision: int, revision_id: str) -> str:
+        pins = (
+            "(SELECT jsonb_agg(CASE WHEN p->>'purpose'='instrument_fx_v1' "
+            f"THEN p||jsonb_build_object('revision',{revision},'tableRevisionId','{revision_id}') ELSE p END "
+            "ORDER BY o) FROM jsonb_array_elements(j.frame->'fxTablePins') WITH ORDINALITY x(p,o))"
+        )
+        return (
+            "INSERT INTO risk.jobs SELECT (jsonb_populate_record(NULL::risk.jobs,to_jsonb(j)||jsonb_build_object("
+            "'id',gen_random_uuid(),'request_id',gen_random_uuid(),"
+            f"'request',jsonb_set(j.request,'{{fxValuation,revision}}','{revision}'),"
+            f"'frame',jsonb_set(j.frame,'{{fxTablePins}}',{pins})))).* "
+            f"FROM risk.jobs j WHERE j.id='{queued}';"
+        )
+
+    second = query(
+        f"SELECT table_revision_id FROM risk.job_fx_tables WHERE job_id='{queued}' AND purpose='instrument_fx_v1';"
+    ).strip()
+    # The copy is written by the database owner under the risk person's bound request context, which records the
+    # job's read inputs and is moved to the owner's login so that the context's reads resolve for it.
+    bound = (
+        "RESET SESSION AUTHORIZATION;\n"
+        "UPDATE security.request_contexts c SET runtime_login=session_user,"
+        "read_sources=ARRAY[security.coordinates_from_inputs("
+        "j.catalog_id,j.input_business_on,j.input_known_at,j.input_system_id,j.input_timeline)] "
+        f"FROM risk.jobs j WHERE j.id='{queued}' AND c.id=:'token';\n"
+    )
+
+    def written(revision: int, revision_id: str, then: str) -> str:
+        return contexts.rolled_back(
+            "",
+            "risk",
+            "human_interactive",
+            contexts.workspace,
+            "NULL",
+            bound + copy(revision, revision_id) + "\n" + then,
+        )
+
+    # Only the FX pin admission is checked here; the job's other deferred checks are not under test.
+    admit = "SET CONSTRAINTS risk.retained_fx_tables IMMEDIATE;"
+    admitted = written(2, second, admit + " SELECT 'admitted';")
+    assert "admitted" in admitted, admitted
+    for stale in (1, 3):
+        try:
+            written(stale, revision_id(stale), admit)
+        except RuntimeError as error:
+            assert "fx_table_revision" in str(error), error
+        else:
+            raise AssertionError(
+                f"A job pinning revision {stale}, not in force in its view, was admitted"
+            )
+
+    curve = selections["fxCurve"]
+
+    def convert_node(source: str) -> dict[str, Any]:
+        nodes = [
+            {**n, "parameters": {**n["parameters"], "fxSource": source}}
+            if n["kind"] == "fx_convert"
+            else n
+            for n in curve["nodes"]
+        ]
+        return {**curve, "code": "eur_gas_in_force", "nodes": nodes}
+
+    for source in ("desk_fx_slice", "desk_fx_slice@2"):
+        (point, *_) = editor.call(
+            "custom-curves/preview",
+            {"snapshotId": snap_id, "definition": convert_node(source)},
+        )["points"]
+        price = point["price"]
+        # 4.00 EUR/MMBtu at the in-force EUR/USD 1.30.
+        assert Fraction(price["numerator"]) / Fraction(
+            price["denominator"]
+        ) == Fraction(26, 5), (source, point)
+    refused(
+        editor,
+        "custom-curves/preview",
+        {"snapshotId": snap_id, "definition": convert_node("desk_fx_slice@1")},
+        2,
+    )
+
+    chosen = {"currency": "eur", "tableId": table_id}
+    assert viewer.call(
+        "fx/reporting-default", {"requestId": str(uuid4()), **chosen}
+    ) == {"default": chosen}
+    for known_at, revision in ((None, 2), (cutoffs[0], 1)):
+        cut = (
+            ""
+            if known_at is None
+            else f"&knowledgeMode=at&knownAt={quote(known_at, safe='')}"
+        )
+        assert viewer.call(workspace + cut)["reportingDefault"] == {
+            **chosen,
+            "revision": revision,
+            "unavailable": None,
+        }
+    assert viewer.call(
+        "fx/reporting-default",
+        {"requestId": str(uuid4()), "currency": None, "tableId": None},
+    ) == {"default": None}
+
+    # However late the instant the database is asked about, it values no later than the view's knowledge cutoff: a
+    # revision known now but effective long after it stays effective later.
+    for number, (effective, spot) in enumerate(
+        (("2020-12-17T16:00:00Z", "1.10"), ("2199-12-18T16:00:00Z", "1.20")), 1
+    ):
+        far = editor.call(
+            "fx/tables/save",
+            {
+                **table_request,
+                "requestId": str(uuid4()),
+                "code": "desk_fx_far",
+                "name": "Synthetic FX table with a revision effective far later",
+                "expectedRevision": number - 1,
+                "spotDate": "2020-12-18",
+                "effectiveAt": effective,
+                "reason": f"Revision {number} effective at {effective}",
+                "entries": entries(spot, spot),
+            },
+        )
+        assert far["revision"] == number, far
+    read = contexts.rolled_back(
+        "",
+        "viewer",
+        "human_interactive",
+        contexts.workspace,
+        "NULL",
+        f"SELECT security.read_fx_tables('{catalog}',"
+        f"security.resolve_operation_context('{catalog}','2020-12-18',NULL),"
+        "'2199-12-31T00:00:00Z'::timestamptz)::text;",
+    )
+    late = json.loads(read.splitlines()[-1])
+    assert [
+        (t["revision"], t["standing"]) for t in late if t["tableId"] == far["tableId"]
+    ] == [(2, "effective_later"), (1, "in_force")], late
+    print(
+        "PASS FX table in force (D647): of three revisions effective the day before, at and after the close, a view at "
+        "the close reads the second (EUR 1,000 = USD 1,300), a cutoff that knew only the first reads it, and a request "
+        "without a snapshot reads the third; conversion, paths, dated cash, the FX trade ticket and preview, the "
+        "blotter, Portfolio Risk, risk jobs, curve recipes and the default offer use the revision in force and refuse "
+        "another naming it; the database refuses a retained job pinning a superseded or effective-later revision, and "
+        "asked about an instant after the knowledge cutoff values at the cutoff",
         flush=True,
     )
 
@@ -1301,7 +1892,8 @@ def run_checks(
     )
     assert hist_later_refused["code"] == "temporal_context", hist_later_refused
     # Historical session context must also bind POST /fx/tables/convert, /fx/tables/paths, and /fx/dated-cash
-    # even when the caller omits knownAt/knowledgeMode (never silently substituting current knowledge).
+    # even when the caller omits knownAt/knowledgeMode (never silently substituting current knowledge). Revision 2
+    # is not known in that view, so each refuses it and names the revision in force there (D647).
     hist_conv_rev2 = editor.call(
         "fx/tables/convert",
         {
@@ -1316,7 +1908,8 @@ def run_checks(
         },
         expected=422,
     )
-    assert hist_conv_rev2["code"] == "fx_bundle_missing", hist_conv_rev2
+    assert hist_conv_rev2["code"] == "fx_table_revision", hist_conv_rev2
+    assert "revision 1 is" in hist_conv_rev2["message"], hist_conv_rev2
     hist_conv_current = editor.call(
         "fx/tables/convert",
         {
@@ -1360,7 +1953,8 @@ def run_checks(
         },
         expected=422,
     )
-    assert hist_paths_rev2["code"] == "fx_bundle_missing", hist_paths_rev2
+    assert hist_paths_rev2["code"] == "fx_table_revision", hist_paths_rev2
+    assert "revision 1 is" in hist_paths_rev2["message"], hist_paths_rev2
     hist_cash_rev2 = editor.call(
         "fx/dated-cash",
         {
@@ -1394,7 +1988,8 @@ def run_checks(
         },
         expected=422,
     )
-    assert hist_cash_rev2["code"] == "fx_bundle_missing", hist_cash_rev2
+    assert hist_cash_rev2["code"] == "fx_table_revision", hist_cash_rev2
+    assert "revision 1 is" in hist_cash_rev2["message"], hist_cash_rev2
     # Historical session refuses forward effectiveOn (> session EffectiveOn) and mismatched snapshotId/effectiveOn.
     hist_fwd_ws = editor.call(
         "fx/workspace?effectiveOn=2020-12-25",
@@ -1505,6 +2100,7 @@ def run_checks(
         Contexts(query, manifest),
         manifest["catalogId"],
     )
+    check_fx_function_security(query)
 
     # 3. Conversion calculator: money amount, forward valueDate under explicit effectiveOn, triangulation ambiguity prompt + explicit path, sub-unit quote multiplier price, and backend path suggestion endpoint.
     conv_money = viewer.call(
@@ -2318,7 +2914,8 @@ def run_checks(
             **save_body,
             "requestId": str(uuid4()),
             "expectedRevision": 2,
-            "reason": "Post-queue FX table revision 3 (1.40) must not alter pinned Rev 2 worker jobs",
+            "effectiveAt": "2020-12-19T16:00:00Z",
+            "reason": "Post-queue FX table revision 3 (1.40), effective the next day, must not alter pinned Rev 2 worker jobs",
             "entries": entries_rev3,
         },
     )
@@ -2674,7 +3271,8 @@ def run_checks(
             **save_body,
             "requestId": str(uuid4()),
             "expectedRevision": 3,
-            "reason": "Post-queue FX table revision 4 (1.60) must not alter pinned Rev 2 instrument_fx_v1 worker job",
+            "effectiveAt": "2020-12-19T16:00:00Z",
+            "reason": "Post-queue FX table revision 4 (1.60), effective the next day, must not alter pinned Rev 2 instrument_fx_v1 worker job",
             "entries": entries_rev4,
         },
     )
@@ -2701,6 +3299,25 @@ def run_checks(
         flush=True,
     )
 
+    check_table_in_force(
+        {"viewer": viewer, "editor": editor, "trader": trader, "risk": risk_client},
+        snap_id,
+        {
+            "context": base_ctx,
+            "futuresTradeId": booked_fut["tradeId"],
+            "blotterView": blotter_view,
+            "fxForward": fwd_terms,
+        },
+        save_body,
+        {
+            "reportingFx": reporting_fx,
+            "fxValuation": fx_val_rev2,
+            "fxRisk": fx_only_risk_body,
+            "fxCurve": fx_curve_def,
+        },
+        Contexts(query, manifest),
+        manifest["catalogId"],
+    )
     check_translated_pnl(
         url, trader, editor, frame, book, base_ctx, save_body, reporting_fx
     )
@@ -2762,6 +3379,22 @@ def run_checks(
         expected=422,
     )
     assert replaced_err["code"] == "close_replaced", replaced_err
+    # The calculators read in the page's view, so they refuse the replaced close too (D647).
+    replaced_convert = editor.call(
+        "fx/tables/convert",
+        {
+            "tableId": table_id,
+            "revision": 4,
+            "snapshotId": editor_close_frame_id,
+            "valueDate": "2020-12-18",
+            "sourceCurrency": "eur",
+            "targetCurrency": "usd",
+            "amount": "1000",
+            "useUniqueSuggestedPath": True,
+        },
+        expected=422,
+    )
+    assert replaced_convert["code"] == "close_replaced", replaced_convert
 
     approver.call(
         "market/context",

@@ -931,10 +931,10 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             }
             else
             {
-                var rawTables=await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,portfolio.Context.ContextId!.Value,ct);
-                var rawTable=rawTables.FirstOrDefault(r=>r.Id("tableId")==tblSel.TableId&&r.GetProperty("revision").GetInt32()==tblSel.Revision);
-                if(rawTable.ValueKind==JsonValueKind.Undefined)
-                    throw new MarketDataException("fx_bundle_missing","The selected FX table revision is unavailable at this knowledge cutoff.");
+                // The reporting table is the revision in force in the report's view (D647).
+                var rawTable=FxWorkspaceStore.RequireInForce(
+                    await FxWorkspaceStore.ReadTables(connection,database.Manifest.CatalogId,portfolio.Context.ContextId!.Value,frame.At,ct),
+                    tblSel.TableId,tblSel.Revision);
                 fxTable=FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,rawTable);
                 tableRevisionId=rawTable.Id("id");
             }

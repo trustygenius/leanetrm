@@ -776,8 +776,12 @@ repricing oracles; these do not establish production capacity.
   `openetrm_security_owner`, forced RLS, zero direct grants to runtime or worker
   roles) under typed purposes (`reporting_fx_v1`, `custom_curve_fx_v1`, and
   `instrument_fx_v1` added in `0531`). Admission validates table visibility,
-  currency compatibility, duplicate-path rejection, unversioned `fxSource`
-  uniqueness and `fx_convert` custom-curve coverage via `risk.retain_fx_tables()`,
+  currency compatibility, duplicate-path rejection and `fx_convert` custom-curve
+  coverage via `risk.retain_fx_tables()`, and, since D647 (migration `0576`,
+  pending review and merge), that each pinned revision is the one in force at
+  the job's valuation instant under its cutoff (an unversioned `fxSource` reads
+  that revision, where before it required the table to have exactly one visible
+  revision),
   and `risk.guard_run()` enforces multipart equality across parts for
   `reportingFx`, `fxBumps` and `fxValuation`. Workers load pinned FX tables
   exclusively through lease-fenced `risk.read_job_fx_tables(job_id uuid, token uuid)`

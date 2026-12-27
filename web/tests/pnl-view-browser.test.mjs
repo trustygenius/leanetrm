@@ -846,13 +846,14 @@ test('operator-supplied amounts have separate daily lines outside the economic b
  }
 }));
 
-// The FX workspace read as the page receives it for its date and cutoff: one table in two revisions, newest first. The reporting
+// The FX workspace read as the page receives it for its date and cutoff: one table in two revisions, newest first, each with its
+// standing in the view (D647): the second in force, the first superseded by it. The reporting
 // currency and FX table are the header's: a test sets `header` to what the header states before the page loads.
 const fxDesk='40000000-0000-4000-8000-000000000001',fxMonth='40000000-0000-4000-8000-000000000002',fxRevision={catalogId:'catalog',revisionId:'ref'};
-const fxTableRow=(revision,name)=>({tableId:fxDesk,revision,name,referenceCatalogId:'catalog',referenceRevisionId:'ref',spotDate:'2026-01-02',entries:[{baseCurrency:'eur',quoteCurrency:'usd'}]});
+const fxTableRow=(revision,name,standing='in_force')=>({tableId:fxDesk,revision,name,standing,referenceCatalogId:'catalog',referenceRevisionId:'ref',spotDate:'2026-01-02',entries:[{baseCurrency:'eur',quoteCurrency:'usd'}]});
 const inEuro={state:'read',choice:{currency:'eur',tableId:fxDesk},chosen:false,gap:''};
 const withFx=header=>`window.header=${JSON.stringify(header)};window.fxWorkspace=${JSON.stringify({referenceRevision:fxRevision,context:{effectiveOn:'2026-01-02',knownAt:'2026-11-01T00:00:07.1234567Z'},
- currencies:[{code:'eur',displayCode:'EUR',name:'Euro'},{code:'usd',displayCode:'USD',name:'US Dollar'}],fxTables:[fxTableRow(2,'Desk FX EOD'),fxTableRow(1,'Desk FX')],
+ currencies:[{code:'eur',displayCode:'EUR',name:'Euro'},{code:'usd',displayCode:'USD',name:'US Dollar'}],fxTables:[fxTableRow(2,'Desk FX EOD'),fxTableRow(1,'Desk FX','superseded')],
  policies:{numerical:'numerical',currentPv:'value'},reportingDefault:null})};
  window.fxPaths={pathsByCurrency:[{currencyCode:'usd',suggestedPaths:[{legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:true}]}]}]};
  window.sentFx=()=>calls.filter(c=>c.path==='portfolio/pnl/run').at(-1)?.body.fx;window.runs=()=>calls.filter(c=>c.path==='portfolio/pnl/run').length;
@@ -873,7 +874,7 @@ test('the form has no reporting currency of its own: a header in native currenci
  assert.deepEqual(await evaluate('errors'),[]);
 }));
 
-test('the report converts with the header\'s currency and table at the newest revision its date lists, and says so while closed',browser,()=>fxPage(inEuro,async evaluate=>{
+test('the report converts with the header\'s currency and table at the revision in force at its date, and says so while closed',browser,()=>fxPage(inEuro,async evaluate=>{
  assert.equal(await evaluate("document.querySelector('.pnl-advanced').open"),false);
  assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX EOD \(Rev 2\)$/);
  assert.equal(await evaluate('fxNote()'),'Reported in EUR with Desk FX EOD (Rev 2), the reporting currency and FX table of the header.');
@@ -882,8 +883,19 @@ test('the report converts with the header\'s currency and table at the newest re
  assert.deepEqual(await evaluate('errors'),[]);
 }));
 
-test('a change of the current date resolves the header\'s table to the revision known at that date',browser,()=>fxPage(inEuro,async evaluate=>{
- await evaluate("fxWorkspace.fxTables.shift();pick('Current date','opening');lastWork");
+test('a run sends the revision in force in its closing view, not a newer one effective later, and suggests its paths in that view',browser,()=>fxPage(inEuro,async evaluate=>{
+ await evaluate(`fxWorkspace.fxTables.unshift(${JSON.stringify(fxTableRow(3,'Desk FX next day','effective_later'))});pick('Current date','opening');pick('Current date','closing');lastWork`);
+ assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX EOD \(Rev 2\)$/);
+ await evaluate("field('Prior date').value='opening';button('Run P&L').click();lastWork");
+ assert.equal(await evaluate('sentFx().table.revision'),2);
+ assert.equal(await evaluate("calls.filter(c=>c.path==='fx/tables/paths').at(-1).body.snapshotId"),'closing');
+ await evaluate("fxWorkspace.fxTables=fxWorkspace.fxTables.map(t=>({...t,standing:'effective_later'}));pick('Current date','opening');pick('Current date','closing');lastWork");
+ assert.match(await evaluate('summary()'),/ · reporting currency not usable: the FX table has no revision in force in this view$/);
+}));
+
+test('a change of the current date resolves the header\'s table to the revision in force at that date',browser,()=>fxPage(inEuro,async evaluate=>{
+ // At the earlier date the second revision takes effect later: the first is in force there.
+ await evaluate("fxWorkspace.fxTables[0].standing='effective_later';fxWorkspace.fxTables[1].standing='in_force';pick('Current date','opening');lastWork");
  assert.match(await evaluate('summary()'),/ · reporting currency EUR with Desk FX \(Rev 1\)$/);
  await evaluate("field('Prior date').value='opening';button('Run P&L').click();lastWork");
  assert.equal(await evaluate('sentFx().table.revision'),1);
@@ -928,9 +940,9 @@ test('a header whose FX tables could not be read leaves the default unknown and 
  assert.deepEqual(await evaluate('sentFx()'),euroSent);
 }));
 
-test('a default the header cannot offer leaves reports in native currencies and the closed line says why',browser,()=>fxPage({state:'read',choice:null,chosen:false,gap:'your default FX table is not known in this view'},async evaluate=>{
- assert.match(await evaluate('summary()'),/ · native currencies: your default FX table is not known in this view$/);
- assert.equal(await evaluate('fxNote()'),'Reports here are in native currencies: your default FX table is not known in this view. Choose a reporting currency in the header, or change the default in your profile.');
+test('a default the header cannot offer leaves reports in native currencies and the closed line says why',browser,()=>fxPage({state:'read',choice:null,chosen:false,gap:'your default FX table has no revision in force in this view'},async evaluate=>{
+ assert.match(await evaluate('summary()'),/ · native currencies: your default FX table has no revision in force in this view$/);
+ assert.equal(await evaluate('fxNote()'),'Reports here are in native currencies: your default FX table has no revision in force in this view. Choose a reporting currency in the header, or change the default in your profile.');
  await evaluate('run()');
  assert.deepEqual(await evaluate('errors'),[]);
  assert.equal(await evaluate('sentFx()'),undefined);
@@ -1000,7 +1012,7 @@ test('an FX read that arrives after a later one changes nothing',browser,()=>hel
 
 // The FX tables listed at an earlier cutoff, before revision 2 of the desk table was recorded.
 const earlier='2026-10-31T12:00:09',earlierAt=earlier+'Z',later='2026-11-01T00:00:07';
-const onlyRev1=`window.fxByCutoff={'${earlierAt}':{...structuredClone(fxWorkspace),context:{effectiveOn:'2026-01-02',knownAt:'${earlierAt}'},fxTables:fxWorkspace.fxTables.filter(t=>t.revision===1)}}`;
+const onlyRev1=`window.fxByCutoff={'${earlierAt}':{...structuredClone(fxWorkspace),context:{effectiveOn:'2026-01-02',knownAt:'${earlierAt}'},fxTables:fxWorkspace.fxTables.filter(t=>t.revision===1).map(t=>({...t,standing:'in_force'}))}}`;
 const typeCutoff=(local,change=true)=>`(()=>{const input=field('Known as of · UTC');input.value='${local}';input.dispatchEvent(new Event('input'));${change?"input.dispatchEvent(new Event('change'));":''}return window.lastWork;})()`;
 const fxReads=`calls.filter(c=>c.path.startsWith('fx/workspace')).map(c=>new URLSearchParams(c.path.split('?')[1]).get('knownAt'))`;
 

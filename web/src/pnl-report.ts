@@ -71,6 +71,7 @@ const fxReasons:Record<string,string>={
  fx_bundle_missing:'The selected FX source is not available for this date at this knowledge cutoff.',
  fx_fixing_missing:'The selected FX source has no final fixing for this date at this knowledge cutoff.',
  fx_table_coverage:'The selected FX table has no rate for this date.',
+ fx_table_reference:'The FX table revision in force at this date and knowledge cutoff defines its currencies in other reference data than the reporting currency.',
  fx_carry_age:'The latest FX close before this date is too old to use.',
  fx_endpoint_anchor:'This report date does not fall on a scheduled FX close.',
  rate_coverage:'The interest-rate curves of the selected FX source do not cover this date.',

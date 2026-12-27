@@ -1,6 +1,7 @@
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Fx;
+using OpenEtrm.Rates;
 
 internal static class FxReportingSelectionChecks
 {
@@ -45,7 +46,28 @@ internal static class FxReportingSelectionChecks
         if(FxReportingStore.SourceState([],2,"2031-01-02:none") is not null||FxReportingStore.SourceState(["first"],3,"2031-01-02:none") is not null||
             FxReportingStore.SourceState(["first"],2,null) is not null)
             throw new Exception("An unread leg before the last, or a failure no close settles, must not state a source.");
+        // An earlier instant or cutoff may find an FX table revision saved on another currency reference revision than
+        // the reporting currency's (D647). Its currencies are not the report's, so that amount has no rate; the
+        // report is not refused for it.
+        var at=new DateTimeOffset(2031,1,2,16,0,0,TimeSpan.Zero);
+        var spot=new DateOnly(2031,1,2);
+        FxObservedTable Table(ReferenceRevision on)=>new(refs.CatalogId,tableId,1,"desk_fx","Desk FX",on,spot,FxObservedTable.SpotOnly,
+            FxObservedTable.NoExtrapolation,at,at,[new(new(on,"eur"),new(on,"usd"),spot,ExactDecimal.Parse("1.25"),true)]);
+        var eurQuery=new FxPnlRateQuery(C("eur"),at,at,FxPnlRateUse.Endpoint);
+        var (sameRate,_)=FxReportingStore.TableRate(Table(refs),C("usd"),tableSel.Table!.Paths[0],eurQuery);
+        if(sameRate.Source!=C("eur")||sameRate.Target!=C("usd"))
+            throw new Exception("An FX table revision on the reporting currency's reference revision must give the selected rate.");
+        try
+        {
+            FxReportingStore.TableRate(Table(new(refs.CatalogId,Guid.NewGuid())),C("usd"),tableSel.Table!.Paths[0],eurQuery);
+            throw new Exception("An FX table revision on another currency reference revision gave a rate.");
+        }
+        catch(MarketDataException e)
+        {
+            if(!FxReportingStore.Missing(e))
+                throw new Exception($"An FX table revision on another currency reference revision refused the report ({e.Code}) instead of leaving that rate unavailable.");
+        }
         Console.WriteLine("PASS explicit FX reporting selection: exact-reference currency, distinct ordered CIP/table paths, versioned numerical/current-PV contracts; "+
-            "an unread rate states its source only over the whole path.");
+            "an unread rate states its source only over the whole path; a table revision on another currency reference revision leaves its rates unavailable.");
     }
 }

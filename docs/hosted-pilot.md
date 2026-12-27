@@ -776,6 +776,86 @@ stop. Any starting release is supported.
   from before the migration loses the saved defaults and their request receipts
   only; each person saves theirs again.
 
+### The FX table revision in force (D647, migration 0576)
+
+Implemented on branch `public/fx-table-in-force`, stacked on D646 and pending
+review and merge. No stored business-data change and no required
+stop. Any starting release is supported.
+
+- **Migration.** `0576_fx_table_in_force.sql` replaces
+  `security.read_fx_tables(catalog, context)` with
+  `security.read_fx_tables(catalog, context, as_of)`, adds
+  `security.fx_table_standings` and replaces the body of the job admission
+  trigger function `risk.retain_fx_tables()`. It rewrites no row. It refuses to
+  run, with `fx_table_in_force_upgrade`, if either replaced function's
+  definition, owner, privileges or settings differ from those migrations `0520`
+  and `0531` installed. It takes the write epoch and the shared advisory lock,
+  with a five-second lock timeout.
+- **Affected interfaces.** `GET /api/fx/workspace` states each table revision's
+  `standing` (`in_force`, `superseded`, `effective_later`). `POST
+  /api/fx/tables/convert`, `/api/fx/tables/paths` and `/api/fx/dated-cash` take
+  an optional `snapshotId` and read in the page's view, as the workspace read
+  does. Every FX table selection in a request (the FX
+  calculators, FX trade preview and valuation, blotter `reportingFx` and
+  `fxValuation`, Portfolio Risk and queued risk jobs, Trading P&L and custom
+  curve `fx_convert` sources) must name the revision in force in the request's
+  view; any other is refused with `fx_table_revision` and a message naming the
+  revision in force. A request that named a later or superseded revision was
+  accepted before.
+- **Behavior.** **Markets → FX markets** lists each table revision with its
+  standing, and the forms offer only the revision in force. The header offers
+  only tables with a revision in force in its view, and each page converts with
+  that revision of the chosen table. Trading P&L reads
+  each rate from the revision in force at the rate's own instant and cutoff, so
+  a revision recorded with a later effective instant no longer converts earlier
+  amounts.
+- **Selections that name the newest revision.** Forms, saved page state and
+  agents that name the newest revision of a table are refused where an earlier
+  revision is in force. To list the tables whose newest revision is not the one
+  in force now, as the database owner (a view valued at an earlier snapshot can
+  find others):
+
+  ```sql
+  SELECT t.code, t.revision AS newest, t.effective_at
+  FROM market_data.fx_tables t
+  WHERE t.revision = (SELECT max(x.revision) FROM market_data.fx_tables x
+                      WHERE (x.catalog_id, x.table_id) = (t.catalog_id, t.table_id))
+    AND (t.effective_at > now()
+         OR EXISTS (SELECT 1 FROM market_data.fx_tables y
+                    WHERE (y.catalog_id, y.table_id) = (t.catalog_id, t.table_id)
+                      AND y.effective_at > t.effective_at AND y.effective_at <= now()))
+  ORDER BY t.code;
+  ```
+
+- **Queued and retained work.** Jobs queued before the upgrade keep their pins
+  and replay unchanged: the trigger runs only when a job is queued. A retry of
+  such a job's submission with the same request identity is refused with
+  `fx_table_revision` if the job names a revision not in force at its
+  valuation instant, because submission checks the request before it looks up
+  the identity; read the job by its own identity instead. Saved reports,
+  receipts and retained results are not converted and replay the revisions they
+  name.
+- **Custom curves.** A curve whose `fx_convert` node names `code@revision` is
+  refused once a later revision of that table is in force at its valuation
+  instant; it is not rewritten. Its author publishes a version naming the
+  revision in force, or the code alone, which reads the revision in force. To
+  list such nodes before the upgrade, as the database owner:
+
+  ```sql
+  SELECT c.code, n.version, n.node_id, n.parameters->>'fxSource' AS fx_source
+  FROM market_data.custom_curve_nodes n
+  JOIN market_data.custom_curves c ON (c.catalog_id, c.id) = (n.catalog_id, n.curve_id)
+  WHERE n.kind = 'fx_convert' AND strpos(n.parameters->>'fxSource', '@') > 0
+  ORDER BY c.code, n.version, n.node_id;
+  ```
+
+- **Agents.** An agent states the revision of each FX table it uses, as before,
+  and receives the same refusal for one not in force.
+- **Recovery.** Nothing beyond the ordinary release backup. Restoring a backup
+  from before the migration returns the earlier rule; nothing recorded after the
+  upgrade depends on the new functions except jobs queued after it, which
+  replay from their pins.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

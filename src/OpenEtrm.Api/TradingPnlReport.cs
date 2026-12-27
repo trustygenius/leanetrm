@@ -497,7 +497,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                 {Flows=point.Flows.RemoveAll(f=>f.Kind==AccountingFlowKind.OperatorSupplied)};
             var (fxOpening,fxClosing)=(FxReportingStore.Point(Economic(openingPoint),conversion,ct),FxReportingStore.Point(Economic(closingPoint),conversion,ct));
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
-                FxReportingPnl.Queries(fxOpening,fxClosing).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
+                FxReportingPnl.Queries(fxOpening,fxClosing).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),
+                new(closingPoint.At,closingPoint.KnownAt),ct);
             fxReport=FxReportingPnl.Compare(fxOpening,fxClosing,fx.Market);
             fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }
