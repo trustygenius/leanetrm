@@ -28,6 +28,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
       return cell?.querySelector('.desk-chip').textContent==='Not valued'&&cell.textContent.includes('No cleared auction mark for part of its delivery at this close')&&!row.textContent.includes('iso_ftr_mta_missing');
     })()`);
 
+  await check('An obligation on a node with two day-ahead sources shows Not valued with its reason in plain words',
+    `(()=>{
+      const row=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].find(r=>r.textContent.includes('NODE_E'));
+      const cell=row?.querySelector('.desk-unvalued');
+      return cell?.querySelector('.desk-chip').textContent==='Not valued'&&cell.textContent.includes('Multiple day-ahead LMP sources match the same pricing node')&&!row.textContent.includes('iso_ftr_da_source_ambiguous');
+    })()`);
+
   // Open an ISO FTR row in the Blotter details pane
   await evaluate(`(()=>{
     const rows=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')];

@@ -57,6 +57,7 @@ Every financial instrument derives from `SidedInstrument` (D417), marks economic
 - **`ErcotCrrCreditMethodology` (`MarginMethodFamily.IsoErcotCrrCredit`, version `ercot_crr_credit_v1`):**
   - Requires explicit pinned `ParameterSetVersion`, `ForwardAuctionExposureMultiplier` ($\ge 0$), `NegativeObligationBufferMultiplier` ($\ge 1$), and `MinimumPerMwhFloor` ($\ge 0$).
   - Applies the negative-value buffer strictly to negative-value CRR **obligations** (zero negative-value buffer on long CRR **options**), combining forward auction exposure, floor, and unpaid acquisition cost with deterministic SHA-256 input/output audit digests.
+- Both methodologies list a position the close cannot value in `excludedPositions` with its reason; the requirement and headroom then leave out its exposure.
 - Both methodologies return `MarginResultKind.InternalEstimate` and `IsOfficialClearingStatement = false`.
 
 ## 3. Database persistence, security, D238 and D375
