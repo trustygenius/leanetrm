@@ -1090,12 +1090,31 @@ class CheckAllTests(unittest.TestCase):
                 else [],
                 group,
             )
+            correction = [
+                c for c in commands if "tools/check_fx_fixing_correction_upgrade.py" in c
+            ]
+            self.assertEqual(
+                correction,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_fx_fixing_correction_upgrade.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
             http_fx = [c for c in commands if "--fx-workspace-check" in c]
             self.assertEqual(
                 len(http_fx),
                 1 if group in ("all", "portfolio") else 0,
                 group,
             )
+            # The FX markets page is checked in a browser with the workspace's HTTP checks.
+            self.assertTrue(all("--browser-check" in c for c in http_fx), group)
 
     def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self) -> None:
         expected = [

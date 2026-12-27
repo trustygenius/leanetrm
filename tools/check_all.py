@@ -848,6 +848,16 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "populated FX fixing correction upgrade (0574)",
+        [
+            sys.executable,
+            "tools/check_fx_fixing_correction_upgrade.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     # The projection-source qualifier also runs the complete native journal.
     for part in ('sources','adoption','projection_sources'):
         check('owned futures margin '+part,[sys.executable,f'tools/check_futures_margin_{part}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
@@ -1142,7 +1152,13 @@ def run_checks(
     preview_check('persisted exchange settlement intake, native observation promotion and clearing reconciliation', [*preview, '--exchange-intake-check', '--browser-check', '--browser', str(browser)], suite='portfolio')
     preview_check(
         "FX Markets workspace, conversion, dated cash, blotter reporting and FX risk",
-        [*preview, "--fx-workspace-check"],
+        [
+            *preview,
+            "--fx-workspace-check",
+            "--browser-check",
+            "--browser",
+            str(browser),
+        ],
         suite="portfolio",
     )
     preview_check('market close calendar', [*preview, '--market-dates-check', '--browser-check', '--browser', str(browser)], suite='reference')

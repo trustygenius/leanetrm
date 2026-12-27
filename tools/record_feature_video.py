@@ -289,6 +289,11 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         from check_crude_parcels import fixture as crude_fixture_factory
 
         fixture_factory = crude_fixture_factory
+    elif args.flow == "fx-markets":
+        # The FX workspace check's fixture adds the FX curve whose fixing form the flow shows.
+        from check_fx_workspace import fixture as fx_fixture_factory
+
+        fixture_factory = fx_fixture_factory
     elif args.flow == "gas-storage-activity":
         fixture_factory = storage_activity_fixture
 

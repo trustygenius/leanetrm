@@ -34,7 +34,7 @@ RATE_CURVES = "'interest_rates','interest_rates_cad'"
 Query = Callable[[str], str]
 
 
-def _refused(work: Callable[[], Any], fragment: str) -> None:
+def refused(work: Callable[[], Any], fragment: str) -> None:
     """Require the statement to fail with the named constraint or guard."""
     try:
         work()
@@ -117,6 +117,66 @@ def _draft_with(query: Query, manifest: dict[str, Any], policy: str) -> str:
     return draft
 
 
+def load_synthetic_pair(query: Query, root: Path) -> dict[str, Any]:
+    """Seal the preview fixture with a synthetic USD/CAD CIP curve under the released-bundle policy.
+
+    Returns the fixture's manifest. The curve, its CAD rates and spot series are in the manifest's definition revision.
+    """
+    reference, market, security, manifest = fixture(root)
+    catalog, revision = manifest["catalogId"], manifest["revisionId"]
+    ref = f"'{manifest['referenceCatalogId']}','{manifest['referenceRevisionId']}'"
+    extra_reference = (
+        "INSERT INTO ref_data.currencies(catalog_id,revision_id,code,display_code,name,display_minor_units) "
+        f"VALUES({ref},'cad','CAD','Synthetic Canadian Dollar',2);\n"
+        f"INSERT INTO ref_data.value_specifications VALUES({ref},'test_fx_spot','dimensionless',NULL,NULL,0.0001,1000);\n"
+    )
+    extra_market = (
+        "".join(
+            f"INSERT INTO market_data.series VALUES('{catalog}','{revision}','{series}','zero_rate_cad_{n}',{ref},NULL,NULL,'test_zero_rate');\n"
+            for n, series in enumerate(CAD_SERIES)
+        )
+        + dated_curve(
+            catalog,
+            revision,
+            ref,
+            "interest_rates_cad",
+            "Synthetic CAD rates",
+            CAD_PILLARS,
+            CAD_SERIES,
+            currency="cad",
+            source="fixture",
+            interest_rate="test_interest",
+        )
+        + f"\nINSERT INTO market_data.series VALUES('{catalog}','{revision}','{SPOT_SERIES}','usd_cad_spot',{ref},NULL,NULL,'test_fx_spot');\n"
+        "INSERT INTO market_data.fx_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
+        "base_currency_code,quote_currency_code,spot_series_id,source_code,base_rate_curve_code,quote_rate_curve_code,"
+        "publication_calendar_code,counting_calendar_code,value_calendar_code,source_clock_code,settlement_clock_code,"
+        "anchor_time,release_time,settlement_time,spot_lag,basis_policy,bundle_policy,fixing_policy,carry_policy,"
+        "settlement_policy,date_policy) "
+        f"VALUES('{catalog}','{revision}','{CODE}',{ref},'usd','cad','{SPOT_SERIES}','fixture','interest_rates','interest_rates_cad',"
+        "'test_utc_every_day','test_utc_every_day','test_utc_every_day','test_utc','test_utc','16:00','16:05','16:00',1,"
+        f"'fx_zero_basis_covered_interest_parity_v1','fx_same_anchor_bundle_v1','{RELEASED}','fx_scheduled_gap_frozen_curves_v1',"
+        "'fx_local_days_usd_value_date_v1','fx_source_local_date_explicit_spot_time_v1');\n"
+    )
+    for seal, extra in (
+        ("UPDATE ref_data.revisions SET", extra_reference),
+        ("UPDATE market_data.revisions SET", extra_market),
+    ):
+        assert seal in market, seal
+        market = market.replace(seal, extra + seal, 1)
+    query(reference)
+    security = load_market(query, market, security, manifest)
+    if security:
+        query(security)
+    assert (
+        query(
+            f"SELECT state FROM market_data.revisions WHERE(catalog_id,id)=('{catalog}','{revision}');"
+        )
+        == "sealed"
+    )
+    return manifest
+
+
 def qualification() -> None:
     """Load a sealed released-bundle definition before 0573 and reconcile it after."""
     retained: dict[str, Any] = {}
@@ -124,69 +184,19 @@ def qualification() -> None:
     def before(query: Query, migration: Path) -> None:
         if migration.name != MIGRATION:
             return
-        reference, market, security, manifest = fixture(migration.parents[2])
+        manifest = load_synthetic_pair(query, migration.parents[2])
         catalog, revision = manifest["catalogId"], manifest["revisionId"]
-        ref = f"'{manifest['referenceCatalogId']}','{manifest['referenceRevisionId']}'"
-        extra_reference = (
-            "INSERT INTO ref_data.currencies(catalog_id,revision_id,code,display_code,name,display_minor_units) "
-            f"VALUES({ref},'cad','CAD','Synthetic Canadian Dollar',2);\n"
-            f"INSERT INTO ref_data.value_specifications VALUES({ref},'test_fx_spot','dimensionless',NULL,NULL,0.0001,1000);\n"
-        )
-        extra_market = (
-            "".join(
-                f"INSERT INTO market_data.series VALUES('{catalog}','{revision}','{series}','zero_rate_cad_{n}',{ref},NULL,NULL,'test_zero_rate');\n"
-                for n, series in enumerate(CAD_SERIES)
-            )
-            + dated_curve(
-                catalog,
-                revision,
-                ref,
-                "interest_rates_cad",
-                "Synthetic CAD rates",
-                CAD_PILLARS,
-                CAD_SERIES,
-                currency="cad",
-                source="fixture",
-                interest_rate="test_interest",
-            )
-            + f"\nINSERT INTO market_data.series VALUES('{catalog}','{revision}','{SPOT_SERIES}','usd_cad_spot',{ref},NULL,NULL,'test_fx_spot');\n"
-            "INSERT INTO market_data.fx_curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
-            "base_currency_code,quote_currency_code,spot_series_id,source_code,base_rate_curve_code,quote_rate_curve_code,"
-            "publication_calendar_code,counting_calendar_code,value_calendar_code,source_clock_code,settlement_clock_code,"
-            "anchor_time,release_time,settlement_time,spot_lag,basis_policy,bundle_policy,fixing_policy,carry_policy,"
-            "settlement_policy,date_policy) "
-            f"VALUES('{catalog}','{revision}','{CODE}',{ref},'usd','cad','{SPOT_SERIES}','fixture','interest_rates','interest_rates_cad',"
-            "'test_utc_every_day','test_utc_every_day','test_utc_every_day','test_utc','test_utc','16:00','16:05','16:00',1,"
-            f"'fx_zero_basis_covered_interest_parity_v1','fx_same_anchor_bundle_v1','{RELEASED}','fx_scheduled_gap_frozen_curves_v1',"
-            "'fx_local_days_usd_value_date_v1','fx_source_local_date_explicit_spot_time_v1');\n"
-        )
-        for seal, extra in (
-            ("UPDATE ref_data.revisions SET", extra_reference),
-            ("UPDATE market_data.revisions SET", extra_market),
-        ):
-            assert seal in market, seal
-            market = market.replace(seal, extra + seal, 1)
-        query(reference)
-        security = load_market(query, market, security, manifest)
-        if security:
-            query(security)
-        assert (
-            query(
-                f"SELECT state FROM market_data.revisions WHERE(catalog_id,id)=('{catalog}','{revision}');"
-            )
-            == "sealed"
-        )
         recorded = _definition(query, catalog, revision)
         assert f'"fixing_policy": "{RELEASED}"' in recorded, recorded
         # Before the migration the anchor policy is not a value a definition can name.
-        _refused(lambda: _draft_with(query, manifest, ANCHORED), CONSTRAINT)
+        refused(lambda: _draft_with(query, manifest, ANCHORED), CONSTRAINT)
         # A constraint changed locally is refused, not replaced.
         changed = (
             f"BEGIN;ALTER TABLE market_data.fx_curves DROP CONSTRAINT {CONSTRAINT};"
             f"ALTER TABLE market_data.fx_curves ADD CONSTRAINT {CONSTRAINT} CHECK(fixing_policy IN('{RELEASED}','local'));"
         )
         body = migration.read_text().split("BEGIN;", 1)[1].rsplit("COMMIT;", 1)[0]
-        _refused(
+        refused(
             lambda: query(changed + body + "ROLLBACK;"),
             "fx_cash_fixing_policy: unexpected fixing policy constraint",
         )
@@ -210,7 +220,7 @@ def qualification() -> None:
             "The migration changed another constraint of the table."
         )
         # A sealed definition is immutable, so it keeps the policy it was sealed with.
-        _refused(
+        refused(
             lambda: query(
                 f"UPDATE market_data.fx_curves SET fixing_policy='{ANCHORED}' "
                 f"WHERE(catalog_id,revision_id,code)=('{catalog}','{sealed}','{CODE}');"
@@ -230,7 +240,7 @@ def qualification() -> None:
         # An authorized reader is told the policy of each definition revision.
         read = _read_policies(query, manifest)
         assert read == expected, f"Expected {expected}, read {read}"
-        _refused(
+        refused(
             lambda: _draft_with(query, manifest, "fx_scheduled_final_mid_v3"),
             CONSTRAINT,
         )

@@ -209,7 +209,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   if(!ws.fxTables.length){
    gridHost.append(el('p','No FX tables recorded in this knowledge view.'));
   }else{
-   const keys=ws.fxTables.map(t=>`${t.tableId}:${t.revision}`);
+   const tableKeys=ws.fxTables.map(t=>`${t.tableId}:${t.revision}`);
    const rows=ws.fxTables.map(t=>{
     const pairs=new Set(t.entries.map(e=>`${ccyDisplay(e.baseCurrency)}/${ccyDisplay(e.quoteCurrency)}`));
     return [
@@ -226,9 +226,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    renderDataGrid(gridHost,'fx-tables-grid','fx',
     ['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],
     rows,[3,4],o.busy,{
-     keys,layout:layout('fx-tables-grid'),onLayout:v=>{layouts['fx-tables-grid']=v;},
-     onRowOpen:i=>{selectedTableKey=keys[i];render();},
-     onRowSelect:i=>{selectedTableKey=keys[i];render();},
+     keys:['table','revision','spotDate','pairs','pillars','interpolation','extrapolation','effectiveAt'],rowKeys:tableKeys,layout:layout('fx-tables-grid'),onLayout:v=>{layouts['fx-tables-grid']=v;},
+     onRowOpen:i=>{selectedTableKey=tableKeys[i];render();},
+     onRowSelect:i=>{selectedTableKey=tableKeys[i];render();},
     });
   }
   listCard.append(gridHost);
@@ -248,7 +248,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      displayDate(e.valueDate),
      e.rate,
      e.isSpot?'Spot':'Forward',
-    ]),[2],o.busy,{keys:rateKeys,layout:layout('fx-table-rates-grid'),onLayout:v=>{layouts['fx-table-rates-grid']=v;}});
+    ]),[2],o.busy,{keys:['pair','valueDate','rate','tenor'],rowKeys:rateKeys,layout:layout('fx-table-rates-grid'),onLayout:v=>{layouts['fx-table-rates-grid']=v;}});
    detail.append(ratesHost,auditDetails('Audit & technical details',[
     ['Table code',selected.code],
     ['Table ID',selected.tableId],
@@ -444,7 +444,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   if(!ws.fxCurves.length){
    hostGrid.append(el('p','No FX CIP curves defined in this market revision.'));
   }else{
-   const keys=ws.fxCurves.map(c=>`${c.definitionRevisionId}:${c.code}`);
+   const curveKeys=ws.fxCurves.map(c=>`${c.definitionRevisionId}:${c.code}`);
    renderDataGrid(hostGrid,'fx-curves-grid','fx',
     ['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Cash fixing','Latest fixing'],
     ws.fxCurves.map(c=>[
@@ -458,9 +458,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      fxCashFixingLabel(c.fixingPolicy),
      c.fixings[0]?.value??'No fixing',
     ]),[],o.busy,{
-     keys,layout:layout('fx-curves-grid'),onLayout:v=>{layouts['fx-curves-grid']=v;},
-     onRowOpen:i=>{selectedCurveKey=keys[i];render();},
-     onRowSelect:i=>{selectedCurveKey=keys[i];render();},
+     keys:['curve','pair','baseRateCurve','quoteRateCurve','spotLag','source','anchorRelease','cashFixing','latestFixing'],rowKeys:curveKeys,layout:layout('fx-curves-grid'),onLayout:v=>{layouts['fx-curves-grid']=v;},
+     onRowOpen:i=>{selectedCurveKey=curveKeys[i];render();},
+     onRowSelect:i=>{selectedCurveKey=curveKeys[i];render();},
     });
   }
   card.append(hostGrid);
@@ -479,7 +479,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      selected.fixings.map(f=>[
       userTime(f.anchorAt,o.zone()),userTime(f.publishedAt,o.zone()),userTime(f.knownAt,o.zone()),
       f.value,f.sourceEventId,f.sourceRevisionId,
-     ]),[3],o.busy,{keys:selected.fixings.map(f=>f.observationId),layout:layout('fx-fixings-grid'),onLayout:v=>{layouts['fx-fixings-grid']=v;}});
+     ]),[3],o.busy,{keys:['anchorAt','publishedAt','knownAt','value','sourceEvent','sourceRevision'],rowKeys:selected.fixings.map(f=>f.observationId),layout:layout('fx-fixings-grid'),onLayout:v=>{layouts['fx-fixings-grid']=v;}});
    }
    fixCard.append(fixHost);
 
@@ -488,7 +488,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     const {label:anchorLbl,control:anchorCtl}=makeZonedField('Anchor time','fixing-anchor');
     const {label:pubLbl,control:pubCtl}=makeZonedField('Published time','fixing-published');
     const valIn=el('input'); valIn.type='text'; valIn.inputMode='decimal'; valIn.dataset.fx='fixing-value';
-    const evIn=el('input'); evIn.type='text'; evIn.dataset.fx='fixing-event'; evIn.placeholder='e.g. wmr-2026-11-05';
+    const evIn=el('input'); evIn.type='text'; evIn.dataset.fx='fixing-event'; evIn.placeholder='e.g. eur-usd-2026-11-05';
     const revIn=el('input'); revIn.type='text'; revIn.dataset.fx='fixing-rev'; revIn.value='1';
     const corrSel=el('select'); corrSel.dataset.fx='fixing-corrects';
     corrSel.add(new Option('New fixing',''));
@@ -542,7 +542,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      userTime(d.effectiveAt,o.zone()),
      userTime(d.knownAt,o.zone()),
      d.status==='scheduled'?'Scheduled':d.active?'Active':'Superseded',
-    ]),[],o.busy,{keys:ws.currencyDiscountDefaults.map(d=>d.id),layout:layout('fx-discount-defaults-grid'),onLayout:v=>{layouts['fx-discount-defaults-grid']=v;}});
+    ]),[],o.busy,{keys:['currency','curve','effectiveAt','knownAt','status'],rowKeys:ws.currencyDiscountDefaults.map(d=>d.id),layout:layout('fx-discount-defaults-grid'),onLayout:v=>{layouts['fx-discount-defaults-grid']=v;}});
   }
   card.append(gridHost);
   wrap.append(card);
@@ -690,7 +690,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      r.forwardRate??'—',r.forwardNominalAmount?`${r.forwardNominalAmount} ${ccyDisplay(r.reportingCurrency)}`:'Unavailable',
      r.spotRate??'—',r.spotCurrentAmount?`${r.spotCurrentAmount} ${ccyDisplay(r.reportingCurrency)}`:'Unavailable',
      r.unavailableReason??'Projected',
-    ]),[2,3,4,5,6],o.busy,{keys:res.items.map(r=>r.id),layout:layout('fx-dated-cash-grid'),onLayout:v=>{layouts['fx-dated-cash-grid']=v;}});
+    ]),[2,3,4,5,6],o.busy,{keys:['item','paymentDate','nativeAmount','forwardRate','forwardNominal','spotRate','spotCurrent','status'],layout:layout('fx-dated-cash-grid'),onLayout:v=>{layouts['fx-dated-cash-grid']=v;}});
    outHost.append(tableHost);
   }
   runBtn.onclick=()=>void o.act(runDatedCash);
