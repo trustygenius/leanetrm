@@ -515,25 +515,10 @@ internal static class IsoVirtualPortfolio
         var builder = ImmutableArray.CreateBuilder<RtEvidenceRow>();
         foreach (var chunk in nodeIds.Chunk(64))
         {
-            string raw;
-            try
-            {
-                await using var cmd = new NpgsqlCommand(
-                    "SELECT security.read_iso_virtual_evidence($1,$2,$3,$4,$5::uuid[],$6,$7)::text", connection);
-                cmd.Parameters.AddWithValue(catalogId);
-                cmd.Parameters.AddWithValue(refCatalog);
-                cmd.Parameters.AddWithValue(refRevision);
-                cmd.Parameters.AddWithValue(isoCode);
-                cmd.Parameters.AddWithValue(chunk);
-                cmd.Parameters.AddWithValue(fromUtc);
-                cmd.Parameters.AddWithValue(toUtc);
-                raw = (string)(await cmd.ExecuteScalarAsync(ct) ?? "{}");
-            }
-            catch (PostgresException p) when (p.MessageText == "iso_virtual_rt_source_ambiguous")
-            {
-                throw new MarketDataException("iso_virtual_rt_source_ambiguous", IsoVirtualStore.Refusal("iso_virtual_rt_source_ambiguous"));
-            }
-
+            var raw = await IsoPriceEvidence.Read(
+                connection, "security.read_iso_virtual_evidence",
+                [catalogId, refCatalog, refRevision, isoCode, chunk, fromUtc, toUtc],
+                "iso_virtual_rt_source_ambiguous", IsoVirtualStore.Refusal, ct);
             using var doc = JsonDocument.Parse(raw);
             if (doc.RootElement.TryGetProperty("observations", out var obs) && obs.ValueKind == JsonValueKind.Array)
             {

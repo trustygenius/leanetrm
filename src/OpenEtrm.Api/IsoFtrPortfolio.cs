@@ -403,19 +403,12 @@ internal static class IsoFtrPortfolio
             ? "settlement_point_price"
             : "congestion_component";
 
-        await using var cmd = new NpgsqlCommand(
-            "SELECT security.read_iso_ftr_node_evidence($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)::text", connection);
-        cmd.Parameters.AddWithValue(catalogId);
-        cmd.Parameters.AddWithValue(contract.Reference.CatalogId);
-        cmd.Parameters.AddWithValue(contract.Reference.RevisionId);
-        cmd.Parameters.AddWithValue(contract.Code);
-        cmd.Parameters.AddWithValue(nodeId);
-        cmd.Parameters.AddWithValue((object?)touClassCode ?? DBNull.Value);
-        cmd.Parameters.AddWithValue(measure);
-        cmd.Parameters.AddWithValue(fromUtc);
-        cmd.Parameters.AddWithValue(toUtc);
-        cmd.Parameters.AddWithValue(includeMta);
-        using var doc = JsonDocument.Parse(await ReadNodeEvidence(connection, cmd, ct));
+        var json = await IsoPriceEvidence.Read(
+            connection, "security.read_iso_ftr_node_evidence",
+            [catalogId, contract.Reference.CatalogId, contract.Reference.RevisionId, contract.Code, nodeId,
+                (object?)touClassCode ?? DBNull.Value, measure, fromUtc, toUtc, includeMta],
+            "iso_ftr_da_source_ambiguous", IsoFtrStore.Refusal, ct);
+        using var doc = JsonDocument.Parse(json);
 
         var actualBuilder = ImmutableArray.CreateBuilder<IsoFtrIntervalActualBinding>();
         foreach (var r in doc.RootElement.GetProperty("actuals").EnumerateArray())
@@ -476,29 +469,6 @@ internal static class IsoFtrPortfolio
         }
 
         return (actualBuilder.ToImmutable(), mtaBuilder.ToImmutable());
-    }
-
-    // A node with two day-ahead sources concerns only the positions on it (D220), but the database error that
-    // reports it aborts the transaction. The savepoint keeps the connection usable for the caller's other positions.
-    private static async Task<string> ReadNodeEvidence(NpgsqlConnection connection, NpgsqlCommand evidence, CancellationToken ct)
-    {
-        await using (var save = ScheduleStore.Command(connection, "SAVEPOINT iso_ftr_node_evidence"))
-            await save.ExecuteNonQueryAsync(ct);
-        string json;
-        try
-        {
-            json = (string)(await evidence.ExecuteScalarAsync(ct))!;
-        }
-        catch (PostgresException p) when (p is { SqlState: "P0001", MessageText: "iso_ftr_da_source_ambiguous" })
-        {
-            await using var restore = ScheduleStore.Command(connection,
-                "ROLLBACK TO SAVEPOINT iso_ftr_node_evidence;RELEASE SAVEPOINT iso_ftr_node_evidence");
-            await restore.ExecuteNonQueryAsync(CancellationToken.None);
-            throw new MarketDataException(p.MessageText, IsoFtrStore.Refusal(p.MessageText));
-        }
-        await using var release = ScheduleStore.Command(connection, "RELEASE SAVEPOINT iso_ftr_node_evidence");
-        await release.ExecuteNonQueryAsync(ct);
-        return json;
     }
 
     internal static IsoFtrTouGridTerm ParseTouGrid(JsonElement el) => new(
