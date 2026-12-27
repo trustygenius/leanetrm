@@ -464,8 +464,7 @@ a way to carry an FX history across the definition revision that adopts version
 2 (a report spanning the adoption has no consolidated total), and stating the
 cash fixing policy on the P&L report itself.
 [D643](decisions.md#d643--endpoint-fx-rate-on-the-discount-timing-of-the-value)
-(implemented on branch `public/fx-date-basis-rate`, pending
-review and merge) converts each endpoint value under a scheduled bundle with the
+(implemented and merged) converts each endpoint value under a scheduled bundle with the
 rate on its own discount timing, read from the factors its valuation resolved,
 and withholds a value whose timing is mixed or unstated. Open after it:
 translating a holding with payments on both timings, which every funded futures
@@ -481,14 +480,21 @@ database, and reads the Blotter in a reporting currency from a recorded
 scheduled bundle. Also open: a database-backed Trading P&L report from a
 scheduled bundle and checks of the translated fee bridge over recorded commissions, which no check in the
 repository runs today, and a recorded browser flow that reaches the
-reporting-currency section of the Trading P&L page. On branch
-`public/fx-fixing-corrections` (pending review and merge) FX fixing corrections can be recorded (migration `0574`) and the
+reporting-currency section of the Trading P&L page. FX fixing
+corrections (implemented and merged) can be recorded (migration `0574`) and the
 **Markets → FX markets** tables draw their columns; the FX workspace check
 records and corrects a fixing on its synthetic EUR/USD CIP curve, and shows
 each person's write forms in a browser
 ([write forms and fixing corrections](fx-reporting-design.md#fx-markets-workspace-write-forms-and-fixing-corrections)).
+On branch `public/fx-markets-layout`, which builds on it (pending review and
+merge), the page uses the shared Markets workspace layout and fits desktop,
+tablet and phone widths
+([verification](verification.md#fx-markets-page-layout-publicfx-markets-layout)).
 The ordinary preview defines no CIP curve and so offers no fixing form, and with
 no snapshot selected the page reads today's UTC date instead of asking for one.
+A dated cash item the FX table cannot value is refused with the pair and
+extrapolation policy written as stored identifiers (for example `'eur/usd'` and
+`'none'`), not in plain language.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
@@ -3188,8 +3194,8 @@ Catalog-scoped reads must also answer when table statistics list other catalogs'
 values but not a catalog's own: after a bulk load into analyzed tables until
 autovacuum analyzes them again, and for a small catalog in a large table. A
 volatility surface read failed that way in hosted CI; migration `0545` plans its
-probe generically, and the volatility surface check, pending on
-`public/fx-fixing-corrections`, reads a surface under such statistics
+probe generically, and the volatility surface check (implemented and merged)
+reads a surface under such statistics
 ([verification](verification.md#volatility-surface-reads-under-statistics-that-predate-the-catalog)).
 Other catalog-scoped readers that plan for the requested catalog have not been
 audited for the same exposure.

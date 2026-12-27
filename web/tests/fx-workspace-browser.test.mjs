@@ -181,6 +181,99 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
 }));
 
+test('FX table rate rows name every control and save the tenor type chosen',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  let saved;
+  const api=async(path,body)=>{
+   if(path.startsWith('fx/workspace'))return structuredClone(ws);
+   if(path==='time/inspect')return{candidates:[{instant:'2026-11-05T16:00:00Z',offset:'-05:00'}]};
+   if(path==='fx/tables/save'){saved=body;return{tableId:'40000000-0000-4000-8000-000000000099',revision:1,changed:true};}
+   return {};
+  };
+  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+  const row=host.querySelector('.fx-rate-row');
+  const labels=[...row.querySelectorAll('label')];
+  const control=caption=>labels.find(label=>label.firstChild.textContent===caption).querySelector('input,select');
+  control('Base currency').value='eur';
+  control('Quote currency').value='usd';
+  control('Value date').value='2026-12-07';
+  control('Rate').value='1.1050';
+  control('Tenor type').value='forward';
+  host.querySelector('[data-fx="table-code"]').value='desk_fx_forward';
+  host.querySelector('[data-fx="table-name"]').value='Desk FX forward';
+  host.querySelector('[data-fx="table-reason"]').value='Forward pillar';
+  const eff=host.querySelector('[data-fx="table-effective"]');
+  eff.value='2026-11-05T11:00:00';eff.dispatchEvent(new Event('change'));
+  host.querySelector('[data-fx="table-save"]').click();
+  for(let i=0;i<200&&!saved;i++)await new Promise(r=>setTimeout(r,10));
+  return{captions:labels.map(label=>label.firstChild.textContent),entries:saved?.entries};
+ })()`);
+ assert.deepEqual(result.captions,['Base currency','Quote currency','Value date','Rate','Tenor type']);
+ assert.deepEqual(result.entries,[{baseCurrency:'eur',quoteCurrency:'usd',valueDate:'2026-12-07',rate:'1.1050',isSpot:false}]);
+}));
+
+// A phone's width, less the page's margins.
+const phonePage='<link rel="stylesheet" href="/vendor/tabulator.css"><link rel="stylesheet" href="/app.css"><div id="host" style="width:360px"></div>';
+
+test('Every FX tab fits a phone-width page, its wide tables scrolling within themselves',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(phonePage,async evaluate=>{
+ const wider=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  const api=async(path,body)=>{
+   if(path.startsWith('fx/workspace'))return structuredClone(ws);
+   if(path==='fx/tables/paths')return{pathsByCurrency:body.sourceCurrencies.map(c=>({currencyCode:c,suggestedPaths:[{legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:false}]}]}))};
+   if(path==='fx/dated-cash')return{code:'desk_fx_eod',revision:1,spotDate:'2026-11-05',reportingCurrency:'usd',numericalPolicy:'fx_reporting_exact_rational_4096_v1',
+    totalError:null,totalForwardNominal:'1130',totalSpotCurrent:'1100',
+    items:[{id:'Cash-1',paymentDate:'2026-12-05',nativeAmount:'1000',nativeCurrency:'eur',forwardNominalAmount:'1130',spotCurrentAmount:'1100',reportingCurrency:'usd',forwardRate:'1.13',spotRate:'1.1',unavailableReason:null}]};
+   return {};
+  };
+  const ui=setupFxWorkspace(host,{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+  const until=async ready=>{for(let i=0;i<300&&!ready();i++)await new Promise(r=>setTimeout(r,10));};
+  // Each of the count grids on screen has drawn its header.
+  const drawn=count=>until(()=>{const grids=[...host.querySelectorAll('.standard-data-grid')];return grids.length===count&&grids.every(g=>g.querySelector('.tabulator-col'));});
+  // A page that fits shows nothing past its width; a table wider than the page scrolls within itself.
+  const wider=[],fits=name=>{if(host.scrollWidth>host.clientWidth+1)wider.push(name);};
+  for(const [tab,grids] of [['tables',2],['curves',2],['defaults',1]]){
+   host.querySelector('[data-fx-tab="'+tab+'"]').click();await drawn(grids);fits(tab);
+  }
+  host.querySelector('[data-fx-tab="dated-cash"]').click();
+  await until(()=>host.querySelector('[data-fx="cash-run"]'));
+  host.querySelector('.fx-rate-row input[inputmode="decimal"]').value='1000';
+  host.querySelector('[data-fx="cash-run"]').click();
+  await drawn(1);fits('dated-cash');
+  return wider;
+ })()`);
+ assert.deepEqual(wider,[],'Tabs wider than a phone page');
+}));
+
+test('FX workspace offers each write form only when the workspace read states its permission',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ const offered=await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const host=document.querySelector('#host');
+  const forms={canWriteTables:['tables','table-save'],canImportFixings:['curves','fixing-save'],canSealDefaults:['defaults','default-save']};
+  const offered={};
+  for(const stated of ['none',...Object.keys(forms)]){
+   const ws=${JSON.stringify(fxWorkspaceFixture())};
+   for(const flag of Object.keys(forms))ws.permissions[flag]=flag===stated;
+   const ui=setupFxWorkspace(host,{api:async path=>path.startsWith('fx/workspace')?ws:{},zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+   await ui.load();
+   offered[stated]=Object.keys(forms).filter(flag=>{
+    const [tab,save]=forms[flag];
+    host.querySelector('[data-fx-tab="'+tab+'"]').click();
+    return !!host.querySelector('[data-fx="'+save+'"]');
+   });
+  }
+  return offered;
+ })()`);
+ assert.deepEqual(offered,{none:[],canWriteTables:['canWriteTables'],canImportFixings:['canImportFixings'],canSealDefaults:['canSealDefaults']});
+}));
+
 test('FX workspace grids show each of their columns and name each row by its record',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
  await evaluate(`(async()=>{
   const {setupFxWorkspace}=await import('/fx-workspace.js');

@@ -702,8 +702,8 @@ catalog-wide scans: the read of the example's 138-input surface outlasted the
 15 s request limit and returned `503 request_cancelled`. Autoanalyze removes that
 state once it has run on the loaded tables; the read no longer depends on it.
 See [verification](verification.md#stored-surface-revised-input-read--2026-12-16).
-The valuation check met that state only when it read before autoanalyze ran. On
-branch `public/fx-fixing-corrections` (pending review and merge) it makes its
+The valuation check met that state only when it read before autoanalyze ran.
+It now makes its
 first surface read under recreated statistics that list the other catalogs'
 values of the three catalog-keyed tables its revised-input join reads, but not
 this catalog's, with the

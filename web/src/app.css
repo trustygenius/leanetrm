@@ -3907,12 +3907,16 @@ header>div:first-child{flex:1 1 160px}
 .exchange-intake-table{display:grid;gap:8px;min-width:0}
 .exchange-intake-table>h4{margin:0;font-size:13px;font-weight:650}
 .exchange-intake-detail,.exchange-intake-form{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);min-width:0}
+/* A table wider than its section scrolls within itself instead of widening the page. */
+.exchange-intake-table>*,.exchange-intake-detail>*{min-width:0}
 .exchange-intake-detail>h3,.exchange-intake-form>h4,.exchange-intake-promoted>h4{margin:0;font-size:14px}
 .exchange-intake-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px 18px;margin:0;font-size:12.5px}
 .exchange-intake-facts dt{font-size:11px;color:var(--text-3)}
 .exchange-intake-facts dd{margin:2px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .exchange-intake-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px 14px}
-.exchange-intake-fields label{display:grid;gap:4px;font-size:12px;color:var(--text-2)}
+.exchange-intake-fields label{display:grid;align-content:start;gap:4px;font-size:12px;color:var(--text-2)}
+/* A time field's caption and its time zone stay on one line, as one grid item. */
+.exchange-intake-fields label>[data-user-time-zone]{display:contents}
 .exchange-intake-fields input,.exchange-intake-fields select{width:100%;min-width:0;box-sizing:border-box}
 .exchange-intake-promoted{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--accent-border);border-radius:var(--radius-sm);background:var(--accent-soft)}
 .exchange-intake-action-box,.exchange-intake-reconcile-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
@@ -3923,6 +3927,15 @@ header>div:first-child{flex:1 1 160px}
 .exchange-intake-reconcile-status[data-status=VarianceObserved]{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border)}
 .exchange-intake-reconcile-status[data-status=CoverageIncomplete]{background:var(--warn-soft);color:var(--warn);border-color:var(--warn-border)}
 .exchange-intake-empty,.exchange-intake-note{margin:0;font-size:13px;color:var(--text-2)}
+/* FX markets uses the layout above. These add its repeated rate and cash-item rows, whose columns line up row to row, its CSV entry and its results. */
+.fx-stack,.fx-stack>*{min-width:0}
+.fx-stack{display:grid;gap:10px}
+.fx-stack:empty{display:none}
+.fx-stack textarea{width:100%;box-sizing:border-box}
+.fx-rate-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:end;padding-top:10px;border-top:1px solid var(--border)}
+.fx-rate-row>label{margin-bottom:0}
+.fx-rate-row>button{justify-self:start}
+.fx-convert-result{margin:0;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .audit-details{margin-top:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);padding:8px 12px}
 .audit-details>summary{cursor:pointer;font-size:12px;font-weight:550;color:var(--text-2)}
 .audit-details-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 16px;margin:8px 0 0;font-size:12px}

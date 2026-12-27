@@ -91,6 +91,8 @@ const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)
  if(cls)n.className=cls;
  return n;
 };
+const field=(caption:string,control:HTMLElement)=>{const label=el('label',caption);label.append(control);return label;};
+const actions=(...buttons:HTMLButtonElement[])=>{const box=el('div',undefined,'exchange-intake-action-box');box.append(...buttons);return box;};
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
  const r=Math.random()*16|0;return (c==='x'?r:(r&3)|8).toString(16);
 });
@@ -123,15 +125,15 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   if(!ambiguous)pendingRequests.delete(slot);
  }
 
- const root=el('div',undefined,'fx-workspace');
- const header=el('div',undefined,'fx-workspace-header');
- const tabs=el('div',undefined,'tab-strip');
+ // The page shares the layout of the other Markets workspaces (exchange intake, ISO markets).
+ const root=el('div',undefined,'exchange-intake');
+ const tabs=el('div',undefined,'page-tabs exchange-intake-tabs');
  tabs.setAttribute('role','tablist');
- const status=el('p','','fx-status');
+ const status=el('p','','exchange-intake-message');
  status.setAttribute('role','status');
- const body=el('div',undefined,'fx-workspace-body');
- header.append(tabs,status);
- root.append(header,body);
+ const body=el('div',undefined,'exchange-intake-body');
+ body.dataset.fx='tab-view';
+ root.append(tabs,status,body);
  host.replaceChildren(root);
 
  const tabDefs:[FxTab,string][]=[
@@ -142,7 +144,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  ];
  const tabButtons=new Map<FxTab,HTMLButtonElement>();
  for(const [id,label] of tabDefs){
-  const btn=el('button',label,'tab-btn');
+  const btn=el('button',label,'side-panel-tab');
   btn.type='button';btn.setAttribute('role','tab');btn.dataset.fxTab=id;
   btn.onclick=()=>{activeTab=id;render();};
   tabButtons.set(id,btn);
@@ -174,18 +176,14 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  };
 
  function renderTabs(){
-  for(const [id,btn] of tabButtons){
-   const on=id===activeTab;
-   btn.classList.toggle('active',on);
-   btn.setAttribute('aria-selected',String(on));
-  }
+  for(const [id,btn] of tabButtons)btn.setAttribute('aria-selected',String(id===activeTab));
  }
 
  function render(){
   renderTabs();
   body.replaceChildren();
   if(!data){
-   body.append(el('p','Load FX markets to inspect tables, CIP curves, currency discount defaults and conversions.'));
+   body.append(el('p','Load FX markets to inspect tables, CIP curves, currency discount defaults and conversions.','exchange-intake-empty'));
    return;
   }
   if(activeTab==='tables')renderTablesTab(data);
@@ -196,18 +194,17 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
  }
 
  function renderTablesTab(ws:FxWorkspacePayload){
-  const wrap=el('div',undefined,'fx-tab-stack');
   const latest=latestTables(ws.fxTables);
   if(!latest.length)selectedTableKey=null;
   else if(!selectedTableKey||!ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===selectedTableKey))
    selectedTableKey=`${latest[0].tableId}:${latest[0].revision}`;
 
   // 1. FX Tables Grid
-  const listCard=el('section',undefined,'card');
-  listCard.append(el('h3','FX spot and forward tables'));
+  const listCard=el('section',undefined,'exchange-intake-table');
+  listCard.append(el('h4','FX spot and forward tables'));
   const gridHost=el('div');
   if(!ws.fxTables.length){
-   gridHost.append(el('p','No FX tables recorded in this knowledge view.'));
+   gridHost.append(el('p','No FX tables recorded in this knowledge view.','exchange-intake-empty'));
   }else{
    const tableKeys=ws.fxTables.map(t=>`${t.tableId}:${t.revision}`);
    const rows=ws.fxTables.map(t=>{
@@ -232,12 +229,12 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     });
   }
   listCard.append(gridHost);
-  wrap.append(listCard);
+  body.append(listCard);
 
   // 2. Selected Table Detail
   const selected=ws.fxTables.find(t=>`${t.tableId}:${t.revision}`===selectedTableKey)??null;
   if(selected){
-   const detail=el('section',undefined,'card');
+   const detail=el('section',undefined,'exchange-intake-detail');
    detail.append(el('h3',`${selected.name} · Revision ${selected.revision}`));
    const ratesHost=el('div');
    const rateKeys=selected.entries.map(e=>`${e.baseCurrency}:${e.quoteCurrency}:${e.valueDate}`);
@@ -257,13 +254,13 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     ['Known at',userTime(selected.knownAt,o.zone())],
     ['Reason',selected.reason],
    ]));
-   wrap.append(detail);
+   body.append(detail);
   }
 
   // 3. Currency & Unit Price Converter (backend-computed via POST /api/fx/tables/convert)
-  const convCard=el('section',undefined,'card');
-  convCard.append(el('h3','Currency and unit price converter'));
-  const convForm=el('div',undefined,'fx-form-grid');
+  const convCard=el('section',undefined,'exchange-intake-form');
+  convCard.append(el('h4','Currency and unit price converter'));
+  const convForm=el('div',undefined,'exchange-intake-fields');
   const tblSel=el('select'); tblSel.dataset.fx='convert-table';
   if(!ws.fxTables.length)tblSel.add(new Option('No FX tables available',''));
   else for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision} · spot ${displayDate(t.spotDate)})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
@@ -276,7 +273,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const dstCcy=el('select'); dstCcy.dataset.fx='convert-dst-ccy'; fillCurrencySelect(dstCcy,ws.currencies[1]?.code??ws.currencies[0]?.code);
   const valueInput=el('input'); valueInput.type='text'; valueInput.inputMode='decimal'; valueInput.dataset.fx='convert-value'; valueInput.placeholder='e.g. 1000 or 3.45';
 
-  const unitRow=el('div',undefined,'fx-form-grid'); unitRow.hidden=true;
+  const unitRow=el('div',undefined,'exchange-intake-fields'); unitRow.hidden=true;
   const srcQty=el('select'); srcQty.dataset.fx='convert-src-qty';
   const dstQty=el('select'); dstQty.dataset.fx='convert-dst-qty';
   for(const q of ws.quantities){
@@ -285,16 +282,12 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   }
   const srcMult=el('input'); srcMult.type='text'; srcMult.value='1'; srcMult.dataset.fx='convert-src-mult';
   const dstMult=el('input'); dstMult.type='text'; dstMult.value='1'; dstMult.dataset.fx='convert-dst-mult';
-  for(const [lbl,ctrl] of [['Source unit',srcQty],['Source multiplier',srcMult],['Target unit',dstQty],['Target multiplier',dstMult]] as const){
-   const f=el('label',lbl); f.append(ctrl); unitRow.append(f);
-  }
+  unitRow.append(field('Source unit',srcQty),field('Source multiplier',srcMult),field('Target unit',dstQty),field('Target multiplier',dstMult));
   modeSel.onchange=()=>{unitRow.hidden=modeSel.value!=='price';};
 
-  for(const [lbl,ctrl] of [['FX table',tblSel],['Mode',modeSel],['Value date',valDate],['From currency',srcCcy],['To currency',dstCcy],['Amount or price',valueInput]] as const){
-   const f=el('label',lbl); f.append(ctrl); convForm.append(f);
-  }
+  convForm.append(field('FX table',tblSel),field('Mode',modeSel),field('Value date',valDate),field('From currency',srcCcy),field('To currency',dstCcy),field('Amount or price',valueInput));
   const convBtn=el('button','Convert'); convBtn.type='button'; convBtn.dataset.fx='convert-run';
-  const convOut=el('div',undefined,'fx-convert-output'); convOut.dataset.fx='convert-output';
+  const convOut=el('div',undefined,'fx-stack'); convOut.dataset.fx='convert-output';
 
   async function runConvert(explicitLegs?:ConvertLeg[]){
    const version=epoch;
@@ -313,24 +306,26 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    if(version!==epoch)return;
    convOut.replaceChildren();
    if(res.status==='no_path'){
-    convOut.append(el('p',`No direct, inverse or two-leg path connects ${ccyDisplay(res.sourceCurrency)} to ${ccyDisplay(res.targetCurrency)} in this table.`));
+    convOut.append(el('p',`No direct, inverse or two-leg path connects ${ccyDisplay(res.sourceCurrency)} to ${ccyDisplay(res.targetCurrency)} in this table.`,'exchange-intake-note'));
     return;
    }
    if(res.status==='path_selection_required'&&res.suggestedPaths?.length){
-    convOut.append(el('p','Multiple triangulation paths exist. Select the exact path to apply:'));
+    convOut.append(el('p','Multiple triangulation paths exist. Select the exact path to apply:','exchange-intake-note'));
+    const choices=actions();
     for(const candidate of res.suggestedPaths){
      const label=candidate.legs.map(l=>`${ccyDisplay(l.baseCurrency)}/${ccyDisplay(l.quoteCurrency)}${l.inverse?' (inverse)':''}`).join(' → ');
      const pick=el('button',label,'secondary'); pick.type='button';
      pick.onclick=()=>void o.act(()=>runConvert(candidate.legs));
-     convOut.append(pick);
+     choices.append(pick);
     }
+    convOut.append(choices);
     return;
    }
    const resultText=res.mode==='money'
     ?`${res.sourceAmount} ${ccyDisplay(res.sourceCurrency)} = ${res.targetAmount} ${ccyDisplay(res.targetCurrency)}`
     :`${res.sourcePrice} ${ccyDisplay(res.sourceCurrency)} → ${res.targetPrice} ${ccyDisplay(res.targetCurrency)}`;
    const summary=el('p',resultText,'fx-convert-result');
-   convOut.append(summary,el('p',`Effective FX factor: ${res.factorDecimal} (value date ${displayDate(res.valueDate)})`));
+   convOut.append(summary,el('p',`Effective FX factor: ${res.factorDecimal} (value date ${displayDate(res.valueDate)})`,'exchange-intake-note'));
    if(res.legs?.length){
     const ul=el('ul');
     for(const leg of res.legs)ul.append(el('li',`${ccyDisplay(leg.baseCurrency)}/${ccyDisplay(leg.quoteCurrency)}${leg.inverse?' (inverse)':''}: ${leg.rateDecimal}`));
@@ -338,14 +333,14 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    }
   }
   convBtn.onclick=()=>void o.act(()=>runConvert());
-  convCard.append(convForm,unitRow,convBtn,convOut);
-  wrap.append(convCard);
+  convCard.append(convForm,unitRow,actions(convBtn),convOut);
+  body.append(convCard);
 
   // 4. Create / Update FX Table Form
   if(ws.permissions.canWriteTables){
-   const editor=el('section',undefined,'card');
-   editor.append(el('h3','Record or revise FX table'));
-   const form=el('div',undefined,'fx-form-grid');
+   const editor=el('section',undefined,'exchange-intake-form');
+   editor.append(el('h4','Record or revise FX table'));
+   const form=el('div',undefined,'exchange-intake-fields');
    const codeIn=el('input'); codeIn.type='text'; codeIn.dataset.fx='table-code'; codeIn.placeholder='e.g. desk_fx_eod';
    const nameIn=el('input'); nameIn.type='text'; nameIn.dataset.fx='table-name'; nameIn.placeholder='Desk FX Table';
    const spotIn=el('input'); spotIn.type='date'; spotIn.dataset.fx='table-spot'; spotIn.value=ws.context.effectiveOn;
@@ -359,43 +354,41 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    entryMode.add(new Option('Structured rate rows','rows'));
    entryMode.add(new Option('CSV import (paste or file)','csv'));
 
-   for(const [lbl,ctrl] of [['Table code',codeIn],['Table name',nameIn],['Spot date',spotIn],['Interpolation policy',interpSel],['Extrapolation policy',extrapSel],['Input format',entryMode],['Reason',reasonIn]] as const){
-    const f=el('label',lbl); f.append(ctrl); form.append(f);
-   }
-   form.append(effLabel);
+   form.append(field('Table code',codeIn),field('Table name',nameIn),field('Spot date',spotIn),field('Interpolation policy',interpSel),field('Extrapolation policy',extrapSel),field('Input format',entryMode),field('Reason',reasonIn),effLabel);
 
    // Structured rows container
-   const rowsBox=el('div',undefined,'fx-rate-rows');
-   type RowRef={base:HTMLSelectElement;quote:HTMLSelectElement;date:HTMLInputElement;rate:HTMLInputElement;spot:HTMLInputElement;wrap:HTMLElement};
+   const rowsBox=el('div',undefined,'fx-stack');
+   type RowRef={base:HTMLSelectElement;quote:HTMLSelectElement;date:HTMLInputElement;rate:HTMLInputElement;tenor:HTMLSelectElement};
    const rowRefs:RowRef[]=[];
    function addRow(init?:Partial<FxTableEntry>){
-    const row=el('div',undefined,'fx-rate-row');
+    const row=el('div',undefined,'exchange-intake-fields fx-rate-row');
     const base=el('select'); fillCurrencySelect(base,init?.baseCurrency??ws.currencies[0]?.code);
     const quote=el('select'); fillCurrencySelect(quote,init?.quoteCurrency??ws.currencies[1]?.code??ws.currencies[0]?.code);
     const date=el('input'); date.type='date'; date.value=init?.valueDate??spotIn.value;
-    const rate=el('input'); rate.type='text'; rate.inputMode='decimal'; rate.placeholder='Rate'; rate.value=init?.rate??'';
-    const spot=el('input'); spot.type='checkbox'; spot.checked=init?.isSpot??true;
-    const spotLbl=el('label','Spot'); spotLbl.append(spot);
+    const rate=el('input'); rate.type='text'; rate.inputMode='decimal'; rate.value=init?.rate??'';
+    const tenor=el('select');
+    tenor.add(new Option('Spot','spot',false,init?.isSpot??true));
+    tenor.add(new Option('Forward','forward',false,init?.isSpot===false));
     const del=el('button','Remove','secondary'); del.type='button';
-    const ref:RowRef={base,quote,date,rate,spot,wrap:row};
+    const ref:RowRef={base,quote,date,rate,tenor};
     del.onclick=()=>{const i=rowRefs.indexOf(ref);if(i>=0)rowRefs.splice(i,1);row.remove();};
-    row.append(base,quote,date,rate,spotLbl,del);
+    row.append(field('Base currency',base),field('Quote currency',quote),field('Value date',date),field('Rate',rate),field('Tenor type',tenor),del);
     rowRefs.push(ref);
     rowsBox.append(row);
    }
    addRow();
    const addRowBtn=el('button','Add rate row','secondary'); addRowBtn.type='button'; addRowBtn.onclick=()=>addRow();
-   const rowsSection=el('div'); rowsSection.append(rowsBox,addRowBtn);
+   const addRowBox=actions(addRowBtn);
 
    // CSV import section (raw CSV posted straight to backend FxObservedTable.ParseCsv)
-   const csvSection=el('div'); csvSection.hidden=true;
-   const csvHelp=el('p','Columns: pair,value_date,rate,is_spot (or base_currency,quote_currency,value_date,rate,is_spot).');
+   const csvSection=el('div',undefined,'fx-stack'); csvSection.hidden=true;
+   const csvHelp=el('p','Columns: pair,value_date,rate,is_spot (or base_currency,quote_currency,value_date,rate,is_spot).','exchange-intake-note');
    const csvFile=el('input'); csvFile.type='file'; csvFile.accept='.csv,text/csv';
    const csvArea=el('textarea'); csvArea.rows=5; csvArea.dataset.fx='table-csv';
    csvArea.placeholder='pair,value_date,rate,is_spot\nEUR/USD,2026-11-05,1.10,spot\nUSD/CAD,2026-11-05,1.38,spot';
    csvFile.onchange=async()=>{const version=epoch;const f=csvFile.files?.[0];if(!f)return;const text=await f.text();if(version===epoch)csvArea.value=text;};
-   csvSection.append(csvHelp,csvFile,csvArea);
-   entryMode.onchange=()=>{rowsSection.hidden=entryMode.value!=='rows';csvSection.hidden=entryMode.value!=='csv';};
+   csvSection.append(csvHelp,field('CSV file',csvFile),field('CSV rows',csvArea));
+   entryMode.onchange=()=>{rowsBox.hidden=addRowBox.hidden=entryMode.value!=='rows';csvSection.hidden=entryMode.value!=='csv';};
 
    const saveBtn=el('button','Save FX table'); saveBtn.type='button'; saveBtn.dataset.fx='table-save';
    saveBtn.onclick=()=>void o.act(async()=>{
@@ -412,7 +405,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      effectiveAt,reason,
      ...(entryMode.value==='csv'
       ?{entries:[],csv:csvArea.value}
-      :{entries:rowRefs.map(r=>({baseCurrency:r.base.value,quoteCurrency:r.quote.value,valueDate:r.date.value,rate:r.rate.value.trim(),isSpot:r.spot.checked}))}),
+      :{entries:rowRefs.map(r=>({baseCurrency:r.base.value,quoteCurrency:r.quote.value,valueDate:r.date.value,rate:r.rate.value.trim(),isSpot:r.tenor.value==='spot'}))}),
     };
     const requestId=beginRequest('table-save',baseWithoutId);
     try{
@@ -427,22 +420,20 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      throw error;
     }
    });
-   editor.append(form,rowsSection,csvSection,saveBtn);
-   wrap.append(editor);
+   editor.append(form,rowsBox,addRowBox,csvSection,actions(saveBtn));
+   body.append(editor);
   }
-  body.append(wrap);
  }
 
  function renderCurvesTab(ws:FxWorkspacePayload){
-  const wrap=el('div',undefined,'fx-tab-stack');
   if(!ws.fxCurves.length)selectedCurveKey=null;
   else if(!selectedCurveKey||!ws.fxCurves.some(c=>`${c.definitionRevisionId}:${c.code}`===selectedCurveKey))
    selectedCurveKey=`${ws.fxCurves[0].definitionRevisionId}:${ws.fxCurves[0].code}`;
-  const card=el('section',undefined,'card');
-  card.append(el('h3','Covered interest parity FX curves'));
+  const card=el('section',undefined,'exchange-intake-table');
+  card.append(el('h4','Covered interest parity FX curves'));
   const hostGrid=el('div');
   if(!ws.fxCurves.length){
-   hostGrid.append(el('p','No FX CIP curves defined in this market revision.'));
+   hostGrid.append(el('p','No FX CIP curves defined in this market revision.','exchange-intake-empty'));
   }else{
    const curveKeys=ws.fxCurves.map(c=>`${c.definitionRevisionId}:${c.code}`);
    renderDataGrid(hostGrid,'fx-curves-grid','fx',
@@ -464,15 +455,15 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     });
   }
   card.append(hostGrid);
-  wrap.append(card);
+  body.append(card);
 
   const selected=ws.fxCurves.find(c=>`${c.definitionRevisionId}:${c.code}`===selectedCurveKey)??null;
   if(selected){
-   const fixCard=el('section',undefined,'card');
+   const fixCard=el('section',undefined,'exchange-intake-detail');
    fixCard.append(el('h3',`${friendly(selected.code)} (${ccyDisplay(selected.baseCurrency)}/${ccyDisplay(selected.quoteCurrency)}) fixings`));
    const fixHost=el('div');
    if(!selected.fixings.length){
-    fixHost.append(el('p','No fixings recorded for this FX curve in the selected knowledge view.'));
+    fixHost.append(el('p','No fixings recorded for this FX curve in the selected knowledge view.','exchange-intake-empty'));
    }else{
     renderDataGrid(fixHost,'fx-fixings-grid','fx',
      ['Anchor time','Published time','Known time','Value','Source event','Revision'],
@@ -484,7 +475,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    fixCard.append(fixHost);
 
    if(ws.permissions.canImportFixings){
-    const form=el('div',undefined,'fx-form-grid');
+    const form=el('div',undefined,'exchange-intake-fields');
     const {label:anchorLbl,control:anchorCtl}=makeZonedField('Anchor time','fixing-anchor');
     const {label:pubLbl,control:pubCtl}=makeZonedField('Published time','fixing-published');
     const valIn=el('input'); valIn.type='text'; valIn.inputMode='decimal'; valIn.dataset.fx='fixing-value';
@@ -493,10 +484,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     const corrSel=el('select'); corrSel.dataset.fx='fixing-corrects';
     corrSel.add(new Option('New fixing',''));
     for(const f of selected.fixings)corrSel.add(new Option(`${f.sourceEventId} (${f.value})`,f.observationId));
-    form.append(anchorLbl,pubLbl);
-    for(const [lbl,ctrl] of [['Fixing rate',valIn],['Source event reference',evIn],['Source revision',revIn],['Corrects prior fixing',corrSel]] as const){
-     const f=el('label',lbl); f.append(ctrl); form.append(f);
-    }
+    form.append(anchorLbl,pubLbl,field('Fixing rate',valIn),field('Source event reference',evIn),field('Source revision',revIn),field('Corrects prior fixing',corrSel));
     const btn=el('button','Record FX fixing'); btn.type='button'; btn.dataset.fx='fixing-save';
     btn.onclick=()=>void o.act(async()=>{
      const version=epoch;
@@ -519,20 +507,18 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
       throw error;
      }
     });
-    fixCard.append(el('h4','Record fixing release'),form,btn);
+    fixCard.append(el('h4','Record fixing release'),form,actions(btn));
    }
-   wrap.append(fixCard);
+   body.append(fixCard);
   }
-  body.append(wrap);
  }
 
  function renderDefaultsTab(ws:FxWorkspacePayload){
-  const wrap=el('div',undefined,'fx-tab-stack');
-  const card=el('section',undefined,'card');
-  card.append(el('h3','Currency discount curve defaults'));
+  const card=el('section',undefined,'exchange-intake-table');
+  card.append(el('h4','Currency discount curve defaults'));
   const gridHost=el('div');
   if(!ws.currencyDiscountDefaults.length){
-   gridHost.append(el('p','No currency discount defaults configured in this knowledge view.'));
+   gridHost.append(el('p','No currency discount defaults configured in this knowledge view.','exchange-intake-empty'));
   }else{
    renderDataGrid(gridHost,'fx-discount-defaults-grid','fx',
     ['Currency','Discount rate curve','Effective time','Known time','Status'],
@@ -545,12 +531,12 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
     ]),[],o.busy,{keys:['currency','curve','effectiveAt','knownAt','status'],rowKeys:ws.currencyDiscountDefaults.map(d=>d.id),layout:layout('fx-discount-defaults-grid'),onLayout:v=>{layouts['fx-discount-defaults-grid']=v;}});
   }
   card.append(gridHost);
-  wrap.append(card);
+  body.append(card);
 
   if(ws.permissions.canSealDefaults){
-   const formCard=el('section',undefined,'card');
-   formCard.append(el('h3','Set currency discount default'));
-   const form=el('div',undefined,'fx-form-grid');
+   const formCard=el('section',undefined,'exchange-intake-form');
+   formCard.append(el('h4','Set currency discount default'));
+   const form=el('div',undefined,'exchange-intake-fields');
    const ccySel=el('select'); ccySel.dataset.fx='default-ccy'; fillCurrencySelect(ccySel,ws.currencies[0]?.code);
    const curveSel=el('select'); curveSel.dataset.fx='default-curve';
    function syncRateCurves(){
@@ -562,10 +548,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
    ccySel.onchange=syncRateCurves;
    syncRateCurves();
    const {label:effLbl,control:effCtl}=makeZonedField('Effective time','default-effective');
-   for(const [lbl,ctrl] of [['Currency',ccySel],['Discount rate curve',curveSel]] as const){
-    const f=el('label',lbl); f.append(ctrl); form.append(f);
-   }
-   form.append(effLbl);
+   form.append(field('Currency',ccySel),field('Discount rate curve',curveSel),effLbl);
    const saveBtn=el('button','Save discount default'); saveBtn.type='button'; saveBtn.dataset.fx='default-save';
    saveBtn.onclick=()=>void o.act(async()=>{
     const version=epoch;
@@ -586,45 +569,41 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      throw error;
     }
    });
-   formCard.append(form,saveBtn);
-   wrap.append(formCard);
+   formCard.append(form,actions(saveBtn));
+   body.append(formCard);
   }
-  body.append(wrap);
  }
 
  function renderDatedCashTab(ws:FxWorkspacePayload){
-  const wrap=el('div',undefined,'fx-tab-stack');
-  const card=el('section',undefined,'card');
-  card.append(el('h3','Dated cash FX projection'),
-   el('p','Projects future nominal cash at payment-date FX forward rates alongside immediate spot-translated current PV. Future nominal cash is never mixed with spot-translated current PV.'));
-  const controls=el('div',undefined,'fx-form-grid');
+  const card=el('section',undefined,'exchange-intake-form');
+  card.append(el('h4','Dated cash FX projection'),
+   el('p','Projects future nominal cash at payment-date FX forward rates alongside immediate spot-translated current PV. Future nominal cash is never mixed with spot-translated current PV.','exchange-intake-note'));
+  const controls=el('div',undefined,'exchange-intake-fields');
   const tblSel=el('select'); tblSel.dataset.fx='cash-table';
   if(!ws.fxTables.length)tblSel.add(new Option('No FX tables available',''));
   else for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
   const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy,ws.currencies[0]?.code);
-  for(const [lbl,ctrl] of [['FX table',tblSel],['Reporting currency',repCcy]] as const){
-   const f=el('label',lbl); f.append(ctrl); controls.append(f);
-  }
-  const itemsHost=el('div',undefined,'fx-rate-rows');
+  controls.append(field('FX table',tblSel),field('Reporting currency',repCcy));
+  const itemsHost=el('div',undefined,'fx-stack');
   type ItemRow={id:HTMLInputElement;amount:HTMLInputElement;ccy:HTMLSelectElement;date:HTMLInputElement};
   const items:ItemRow[]=[];
   function addItem(){
-   const row=el('div',undefined,'fx-rate-row');
+   const row=el('div',undefined,'exchange-intake-fields fx-rate-row');
    const id=el('input'); id.type='text'; id.value=`Cash-${items.length+1}`;
-   const amount=el('input'); amount.type='text'; amount.inputMode='decimal'; amount.placeholder='Amount';
+   const amount=el('input'); amount.type='text'; amount.inputMode='decimal';
    const ccy=el('select'); fillCurrencySelect(ccy,ws.currencies[1]?.code??ws.currencies[0]?.code);
    const date=el('input'); date.type='date'; date.value=ws.context.effectiveOn;
    const del=el('button','Remove','secondary'); del.type='button';
    const ref:ItemRow={id,amount,ccy,date};
    del.onclick=()=>{const i=items.indexOf(ref);if(i>=0)items.splice(i,1);row.remove();};
-   row.append(id,amount,ccy,date,del);
+   row.append(field('Item',id),field('Amount',amount),field('Currency',ccy),field('Payment date',date),del);
    items.push(ref);
    itemsHost.append(row);
   }
   addItem();
   const addBtn=el('button','Add cash item','secondary'); addBtn.type='button'; addBtn.onclick=()=>addItem();
   const runBtn=el('button','Project dated cash'); runBtn.type='button'; runBtn.dataset.fx='cash-run';
-  const outHost=el('div'); outHost.dataset.fx='cash-output';
+  const outHost=el('div',undefined,'fx-stack'); outHost.dataset.fx='cash-output';
   const chosenPaths=new Map<string,ConvertLeg[]>();
   tblSel.onchange=()=>{chosenPaths.clear();outHost.replaceChildren();};
   repCcy.onchange=()=>{chosenPaths.clear();outHost.replaceChildren();};
@@ -656,9 +635,9 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
      }
     }
     if(ambiguous.length){
-     outHost.replaceChildren(el('p','Multiple triangulation paths exist for dated cash currencies. Select the exact path for each currency:'));
+     outHost.replaceChildren(el('p','Multiple triangulation paths exist for dated cash currencies. Select the exact path for each currency:','exchange-intake-note'));
      for(const entry of ambiguous){
-      const group=el('div',undefined,'fx-path-choice');
+      const group=actions();
       group.append(el('strong',`${ccyDisplay(entry.currencyCode)} → ${ccyDisplay(repCcy.value)}: `));
       for(const candidate of entry.suggestedPaths){
        const label=candidate.legs.map(l=>`${ccyDisplay(l.baseCurrency)}/${ccyDisplay(l.quoteCurrency)}${l.inverse?' (inverse)':''}`).join(' → ');
@@ -695,9 +674,8 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   }
   runBtn.onclick=()=>void o.act(runDatedCash);
 
-  card.append(controls,itemsHost,addBtn,runBtn,outHost);
-  wrap.append(card);
-  body.append(wrap);
+  card.append(controls,itemsHost,actions(addBtn),actions(runBtn),outHost);
+  body.append(card);
  }
 
  async function load(){
