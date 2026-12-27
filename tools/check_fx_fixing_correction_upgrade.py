@@ -25,12 +25,12 @@ Query = Callable[[str], str]
 
 
 def _record(
-    query: Query, manifest: dict[str, Any], body: dict[str, Any]
+    query: Query, manifest: dict[str, Any], body: dict[str, Any], person: str = "editor"
 ) -> dict[str, Any]:
-    """Record a fixing release as the demo editor, as the FX markets page does."""
+    """Record a fixing release as a demo person, by default the editor, as the FX markets page does."""
     catalog = manifest["catalogId"]
     issue = (
-        f"security.issue_context('{manifest.get('identityIssuer', 'https://preview.invalid')}','editor',"
+        f"security.issue_context('{manifest.get('identityIssuer', 'https://preview.invalid')}','{person}',"
         f"'human_interactive','{manifest['tenantId']}','{manifest['workspaceId']}',NULL,'preview_runtime',120)"
     )
     lines = query(
@@ -65,6 +65,41 @@ def _release(
         "sourceRevisionId": revision,
         "correctsObservationId": corrects,
     }
+
+
+def _listed(
+    query: Query, manifest: dict[str, Any], cutoff: str | None = None
+) -> list[tuple[str, str, str]]:
+    """The synthetic pair's fixings an authorized reader is told, latest first, as (observation, value, known at).
+
+    Args:
+        query: Runs SQL as the database owner.
+        manifest: The preview manifest.
+        cutoff: The knowledge cutoff of the read; current knowledge when omitted.
+    """
+    catalog, day = manifest["catalogId"], manifest["frames"][-1]["at"][:10]
+    at = "NULL" if cutoff is None else f"'{cutoff}'::timestamptz"
+    issue = (
+        f"security.issue_context('{manifest.get('identityIssuer', 'https://preview.invalid')}','viewer',"
+        f"'human_interactive','{manifest['tenantId']}','{manifest['workspaceId']}',NULL,'preview_runtime',120)"
+    )
+    lines = query(
+        f"BEGIN;SET LOCAL SESSION AUTHORIZATION preview_authenticator;SELECT {issue} AS token \\gset\n"
+        "SET LOCAL SESSION AUTHORIZATION preview_runtime;SELECT security.use_context(:'token');\n"
+        f"SELECT 'curves='||security.read_fx_curves('{catalog}',security.resolve_operation_context('{catalog}','{day}',{at}))::text;\n"
+        "SELECT security.finish_operation_read();COMMIT;"
+    ).splitlines()
+    curves = json.loads(
+        next(line for line in lines if line.startswith("curves=")).removeprefix(
+            "curves="
+        )
+    )
+    (curve,) = [
+        c
+        for c in curves
+        if c["code"] == CODE and c["definitionRevisionId"] == manifest["revisionId"]
+    ]
+    return [(f["observationId"], f["value"], f["knownAt"]) for f in curve["fixings"]]
 
 
 def _stored(query: Query, catalog: str) -> dict[str, Any]:
@@ -159,14 +194,49 @@ def qualification() -> None:
             "changed": False,
             "requestId": again["requestId"],
         }, again
+        # A second correction restores the original value as a third revision of the same release.
+        restored = _record(
+            query,
+            manifest,
+            _release(manifest, str(uuid4()), "3", "1.3", corrected["observationId"]),
+        )
+        assert restored["changed"] is True and restored["value"] == "1.3", restored
+        assert restored["correctsObservationId"] == corrected["observationId"]
+        assert restored["firstObservationId"] == outcome["observationId"], restored
+        ids = [
+            restored["observationId"],
+            corrected["observationId"],
+            outcome["observationId"],
+        ]
+        current = _listed(query, manifest)
+        assert [(i, v) for i, v, _ in current] == list(zip(ids, ["1.3", "1.31", "1.3"]))
+        # Each revision's knowledge cutoff sees it and the earlier ones, and the original release throughout.
+        known = {i: k for i, _, k in current}
+        for count, observation in ((1, ids[2]), (2, ids[1]), (3, ids[0])):
+            seen = _listed(query, manifest, known[observation])
+            assert seen == current[-count:], (observation, seen)
+        # A person who may not import observations is refused, and records nothing.
+        refused(
+            lambda: _record(
+                query,
+                manifest,
+                _release(
+                    manifest, str(uuid4()), "4", "1.32", restored["observationId"]
+                ),
+                person="viewer",
+            ),
+            "fx_denied",
+        )
         stored = _stored(query, catalog)
-        assert len(stored["observations"]) == 2 and len(stored["releases"]) == 2, stored
+        assert len(stored["observations"]) == 3 and len(stored["releases"]) == 3, stored
         print(
             "PASS 0574 D541 populated upgrade: a fixing release recorded before the migration, whose correction the "
             "migration's predecessor refused, keeps its observation, release and command receipt; the function keeps "
             "its owner, grants and settings, and a locally changed one is refused; the retried first request returns "
             "its first outcome, the correction is a new revision of the same release, and recording it again under "
-            "another request returns it unchanged",
+            "another request returns it unchanged; a second correction back to the original value is a third revision, "
+            "each revision's knowledge cutoff sees exactly it and the earlier ones with the original release unchanged, "
+            "and a person who may not import observations is refused",
             flush=True,
         )
 

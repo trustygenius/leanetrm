@@ -223,6 +223,22 @@ check's preview holds; the page test fills every table with its supplied read.
 
 ## FX fixing corrections and the FX markets page (`public/fx-fixing-corrections`)
 
+Migration safety follow-up on 27 December 2026, on branch
+`public/fx-fixing-review-checks` over `master` at `9c79de8b` (pending review
+and merge). The FX workspace check ran migration 0574's guard step on any file
+whose name began `0574_`, and nothing failed if it never ran; it now runs on
+`0574_fx_fixing_corrections.sql` by name and fails if the check never reaches
+that file. The populated upgrade check also corrects the release back to its
+original value, reads the fixings at each revision's knowledge cutoff, and has a
+person without the import permission refused at the database.
+
+| Check | Result |
+|---|---|
+| Populated upgrade over migration 0574 (`tools/check_fx_fixing_correction_upgrade.py`) | Exit 0. After the correction to 1.31, a second correction back to 1.3 is a third revision with the first release's identity; reads at the first, second and third revisions' knowledge cutoffs list one, two and three revisions, latest first, the first release unchanged in each; the viewer's write is refused `fx_denied` and adds no row. |
+| FX workspace check (`tools/run_preview.py --check --fx-workspace-check`) | Exit 0, 107 `PASS` lines, including migration 0574's guard step. |
+| The same with the guard step pointed at a file name that does not exist | Failed as intended after the migrations: "The FX workspace check never reached 0574_fx_fixing_corrections.sql, whose guard it checks." |
+| Pinned ruff and ty (`uv run --locked`) | The check file passes `ruff check`, `ruff format --check` and `ty check` in full; the changed lines of `tools/run_preview.py` report nothing. |
+
 Migration safety review on 26 December 2026, on `master` at `6ba20b2b`. The
 0574 function body differs from 0520's only in the renamed variable, and the
 guard's digest is that of the 0520 body. No other migration changes the

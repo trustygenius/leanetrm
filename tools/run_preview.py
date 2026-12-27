@@ -711,6 +711,7 @@ def main():
         swing_successors=[]
         operating_predecessors=None
         curve_risk_chain = []
+        fx_fixing_guarded = False
         for migration in start_cluster(
             data,
             ROOT / "db/bootstrap.sql",
@@ -751,7 +752,10 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_assistant_page_upgrade
                 check_assistant_page_upgrade(query,migration,number='0415',guard='assistant_page_identity_upgrade',
                                              signatures=('assistant.is_prompt_page(text)',))
-            if args.fx_workspace_check and migration.name.startswith("0574_"):
+            if (
+                args.fx_workspace_check
+                and migration.name == "0574_fx_fixing_corrections.sql"
+            ):
                 from check_fact_anchor_upgrade import (
                     run_checks as check_fx_fixing_upgrade,
                 )
@@ -763,6 +767,7 @@ def main():
                     guard="fx_fixing_upgrade",
                     signatures=("security.record_fx_fixing(uuid,jsonb)",),
                 )
+                fx_fixing_guarded = True
             if args.gas_swing_check and migration.name[:4] in ('0403','0404','0405'):
                 swing_chain.append(migration)
                 continue
@@ -1097,6 +1102,10 @@ def main():
                 from check_publication_resolution_upgrade import run_checks as check_publication_resolution_upgrade
                 check_publication_resolution_upgrade(query,migration)
             query(migration.read_text())
+        if args.fx_workspace_check and not fx_fixing_guarded:
+            raise RuntimeError(
+                "The FX workspace check never reached 0574_fx_fixing_corrections.sql, whose guard it checks."
+            )
         from native_read_transport import NativeReadTransport
         native_inputs=temporary/'native-read-inputs.json'
         transport=NativeReadTransport(native_inputs)
