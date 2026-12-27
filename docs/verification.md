@@ -1,5 +1,133 @@
 # Local verification and continuous integration
 
+## A person's default reporting currency and FX table (D644, `public/reporting-fx-default` branch)
+
+Rebuilt on 27 December 2026 as one commit on `master` at `5bbf8542`, then rebased without conflict onto `c5ac8510`, which adds FX fixing upgrade checks only (pending
+review and merge). The earlier records below name the decision D644 and its
+migration 0575 (D612 and 0557 on the fork). The rebuild keeps master's FX
+markets layout: the dated cash calculator now starts on the person's default or
+on nothing, and the master page test that relied on the old preselection
+chooses the table and currency instead. The FX workspace check runs the FX
+markets browser suite, records the desk FX table, then runs the
+reporting-default suite. That flow now waits for the page rather than the curve
+list, which the page shown after the other suite does not draw.
+
+The rebuild also fixes a lost-reply defect in the profile's save. A save whose
+reply was lost (a `503` or a dropped connection) left the page holding the
+default as it was read, so a later clear, or a return to that default, matched
+it and was never sent, and the server kept the unconfirmed choice. After an
+unknown outcome, or a save that lands after the profile was read again, the page
+now treats the saved default as unknown and sends any next choice. Each save
+carries a `requestId`: `presentation.reporting_fx_choice_requests` keeps the
+first outcome, a retried request receives it and saves nothing, and the same
+identity with another choice is refused `409` (D238). An independent
+adversarial review of the change found nothing blocking. Two findings were
+fixed: the save accepted a table on reference data that no sealed market
+definition known now uses, which no view lists, and the page could hold a stale
+default after a save that landed behind a profile read. Two nits were fixed
+too.
+
+| Check | Result |
+|---|---|
+| Page tests, written first and seen to fail (`tests/reporting-fx-default-browser.test.mjs`) | The lost-reply test and the request-identity test failed on the rebuilt page before the fix; the reload test failed with its fix removed. Then 12 of 12. |
+| FX workspace HTTP check over the unchanged server | Failed as intended: `fx/reporting-default: expected 200, got 400` for a request with a `requestId`. |
+| FX workspace check with its browser flows (`tools/run_preview.py --check --fx-workspace-check --browser-check`) | Exit 0, 170 `PASS` lines: 48 FX markets and 14 reporting-default browser checks. Over HTTP, a retried request returns its first outcome and saves nothing, also after a later clear; its identity with another choice is refused `409`; a nil or missing identity is refused and records no outcome. |
+| Page tests of the three affected files, `npx tsc --noEmit`, `npm run build` | 95 of 95 (FX workspace, P&L view, reporting default); type check and build pass. |
+| Web client, whole suite (`node --test --test-concurrency=1 tests/*.test.mjs`), before the review fixes | 3,234 tests: 3,224 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that fail on `master` here too. The review fixes changed only the profile's save and its tests, re-run above. |
+| `tests/test_check_all.py`, `tests/test_documentation_check.py`; frozen migrations; module boundaries | Pass; 575 contiguous migration files. |
+| Pinned ruff and ty (`uv run --locked`) | `tools/reporting_default_fixture.py` passes in full; nothing on the changed lines of the other Python files. |
+
+Not run: `tools/check_all.py` as a whole (it requires Node `24.22.0`). No check
+replays a request after the person's `ReadMarketData` is revoked or after the
+authority deadline, or sends two requests with one identity at once; the code
+refuses the first two before it reads the receipt and serialises the third.
+
+Verified on 17 December 2026 on `claude/reporting-fx-default`, the source branch
+on the public fork before consolidation (stacked on `claude/fx-date-basis-rate`,
+over that fork's `master` at `1a9571f8`), on Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK
+`10.0.402`, Node `24.22.0` and Python `3.13.18`, against isolated disposable
+PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+Each check was written first and seen to fail. The HTTP check failed before the
+route existed (`fx/reporting-default: expected 200, got 404`). Before the page
+code, 10 of the 12 tests of `tests/reporting-fx-default-browser.test.mjs` and
+`tests/fx-workspace-browser.test.mjs` failed, the two that passed being earlier
+FX workspace tests, and the six new tests of `tests/pnl-view-browser.test.mjs`
+failed among its 62. The gate test failed until `tools/check_all.py` ran the FX
+workspace check with its browser flow.
+
+An independent adversarial review found the migration, its two functions and
+the route sound, and three defects in the Trading P&L form. After a change of
+Risk scope the closed Advanced settings line still named the earlier reporting
+currency over a cleared form, and the form was not read again. A view that lists
+no FX table said nothing about a saved default. A change of the form's current
+date did not read the FX tables of that date. A page test reproduced each before
+its fix. The review also found that a default save that failed after the display
+preferences were saved left the page showing the earlier preferences, that an
+outcome the server did not confirm was reported as a refusal, that the fields
+set a disabled state the application does not keep, one wrong sentence in D644,
+and gaps in the HTTP check. The save now refreshes the page before it reports
+the failure, an unconfirmed outcome says so and can be sent again, the fields
+offer a single choice with the reason, and the HTTP check gained the refusals
+listed below. The review's suggestion to refuse the route to API tokens was not
+adopted: the function requires a person acting for themselves, as the other
+presentation-state functions do.
+
+A second independent read, of the page code changed after the review, found two
+more defects in the Trading P&L form, both reproduced against it. A read of the
+FX tables that failed, on a change of the current date or of the saved default,
+hid the fields and left the next run in native currencies, without a word and
+with an earlier translated result still on screen. And the reads were not
+ordered: one that arrived after a later read, or after a change of scope, could
+replace what the later one showed, so that the form started on a default the
+person had just cleared, or showed one while a run would send none. Five page
+tests reproduced these before the fix. Only the newest read is now shown. A read
+refused to the person leaves reports in native currencies and says so; any other
+failure leaves the reporting currency unknown, the closed line says so, and Run
+reads the FX tables again and stops, as it now also does when pressed before the
+form's first read. A run pressed after a change of scope and before the form is
+read again used to run in native currencies; it now reads the FX tables and
+stops, and the test that stated the earlier behaviour states this one. The read
+also found that a currency chosen on the page, in a view that lists no FX table,
+was reported as the default's gap; the form now says the view lists none. Two
+findings were left: the FX markets page's controls stay enabled while another
+action runs, which the page has always done and which had no effect while the
+page was never shown; and the profile save that fails after the display
+preferences were saved is still tested by no check.
+
+A recording of the flow then showed the FX markets page blank under two of its
+captions while every check passed. The checks read the page's elements, and no
+code showed the section they are drawn into, on `master` as well. A check that
+the page displays the calculator was added to the flow and failed
+(`FAIL the FX markets page shows the dated cash FX calculator`). The page's
+section is now shown with its page, and the recording shows the calculator on
+the default and, after the default is cleared, asking for both.
+
+| Check | Result |
+|---|---|
+| FX workspace against PostgreSQL 19 with its browser flow (`tools/run_preview.py --fx-workspace-check --browser-check`) | Exit 0, 116 `PASS` lines: 102 over HTTP and the flow's 14 in the browser. Over HTTP each person saves, replaces and clears their own default; the FX workspace states it with the newest table revision known at its cutoff, or that the table is not known there; the saved choice saved again changes nothing; an unknown table, an undefined currency, a half-stated choice, a request that omits a member or adds one, a person without market data access and an agent under a delegation are refused and leave it as it was; and with a default saved, a blotter read that names no selection stays native. In the browser, as the risk analyst: Trading P&L starts in native currencies; saving the default in the profile moves the open form to it on the table's newest revision, and the closed Advanced settings line says so; a choice made on the page stands over it; Restore offered values and a change of Risk scope return to it; the FX markets page displays the dated cash calculator, which starts on the same default; a reloaded page starts on it; and with the default cleared both forms are back to no reporting currency. |
+| Page tests of the three affected files (`tests/reporting-fx-default-browser.test.mjs`, `tests/pnl-view-browser.test.mjs`, `tests/fx-workspace-browser.test.mjs`) | 85 of 85. The profile lists each currency and each FX table once and starts on no default; saving sends the currency and the table, and saving without a change sends nothing; a default the view cannot offer is named and stays saved; a refusal is reported as given and an unconfirmed save can be sent again. Trading P&L with no default sends no FX selection; with one it starts on it, says so while Advanced settings is closed and sends it as its own selection; the default follows its table to the newest revision each read lists until the person chooses; a choice made on the page is not handed to the next person; a date that lists no FX table hides the fields, says why and keeps a choice made on the page; a failed read of the FX tables leaves the reporting currency unknown and Run reads them again instead of running in native currencies, while a refusal means native currencies, stated; a read that arrives after a later one, or after a change of scope, changes nothing. The dated cash calculator starts on the default, and asks for both without one. |
+| Single removals of behaviour from the page code, each built and run against the page tests | 36 removals. In the first 17, two passed every test: the dated cash note clearing after a choice, and an unavailable default still starting the calculator. Both tests were tightened and then failed on the removal. A third, the profile telling the open page that the default changed, is outside the page tests and is covered by the flow below. In the 7 after the review, one passed: clearing a choice made on the page when a date lists no FX table. That clearing was the worse behaviour and was removed; a new test states that the choice is kept, and 3 removals around it each failed that test. In the 9 after the second read, one passed: a failed read arriving after a later successful one. A test was added and then failed on it. |
+| Two removals run through the recorded flow | Both failed the flow. Without the profile telling the open page, the wait for the closed line to end in "your default" timed out. Without the read after a change of Risk scope, the wait for the reporting currency field timed out. |
+| Web client, whole suite (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3,041 tests: 3,031 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that also fail on an unmodified checkout of `1a9571f8` here. Run on the final tree, after the fixes from the second read. The three Risk workspace test files that mount the Trading P&L form pass with it. |
+| Feature video recorder (`tools/record_feature_video.py --flow reporting-default`) | Exit 0 after the FX markets page fix and before the fixes from the second read, which the FX workspace check's run of the same flow covers: the flow's 14 checks passed, a 50 second recording with nine captions. Frames under each caption were read: the profile fields, the closed and open Trading P&L form on "EUR with Desk FX rates (Rev 2), your default", and the dated cash calculator with and without a default. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`) | 491 tests, `OK`, run before the last two rounds of page fixes, which changed no Python. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Both exit 0; the second verified 546 contiguous migration files. |
+| Pinned ruff and ty (`uv run --locked`) | `tools/reporting_default_fixture.py` passes `ruff check`, `ruff format --check` and `ty check` in full. No finding on the changed lines of `tools/check_fx_workspace.py`, `tools/record_feature_video.py`, `tools/run_preview.py`, `tools/check_all.py` and `tests/test_check_all.py`, and no format difference in them. |
+
+Not run: `tools/check_all.py` as a whole. No check exercises, over HTTP, a
+default whose currency the view does not define; a second workspace or tenant;
+or a default save that fails after the display preferences were saved, whose new
+order of refresh and report is covered by no test. The refusals added to the
+HTTP check after the review assert behaviour that already existed and were not
+seen to fail. The flow reaches the forms' fields and runs no report. On the FX
+markets page it reaches the dated cash calculator alone: the page's other tabs,
+which nobody could see in the application before this change, have page tests
+against supplied reads and no browser check in the application. Their own
+classes have no style rules, so the tab strip does not show which tab is
+selected, and the table form is still not offered.
+
 ## Endpoint FX rate on the discount timing of the value (D643, `public/fx-date-basis-rate` branch)
 
 Extended on 26 December 2026, on the same base, to the Blotter's

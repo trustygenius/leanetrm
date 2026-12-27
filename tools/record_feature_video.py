@@ -263,6 +263,17 @@ def fake_provider() -> Generator[ProviderOptions]:
         trap.close()
 
 
+def reporting_default_step(
+    flow: str, manifest: dict[str, object]
+) -> Callable[[str], None] | None:
+    """Return the step that records the FX table the reporting-default flow starts from."""
+    if flow != "reporting-default":
+        return None
+    from reporting_default_fixture import record_desk_table
+
+    return lambda url: record_desk_table(url, manifest)
+
+
 def capture(args: argparse.Namespace, output: Path) -> None:
     """Build current assets and run the shared flow against newly owned resources."""
     from check_gas_storage_activity_browser import (
@@ -294,6 +305,11 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         from check_fx_workspace import fixture as fx_fixture_factory
 
         fixture_factory = fx_fixture_factory
+    elif args.flow == "reporting-default":
+        # The standard fixture has one currency; this flow shows a second.
+        from reporting_default_fixture import fixture as fx_fixture_factory
+
+        fixture_factory = fx_fixture_factory
     elif args.flow == "gas-storage-activity":
         fixture_factory = storage_activity_fixture
 
@@ -323,6 +339,7 @@ def capture(args: argparse.Namespace, output: Path) -> None:
             if args.flow == "gas-storage-activity":
                 grant_storage_activity(query)
             curve_sources, prepare = iso_flow_fixture(args.flow, query, manifest)
+            prepare = prepare or reporting_default_step(args.flow, manifest)
             query(
                 catalogue_fixture(
                     manifest, "https://preview.invalid", curve_sources=curve_sources

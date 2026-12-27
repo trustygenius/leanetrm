@@ -1151,7 +1151,7 @@ def run_checks(
     preview_check('publication ingestion and contract pricing authoring', [*preview, '--price-authoring-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('persisted exchange settlement intake, native observation promotion and clearing reconciliation', [*preview, '--exchange-intake-check', '--browser-check', '--browser', str(browser)], suite='portfolio')
     preview_check(
-        "FX Markets workspace, conversion, dated cash, blotter reporting and FX risk",
+        "FX Markets workspace, conversion, dated cash, blotter reporting, FX risk and a person's default reporting currency in the browser",
         [
             *preview,
             "--fx-workspace-check",

@@ -4,6 +4,7 @@ import {PendingCommand,actorTransport,type RequestCommand} from './pending-comma
 import {zonedInput} from './user-time.js';
 import {drawReport} from './pnl-report.js';
 import {reportVersion,type Report} from './pnl-model.js';
+import {reportingDefaultGap,reportingDefaultNote,reportingDefaultStart,type OfferedReportingDefault} from './reporting-fx-default.js';
 
 type ClockChoice={code:string;kind:string;fixedOffsetSeconds:number|null;ianaZone:string|null;tzdbVersion:string|null};
 // The price bump of the opening estimates and the agreement they must reach, as a request states them.
@@ -47,7 +48,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  const advanced=node('details'),selection=node('summary'),bumpFields=node('div'),basis=node('select'),steps=node('select'),ticks=node('input'),absolute=node('input'),deltaAgreement=node('input'),gammaAgreement=node('input'),
   agreements=[absolute,deltaAgreement,gammaAgreement],ticksName=node('label','Trading ticks'),volDynamics=node('select'),volDynamicsField=node('label','Option volatility attribution'),
   fxCurrency=node('select'),fxCurrencyField=node('label','Reporting currency'),fxTable=node('select'),fxTableField=node('label','FX table'),
-  offer=node('button','Restore offered values');
+  fxDefault=node('p'),offer=node('button','Restore offered values');
  const rateMode=node('select'),rateBump=node('input'),rateAbsolute=node('input'),rateRelative=node('input');
  rateMode.append(new Option('Keep rate effects in residual',''),new Option('Parallel yield-curve rho','parallel'));
  for(const input of [rateBump,rateAbsolute,rateRelative])input.inputMode='decimal';
@@ -65,13 +66,19 @@ export function setupPnlView(host:HTMLElement,o:Options){
  }
  bumpFields.append(offer);
  advanced.append(selection,node('p','How far each price is moved to estimate delta and gamma, and how closely the estimates at half, full and double that move must agree to be used. '+
-  'A pricing model may declare a price step: the smallest price move it resolves.'),bumpFields);
+  'A pricing model may declare a price step: the smallest price move it resolves.'),bumpFields,fxDefault);
+ fxDefault.className='field-help pnl-fx-default';fxDefault.hidden=true;
  // The cutoff reads as local time. Untouched, it stays the exact instant it was given; edited, the backend resolves it.
  const knownAt=zonedInput(known,o.zone,o.api),priorKnownAt=zonedInput(priorKnown,o.zone,o.api);
  const result=node('div'),library=node('details'),libraryBody=node('div');library.append(node('summary','Saved P&L reports'),libraryBody);library.className='pnl-library';
  host.classList.add('pnl-view');host.replaceChildren(title,controls,advanced,note,result,library);
- let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,listed:Frame[]=[];
- let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string}}|undefined;
+ let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,fxChosen=false,listed:Frame[]=[];
+ let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string};reportingDefault?:OfferedReportingDefault}|undefined;
+ // The person's saved default as the last FX read stated it, kept also where that read lists nothing to choose from.
+ let fxOffered:OfferedReportingDefault|undefined;
+ // What the form knows of the FX tables of its view: not read yet, read, refused to the person (reports here are in native
+ // currencies), or unknown after a failed read. Only the newest read counts: a read that arrives after a later one is dropped.
+ let fxState:'unread'|'read'|'refused'|'unknown'='unread',fxRead=0,fxApplied=0;
  const pending=new PendingCommand(refused);
  const transport=actorTransport<RequestCommand>(()=>'openetrm-pnl-save:'+o.identity(),()=>sessionStorage);
  function restore(){
@@ -164,8 +171,13 @@ export function setupPnlView(host:HTMLElement,o:Options){
   steps.parentElement!.hidden=!byStep;ticksName.firstChild!.textContent=byStep?'Trading ticks · where no model declares a step':'Trading ticks';
   ticksName.hidden=basis.value==='configured';
   const volLabel=volDynamics.value?` · option vol: ${volDynamics.selectedOptions[0]?.textContent??volDynamics.value}`:'';
+  // The reporting currency is part of what will be sent, so it is named here too, with whether it is the person's saved default.
+  const gap=fxGap();
+  const fxLabel=fxCatalog&&fxCurrency.value?` · reporting currency ${fxCatalog.currencies.find(c=>c.code===fxCurrency.value)?.displayCode??''} `+
+   (fxTable.value?`with ${fxTable.selectedOptions[0]?.textContent??''}${fxChosen?'':', your default'}`:'with no FX table chosen'):
+   fxState==='unknown'?` · reporting currency not known: ${gap}`:gap?` · native currencies only: ${gap}`:'';
   selection.textContent=policies?(basis.value==='configured'?'Configured curve settings':'Advanced override · price bump of '+(byStep?`${count(steps.value,'price step')} where a model declares one, otherwise `:'')+count(ticks.value,'tick'))+
-   ` · agreement within ${absolute.value.trim()} + ${deltaAgreement.value.trim()} of a delta, ${gammaAgreement.value.trim()} of a gamma${volLabel}`:'Advanced settings';
+   ` · agreement within ${absolute.value.trim()} + ${deltaAgreement.value.trim()} of a delta, ${gammaAgreement.value.trim()} of a gamma${volLabel}${fxLabel}`:'Advanced settings';
  }
  // Until the person changes it, the selection is what the backend offers. Its bounds are the backend's.
  function offerBump(){
@@ -195,31 +207,62 @@ export function setupPnlView(host:HTMLElement,o:Options){
   volDynamicsField.hidden=!volChoices.length;
   volDynamics.replaceChildren(new Option('Price Greeks only (held IV)',''),...volChoices.map(d=>new Option(d.label,d.id)));
   volDynamics.value=volChoices.some(d=>d.id===selectedDynamics)?selectedDynamics:'';
-  await loadFxCatalog(version);
+  await loadFxCatalog();
   describeBump();
  }
- async function loadFxCatalog(version:number,cutoffOverride?:string){
-  try{
-   const params=new URLSearchParams();
-   const snap=closing.value||o.selected();
-   if(snap)params.set('snapshotId',snap);
-   const cutoff=cutoffOverride||o.knownAt();
-   if(cutoff){params.set('knowledgeMode','at');params.set('knownAt',cutoff);}
-   const qs=params.toString();
-   const ws=await o.api<NonNullable<typeof fxCatalog>>(`fx/workspace${qs?`?${qs}`:''}`);
-   if(!guarded(version)||!ws?.currencies?.length||!ws?.fxTables?.length){fxCatalog=undefined;fxCurrencyField.hidden=true;fxTableField.hidden=true;return;}
-   fxCatalog=ws;
-   const prevCcy=fxCurrency.value,prevTbl=fxTable.value;
-   fxCurrency.replaceChildren(new Option('Native currencies only',''),...ws.currencies.map(c=>new Option(`${c.displayCode} · ${c.name}`,c.code)));
-   fxCurrency.value=ws.currencies.some(c=>c.code===prevCcy)?prevCcy:'';
-   fxTable.replaceChildren(new Option('Choose an FX table…',''),...ws.fxTables.map(t=>new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`)));
-   fxTable.value=ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===prevTbl)?prevTbl:'';
-   fxCurrencyField.hidden=false;
-   fxTableField.hidden=!fxCurrency.value;
-  }catch{
-   if(!guarded(version))return;
-   fxCatalog=undefined;fxCurrencyField.hidden=true;fxTableField.hidden=true;
+ // Reads the FX tables of the form's current date and knowledge cutoff, and says whether this read is the one shown.
+ async function loadFxCatalog(){
+  const read=++fxRead,params=new URLSearchParams();
+  const snap=closing.value||o.selected();
+  if(snap)params.set('snapshotId',snap);
+  const cutoff=o.knownAt();
+  if(cutoff){params.set('knowledgeMode','at');params.set('knownAt',cutoff);}
+  const qs=params.toString();
+  let ws:NonNullable<typeof fxCatalog>;
+  try{ws=await o.api<NonNullable<typeof fxCatalog>>(`fx/workspace${qs?`?${qs}`:''}`);}
+  catch(error){
+   if(read!==fxRead)return false;
+   // A refusal is an answer: the person cannot read FX tables here. Any other failure leaves the reporting currency unknown.
+   const status=(error as {status?:number}).status;
+   fxApplied=read;fxState=status!==undefined&&status<500?'refused':'unknown';fxCatalog=undefined;fxOffered=undefined;fxCurrencyField.hidden=true;startFx();
+   return true;
   }
+  if(read!==fxRead)return false;
+  fxApplied=read;fxState='read';fxOffered=ws?.reportingDefault;
+  // A view that lists no FX table offers no reporting currency, and a run there is in native currencies. A saved default is
+  // still named, with why it is not offered; a choice made on the page is kept for a view that lists it again.
+  if(!ws?.currencies?.length||!ws?.fxTables?.length){fxCatalog=undefined;fxCurrencyField.hidden=true;startFx();return true;}
+  fxCatalog=ws;
+  const prevCcy=fxCurrency.value,prevTbl=fxTable.value;
+  fxCurrency.replaceChildren(new Option('Native currencies only',''),...ws.currencies.map(c=>new Option(`${c.displayCode} · ${c.name}`,c.code)));
+  fxCurrency.value=ws.currencies.some(c=>c.code===prevCcy)?prevCcy:'';
+  fxTable.replaceChildren(new Option('Choose an FX table…',''),...ws.fxTables.map(t=>new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`)));
+  fxTable.value=ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===prevTbl)?prevTbl:'';
+  fxCurrencyField.hidden=false;
+  startFx();
+  return true;
+ }
+ // Why a run here sends no reporting currency, as the end of a sentence; empty where the fields name the one it sends.
+ function fxGap(){
+  if(fxState==='unknown')return 'the FX tables could not be read';
+  if(fxState==='refused')return 'the FX tables cannot be read here';
+  if(fxCatalog&&fxCurrency.value)return '';
+  if(!fxCatalog&&fxChosen&&fxCurrency.value)return 'this view lists no FX table';
+  return reportingDefaultGap(fxOffered);
+ }
+ // What a run sends for the reporting currency, to tell whether a result on screen still matches the form.
+ const fxSent=()=>fxState==='unknown'?'unknown':fxCatalog&&fxCurrency.value?`${fxCurrency.value} ${fxTable.value}`:'';
+ // Until the person chooses, the FX fields show their saved default as this view resolves it: the newest revision of its
+ // table known here, or nothing where it cannot be offered. A choice made on the page stands. The report sends what the fields show.
+ function startFx(){
+  const start=fxCatalog&&!fxChosen?reportingDefaultStart(fxOffered):null;
+  if(fxCatalog&&!fxChosen){fxCurrency.value=start?.currency??'';fxTable.value=start?.table??'';}
+  fxTableField.hidden=!fxCatalog||!fxCurrency.value;
+  fxDefault.textContent=fxState==='unknown'?'The FX tables could not be read, so the reporting currency of this view is not known. Run P&L reads them again first.':
+   fxState==='refused'?'The FX tables cannot be read here, so reports here are in native currencies.':
+   !fxCatalog&&fxChosen&&fxCurrency.value?'This view lists no FX table, so reports here are in native currencies. The reporting currency you chose returns with its table.':
+   reportingDefaultNote(fxOffered,!!start&&!!fxCurrency.value&&!!fxTable.value,!!fxCatalog);
+  fxDefault.hidden=!fxDefault.textContent;
  }
  async function buildFxSelection(version:number,cutoff:string){
   if(!fxCurrency.value||!fxCatalog)return null;
@@ -274,6 +317,11 @@ export function setupPnlView(host:HTMLElement,o:Options){
    // What the backend offers is shown before it is sent: a run pressed before it arrived shows it and stops.
    const unseen=!policies;if(unseen)await loadPolicies();if(!guarded(version))return;
    if(unseen)throw Error('The settings the backend offers are now shown, Advanced settings included. Check them, then run again.');
+   // So is the reporting currency: where the FX tables of this view are not read, or could not be read, they are read first.
+   if(fxApplied!==fxRead||fxState==='unread'||fxState==='unknown'){
+    await loadFxCatalog();if(!guarded(version))return;describeBump();
+    throw Error(fxState==='unknown'?'The FX tables could not be read, so the reporting currency is not known. Try Run P&L again.':'The reporting currency this view offers is now shown. Check it, then run again.');
+   }
    const calendar=clockNeeded()?policies!.clocks.find(c=>c.code===clock.value)??null:null;
    if(clockNeeded()&&!calendar)throw Error('Choose the calendar clock. A working snapshot has no close convention to take it from.');
    const configured=basis.value==='configured',factorBump=configured?null:selectedBump();
@@ -306,21 +354,25 @@ export function setupPnlView(host:HTMLElement,o:Options){
   }catch(error){if(guarded(version))setNote('P&L did not run.');throw error;}
  });
  function inputsChanged(){epoch++;current=undefined;draw();setNote('Inputs changed. Run P&L for this selection.');}
- for(const field of [opening,closing])field.onchange=()=>{chosen=true;askClock();inputsChanged();};
+ for(const field of [opening,closing])field.onchange=()=>{chosen=true;askClock();inputsChanged();if(field===closing)followFxDate();};
+ // The FX tables, and the revision a default resolves to, are those of the current date: a change of it reads them again.
+ function followFxDate(){if(policies)void o.act(async()=>{if(await loadFxCatalog())describeBump();});}
  clock.onchange=inputsChanged;timeMode.onchange=()=>{askClock();inputsChanged();};
  // A repeated local time adds an offset selector beside its input. Either control changes the retained cutoff.
  for(const field of [knownField,priorKnownField])field.addEventListener('change',inputsChanged,true);
  knowledgeMode.onchange=()=>{priorKnownField.hidden=knowledgeMode.value!==originalKnowledge;inputsChanged();};
  for(const field of [basis,steps,ticks,...agreements,rateMode,rateBump,rateAbsolute,rateRelative])field.onchange=()=>{bumpChosen=true;describeBump();inputsChanged();};
  volDynamics.onchange=()=>{describeBump();inputsChanged();};
- fxCurrency.onchange=()=>{fxTableField.hidden=!fxCurrency.value;describeBump();inputsChanged();};
- fxTable.onchange=()=>{describeBump();inputsChanged();};
+ for(const field of [fxCurrency,fxTable])field.onchange=()=>{fxChosen=true;startFx();describeBump();inputsChanged();};
  // A selection is one person's: it is dropped for what the backend offers when they ask, and when another person takes over.
  function forgetBump(){bumpChosen=false;if(policies)offerBump();}
  // So is the clock a person chose for a working snapshot: another person is asked again.
- function forgetSelections(){forgetBump();clock.value='';volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();describeBump();}
- function clearFxCatalog(){fxCatalog=undefined;fxCurrency.value='';fxTable.value='';fxCurrencyField.hidden=true;fxTableField.hidden=true;}
- offer.onclick=()=>{forgetBump();volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;describeBump();inputsChanged();};
+ function forgetSelections(){forgetBump();clock.value='';volDynamics.value='';forgetFx();knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();describeBump();}
+ // The FX fields return to where they start: the person's saved default where this view offers it, otherwise native currencies.
+ function forgetFx(){fxChosen=false;fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;startFx();}
+ // Until the next read the form knows no FX table, and a read still on its way is dropped.
+ function clearFxCatalog(){fxRead++;fxState='unread';fxCatalog=undefined;fxOffered=undefined;fxCurrencyField.hidden=true;forgetFx();}
+ offer.onclick=()=>{forgetBump();volDynamics.value='';forgetFx();describeBump();inputsChanged();};
  describeBump();askClock();
  function refreshFrames(){
   const named=o.convention(),stated=named??'None chosen',before=[opening.value,closing.value];listed=o.frames().slice().sort((a,b)=>a.at.localeCompare(b.at));
@@ -357,7 +409,16 @@ export function setupPnlView(host:HTMLElement,o:Options){
    run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,fxCurrency,fxTable,rateMode,rateBump,rateAbsolute,rateRelative,offer])field.disabled=o.busy();
   },
   // A change of scope or market context. The dates a person chose stay chosen; ones they did not follow the header again.
-  reset(){epoch++;current=undefined;clearFxCatalog();knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},
+  // The FX fields wait for the next read of the form, and until then the closed Advanced settings line names no reporting currency.
+  reset(){epoch++;current=undefined;clearFxCatalog();describeBump();knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},
+  // The person saved another default in their profile. Fields they have not chosen follow it; a result on screen that no
+  // longer matches the fields is cleared for a new run. Before the page's first read there is nothing to move.
+  async reportingDefaultChanged(){
+   if(!policies)return;
+   const before=fxSent();
+   if(!await loadFxCatalog())return;
+   describeBump();if(before!==fxSent())inputsChanged();
+  },
   // The display precision changed: the report on screen is formatted again.
   async refresh(){const version=epoch,shown=current;if(!shown)return;await prepared(shown.report);if(guarded(version)&&current===shown)draw();},
   unconfirmed:()=>!!pending.command,

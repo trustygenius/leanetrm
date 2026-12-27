@@ -69,6 +69,29 @@ date, at a report date" and gives the withheld holding a plain reason. A saved
 report translated under an earlier policy says so. See
 [discount timing of an endpoint value](fx-reporting-design.md#discount-timing-of-an-endpoint-value).
 
+The reporting currency and FX table are chosen under Advanced settings and sent
+with each run; left on "Native currencies only", a run is not translated. A
+person may save a default for both in their profile (D644, implemented on branch
+`public/reporting-fx-default`, pending review and merge). The form then starts
+on that currency and on the newest revision of that table known in the view, and
+the closed Advanced settings line reads, for example, "reporting currency EUR
+with Desk FX EOD (Rev 2), your default". A choice made on the page stands until
+the person presses "Restore offered values", changes the Risk scope or the
+header date, or another person signs in. Changing the current date on the form
+reads the FX tables of that date: unchosen fields follow the default to the
+revision known there, and a chosen revision the date does not list is asked for
+again. Saving a different default in the profile while the page is open moves
+unchosen fields to it and clears a result run under the earlier fields. Choosing "Native currencies only" over a default gives
+a native-currency run. A default the view cannot offer preselects nothing and
+the line says why, also where the view lists no FX table at all. Only the newest
+read of the FX tables is shown. When the FX tables cannot be read for a reason
+other than the person's access, the line reads "reporting currency not known"
+and Run reads them again and stops, so that a run is never sent in native
+currencies by accident; when they are refused to the person, reports are in
+native currencies and the line says so. The run sends what the form shows and
+never reads the saved default. See
+[a person's default reporting selection](fx-reporting-design.md#a-persons-default-reporting-selection).
+
 In a reporting currency (D608), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening
 and through the closing value. The result states that part of gross P&L as the

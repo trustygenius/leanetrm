@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
+from assistant_context import Contexts
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import fixture as preview_fixture
 from preview_fixture import futures_brokers, trade_booking
@@ -164,6 +165,173 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         head, sep, tail = market.rpartition("COMMIT;")
         return head + eur_obs_sql + sep + tail
     return market + eur_obs_sql
+
+
+def check_reporting_default(
+    viewer: PreviewClient,
+    editor: PreviewClient,
+    outsider: PreviewClient,
+    table_id: str,
+    workspace: str,
+    cutoffs: tuple[str, str],
+    contexts: Contexts,
+    catalog: str,
+) -> None:
+    """Verify each person's default reporting currency and FX table (D644).
+
+    The default is the person's own, names a currency and an FX table of the catalog, and is replaced or cleared by a
+    later choice. The FX workspace read states it with the newest revision of the table known in that read's context.
+    Saving the choice already saved changes nothing. A person who cannot read market data, an agent acting under a
+    delegation and a request that does not state both members are refused.
+
+    Args:
+        viewer: A reader of market data, who saves a default.
+        editor: Another person, whose default stays their own.
+        outsider: A person without market data access.
+        table_id: An FX table with two revisions.
+        workspace: The FX workspace read at current knowledge.
+        cutoffs: A knowledge cutoff before the table existed, then one that knows its first revision only.
+        contexts: Binds request contexts in the disposable database, and runs SQL against it.
+        catalog: The market catalog of the table.
+    """
+    query = contexts.query
+
+    def stored() -> list[str]:
+        rows = query(
+            "SELECT currency_code||' '||fx_table_id||' '||chosen_at FROM presentation.reporting_fx_choices ORDER BY 1"
+        )
+        return [row for row in rows.splitlines() if row.strip()]
+
+    def shown(client: PreviewClient, known_at: str | None = None) -> Any:
+        cutoff = (
+            ""
+            if known_at is None
+            else f"&knowledgeMode=at&knownAt={quote(known_at, safe='')}"
+        )
+        return client.call(workspace + cutoff)["reportingDefault"]
+
+    def save(
+        client: PreviewClient, body: dict[str, Any], request: str | None = None
+    ) -> Any:
+        """Save a choice as a new request, or as the request named."""
+        return client.call(
+            "fx/reporting-default", {"requestId": request or str(uuid4()), **body}
+        )
+
+    def receipts() -> int:
+        return int(
+            query("SELECT count(*) FROM presentation.reporting_fx_choice_requests;")
+        )
+
+    assert shown(viewer) is None
+    assert stored() == []
+
+    usd = {"currency": "usd", "tableId": table_id}
+    assert save(viewer, usd) == {"default": usd}
+    assert shown(viewer) == {**usd, "revision": 2, "unavailable": None}
+    assert shown(viewer, cutoffs[1]) == {**usd, "revision": 1, "unavailable": None}
+    assert shown(viewer, cutoffs[0]) == {
+        **usd,
+        "revision": None,
+        "unavailable": "table",
+    }
+    assert shown(editor) is None, "A default is each person's own."
+    first = stored()
+    assert len(first) == 1 and first[0].startswith(f"usd {table_id} "), first
+
+    assert save(viewer, usd) == {"default": usd}
+    assert stored() == first, "Saving the default already saved must change nothing."
+
+    eur = {"currency": "eur", "tableId": table_id}
+    retried = str(uuid4())
+    assert save(viewer, eur, retried) == {"default": eur}
+    replaced = stored()
+    assert len(replaced) == 1 and replaced[0].startswith(f"eur {table_id} "), replaced
+    # A retried request receives its first outcome and changes nothing; its identity cannot name another choice (D238).
+    assert save(viewer, eur, retried) == {"default": eur}
+    assert stored() == replaced
+    conflict = viewer.call(
+        "fx/reporting-default",
+        {"requestId": retried, **usd},
+        expected=409,
+    )
+    assert conflict["code"] == "fx_reporting_default_request_conflict", conflict
+    assert "_" not in conflict["message"], conflict
+    assert stored() == replaced
+    recorded = receipts()
+
+    refusals = [
+        ({"currency": "eur", "tableId": str(uuid4())}, "fx_reporting_default_table"),
+        ({"currency": "zzz", "tableId": table_id}, "fx_reporting_default_currency"),
+        ({"currency": "eur", "tableId": None}, "fx_reporting_default_input"),
+        ({"currency": None, "tableId": table_id}, "fx_reporting_default_input"),
+    ]
+    refusals.append(
+        (
+            {"requestId": "00000000-0000-0000-0000-000000000000", **eur},
+            "fx_reporting_default_input",
+        )
+    )
+    for body, code in refusals:
+        refused = viewer.call(
+            "fx/reporting-default", {"requestId": str(uuid4()), **body}, expected=422
+        )
+        assert refused["code"] == code, (body, refused)
+        assert "_" not in refused["message"], refused
+    # A request states both members, as a value or as null, and nothing else: an omitted one is not read as a clear.
+    for body in (
+        {},
+        {"currency": "eur"},
+        {"tableId": table_id},
+        {**eur, "revision": 2},
+    ):
+        viewer.call(
+            "fx/reporting-default", {"requestId": str(uuid4()), **body}, expected=400
+        )
+    viewer.call("fx/reporting-default", eur, expected=400)
+    outsider.call(
+        "fx/reporting-default", {"requestId": str(uuid4()), **eur}, expected=403
+    )
+    outsider.call(workspace, expected=403)
+    # An agent acting under a delegation is not a person choosing for themselves: it saves none and reads none.
+    contexts.delegated_agent(
+        "DO $$ BEGIN "
+        f"PERFORM security.choose_reporting_fx('{catalog}','{uuid4()}','eur','{table_id}'); "
+        "RAISE EXCEPTION 'An agent saved a default reporting currency'; "
+        "EXCEPTION WHEN insufficient_privilege THEN "
+        "IF SQLERRM<>'An active human request is required' THEN RAISE; END IF; END $$;\n"
+        "DO $$ BEGIN "
+        f"IF security.reporting_fx_choice('{catalog}')<>'{{\"default\":null}}'::jsonb "
+        "THEN RAISE EXCEPTION 'An agent read a default reporting currency'; END IF; END $$;"
+    )
+    assert stored() == replaced, (
+        "A refused choice must leave the saved default as it was."
+    )
+    assert receipts() == recorded, "A refused request records no outcome."
+    assert shown(viewer) == {**eur, "revision": 2, "unavailable": None}
+
+    cleared = {"currency": None, "tableId": None}
+    assert save(viewer, cleared) == {"default": None}
+    assert save(viewer, cleared) == {"default": None}
+    assert shown(viewer) is None
+    assert stored() == []
+    # The earlier request retried after the clear returns its own outcome and does not save its choice again.
+    assert save(viewer, eur, retried) == {"default": eur}
+    assert stored() == []
+
+    assert save(editor, usd) == {"default": usd}
+    assert shown(viewer) is None, "A default is each person's own."
+    assert save(editor, cleared) == {"default": None}
+    print(
+        "PASS reporting FX default HTTP (D644): each person saves, replaces and clears their own default reporting "
+        "currency and FX table; the FX workspace states it with the newest table revision known at its cutoff, or "
+        "that the table is not known there; the saved choice saved again changes nothing; a retried request returns "
+        "its first outcome and saves nothing, also after a later clear, and its identity cannot name another choice; "
+        "a missing or nil request identity, an unknown table, an "
+        "undefined currency, a half-stated choice, a request that omits a member or adds one, a person without "
+        "market data access and an agent under a delegation are refused and leave it as it was",
+        flush=True,
+    )
 
 
 def check_translated_pnl(
@@ -1075,6 +1243,15 @@ def run_checks(
         expected=422,
     )
     assert hist_write_refused["code"] == "historical_read_only", hist_write_refused
+    # The person's own default reporting currency is not FX data: a historical view does not refuse it (D644).
+    hist_default = {"currency": "eur", "tableId": table_id}
+    assert editor.call(
+        "fx/reporting-default", {"requestId": str(uuid4()), **hist_default}
+    ) == {"default": hist_default}
+    assert editor.call(
+        "fx/reporting-default",
+        {"requestId": str(uuid4()), "currency": None, "tableId": None},
+    ) == {"default": None}
     hist_current_refused = editor.call(
         f"fx/workspace?snapshotId={hist_snap_id}&knowledgeMode=current",
         expected=422,
@@ -1276,6 +1453,20 @@ def run_checks(
     print(
         "PASS FX table HTTP lifecycle: JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff & session historical context isolation",
         flush=True,
+    )
+
+    outsider = PreviewClient(url)
+    outsider.bootstrap()
+    outsider.call("profile", {"profile": "admin"})
+    check_reporting_default(
+        viewer,
+        editor,
+        outsider,
+        table_id,
+        f"fx/workspace?snapshotId={snap_id}",
+        (v_ws["context"]["knownAt"], cutoff_after_rev1),
+        Contexts(query, manifest),
+        manifest["catalogId"],
     )
 
     # 3. Conversion calculator: money amount, forward valueDate under explicit effectiveOn, triangulation ambiguity prompt + explicit path, sub-unit quote multiplier price, and backend path suggestion endpoint.
@@ -1612,8 +1803,24 @@ def run_checks(
     assert Fraction(blotter["reportingTotals"]["executionPnl"]) == expected_eur_pv, (
         blotter["reportingTotals"]
     )
+    # A saved default reporting currency (D644) is not an input: the same read without a selection stays native.
+    saved_default = {"currency": "eur", "tableId": reporting_fx["table"]["tableId"]}
+    assert trader.call(
+        "fx/reporting-default", {"requestId": str(uuid4()), **saved_default}
+    ) == {"default": saved_default}
+    native = trader.call("trading/blotter", {"context": base_ctx, "view": blotter_view})
+    native_row = next(
+        h for h in native["holdings"] if h["tradeId"] == booked_fut["tradeId"]
+    )
+    assert Fraction(native_row["executionPnl"]) == native_pv, native_row
+    assert native.get("reportingTotals") is None, native.get("reportingTotals")
+    assert not any(key.startswith("reporting") for key in native_row), native_row
+    assert trader.call(
+        "fx/reporting-default",
+        {"requestId": str(uuid4()), "currency": None, "tableId": None},
+    ) == {"default": None}
     print(
-        f"PASS Blotter reportingFx HTTP: pivot-mode refusal + native {native_pv} USD execution P&L translated via table Rev 2 to {expected_eur_pv} EUR",
+        f"PASS Blotter reportingFx HTTP: pivot-mode refusal + native {native_pv} USD execution P&L translated via table Rev 2 to {expected_eur_pv} EUR; with a default reporting currency saved, the read without a selection stays native",
         flush=True,
     )
 

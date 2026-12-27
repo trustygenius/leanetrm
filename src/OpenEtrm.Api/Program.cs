@@ -149,7 +149,7 @@ const string malformed="The request is incomplete or malformed.";
         =>(p.SqlState=="42501"?403:p.MessageText is "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict"?409:422,
             p.MessageText,CurveVolSurfaceBindingStore.Refusal(p.MessageText)),
     PostgresException p when FxWorkspaceStore.RefusalCode(p.MessageText)
-        =>(p.SqlState=="42501"?403:p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"?409:422,
+        =>(p.SqlState=="42501"?403:p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict" or "fx_reporting_default_request_conflict"?409:422,
             p.MessageText,FxWorkspaceStore.Refusal(p.MessageText)),
     PostgresException p when FxTradeStore.RefusalCode(p.MessageText)
         =>(p.SqlState=="42501"||p.MessageText is "fx_trade_denied" or "fx_trade_source" or "fx_trade_unavailable"?403:

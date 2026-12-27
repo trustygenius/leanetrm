@@ -86,6 +86,12 @@ public sealed record FxDatedCashRequest(
     string? KnownAt = null,
     string? KnowledgeMode = null);
 
+// A person's default reporting currency and FX table (D644): both stated, or both null to clear it. A retried request
+// carries its request identity and receives its first outcome (D238).
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReportingFxDefaultRequest(
+    [property: JsonRequired] Guid RequestId, [property: JsonRequired] string? Currency, [property: JsonRequired] Guid? TableId);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FxTablePathsRequest(
     Guid TableId,
@@ -148,7 +154,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
         }
 
-        void PostWrite<TRequest>(string route, string permission, Func<NpgsqlConnection, TRequest, CancellationToken, Task<object>> action)
+        void PostWrite<TRequest>(string route, string permission, Func<NpgsqlConnection, TRequest, CancellationToken, Task<object>> action, bool marketData = true)
             where TRequest : class
         {
             Task<IResult> Handle(HttpContext http) => locked(http, async session =>
@@ -157,7 +163,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                     ?? throw new JsonException("Supply the FX request payload.");
                 var result = await database.WithIdentity(profile(session), permission, async (c, ct) =>
                 {
-                    if (session.MarketContext is not null || session.Live is not null)
+                    if (marketData && (session.MarketContext is not null || session.Live is not null))
                         throw new MarketDataException("historical_read_only", "Return to working data before recording FX data.");
                     http.Items["fx_write_attempted"] = true;
                     return await action(c, body, ct);
@@ -173,6 +179,9 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         PostWrite<RecordFxFixingRequest>("/fixings/record", "ImportObservations", store.RecordFixing);
         PostWrite<SetCurrencyDiscountDefaultRequest>("/currency-discount-defaults", "SealMarketDefinitions", store.SetCurrencyDiscountDefault);
         PostRead<FxDatedCashRequest>("/dated-cash", store.ProjectDatedCash);
+        // A person's default reporting currency and FX table is their own preference, not FX market data, so it can be
+        // saved from any view; the table is checked against what is known now (D644).
+        PostWrite<ReportingFxDefaultRequest>("/reporting-default", "ReadMarketData", store.ChooseReportingDefault, marketData: false);
     }
 
     internal const string ReportingFxPinPurpose = "reporting_fx_v1";
@@ -211,7 +220,9 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         "fx_fixing_input" or "fx_fixing_lineage" or "currency_discount_source" or
         "currency_discount_request_conflict" or "currency_discount_input" or "currency_discount_context" or
         "fx_risk_mode_unsupported" or "fx_risk_input" or "fx_reporting_selection" or "fx_bump" or
-        "fx_bundle_missing" or "fx_bundle" or "fx_path" or "fx_table_coverage" or "scenario_fx";
+        "fx_bundle_missing" or "fx_bundle" or "fx_path" or "fx_table_coverage" or "scenario_fx" or
+        "fx_reporting_default_input" or "fx_reporting_default_table" or "fx_reporting_default_currency" or
+        "fx_reporting_default_request_conflict";
 
     internal static string Refusal(string code) => code switch
     {
@@ -242,10 +253,31 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         "fx_path" => "The selected FX conversion legs do not connect the exact source and target currencies.",
         "fx_table_coverage" => "The selected FX table does not cover the required currency pair or value date under its extrapolation policy.",
         "scenario_fx" => "A bumped FX rate left the strictly positive domain. Review the explicit FX bump sizes.",
+        "fx_reporting_default_input" => "Send a request identity, and choose both a default reporting currency and a default FX table, or clear both.",
+        "fx_reporting_default_request_conflict" => "This request identity was already used for a different default reporting currency or FX table. Retry the unchanged original request or use a new request identity.",
+        "fx_reporting_default_table" => "The chosen default FX table is not available to you. Choose a listed FX table.",
+        "fx_reporting_default_currency" => "The reference data of that FX table does not define the chosen currency. Choose another currency or another FX table.",
         _ => "The FX operation was refused by the market data and authority rules."
     };
 
     private static string FormatRatio(SignedRatio r) => r.Format(12, MidpointRounding.ToEven);
+
+    // The acting person's default reporting currency and FX table (D644) as this context can offer it: the newest
+    // revision of the table known here, or what keeps it from being offered. Null when none is saved. No report reads
+    // it: a form starts on it and each report request still states its own selection.
+    private async Task<object?> ReportingDefault(NpgsqlConnection connection, ImmutableArray<JsonElement> tables,
+        IEnumerable<string> currencyCodes, CancellationToken ct)
+    {
+        var saved = (await LifecycleNative.Read(connection, "SELECT security.reporting_fx_choice($1)", ct, Catalog)).GetProperty("default");
+        if (saved.ValueKind == JsonValueKind.Null) return null;
+        var (currency, tableId) = (saved.Text("currency"), saved.Id("tableId"));
+        var revision = tables.Where(t => t.Id("tableId") == tableId).Max(t => (int?)t.GetProperty("revision").GetInt32());
+        return new { currency, tableId, revision, unavailable = revision is null ? "table" : currencyCodes.Contains(currency) ? null : "currency" };
+    }
+
+    private async Task<object> ChooseReportingDefault(NpgsqlConnection connection, ReportingFxDefaultRequest body, CancellationToken ct) =>
+        await LifecycleNative.Read(connection, "SELECT security.choose_reporting_fx($1,$2,$3,$4)", ct, Catalog, body.RequestId,
+            (object?)body.Currency ?? DBNull.Value, (object?)body.TableId ?? DBNull.Value);
 
     internal static async Task<ImmutableArray<JsonElement>> ReadRawTables(NpgsqlConnection connection, Guid catalogId, Guid contextId, CancellationToken ct)
     {
@@ -492,6 +524,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             quantities,
             rateCurves,
             fxTables = tables,
+            reportingDefault = await ReportingDefault(connection, tables, currencyDisplayByCode.Keys, ct),
             fxCurves,
             currencyDiscountDefaults = discountDefaults,
             policies = new
