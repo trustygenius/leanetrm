@@ -355,6 +355,7 @@
         "src/OpenEtrm.Api/IsoFtrSlice3Store.cs",
         "src/OpenEtrm.Api/IsoFtrStore.cs",
         "src/OpenEtrm.Api/IsoIntakeParsers.cs",
+        "src/OpenEtrm.Api/IsoPriceEvidence.cs",
         "src/OpenEtrm.Api/IsoTopologyRoutes.cs",
         "src/OpenEtrm.Api/IsoTopologyStore.cs",
         "src/OpenEtrm.Api/IsoVirtualBlotter.cs",

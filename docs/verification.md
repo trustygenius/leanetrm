@@ -16430,3 +16430,47 @@ submission refuses it first.
 Known limitation: ISO virtuals have the same defect with two real-time sources
 for one node. `iso_virtual_rt_source_ambiguous` is named without a savepoint, so
 the whole workspace read answers `500`, reproduced on unmodified `23757873`.
+The next record corrects this.
+
+### ISO virtuals on a node with two real-time sources — 2026-12-27
+
+One ISO virtual on a pricing node with two visible real-time sources made the
+whole workspace read answer `500 preview_error`. Its error was already named as
+a position's reason, but the error aborts the read's transaction, so valuing the
+remaining positions failed. The virtual and FTR evidence reads now share
+`IsoPriceEvidence`, which runs the evidence query inside a savepoint; it
+replaces the savepoint written into the FTR read by the previous record. Checked
+on macOS 27.2, 14 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.3 (the
+repository pins 24.22.0) and Chrome for Testing 158, over `master` `c5ac8510a`,
+synthetic data and owned disposable databases only.
+
+- **Before** the fix, the new check in `tools/run_preview.py --check
+  --iso-virtuals-check` failed on unmodified `c5ac8510a`: `trading/workspace`
+  answered `500 preview_error`.
+- **After** it, the same check passed with `--browser-check` (6 browser checks).
+  Only the virtual on that node is unvalued, with
+  `iso_virtual_rt_source_ambiguous` and no value, and every other position
+  keeps the value and reason it had before the second source was saved. The
+  trade list values the others too, and it and the trade's own detail state
+  the reason for that virtual.
+- The risk catalog and the virtual DART determination still refuse that node
+  with `422 iso_virtual_rt_source_ambiguous`. No source is ever chosen.
+- The FTR read moved onto the shared helper with no change in behavior:
+  `tools/run_preview.py --check` passed with `--iso-ftr-check` and
+  `--iso-ftr-slice3-check`, each with `--browser-check` (16 and 13 browser
+  checks), including the two-source checks of the previous record.
+- `tools/check_iso_virtuals.py`, `check_iso_virtual_evidence_reads.py`,
+  `check_iso_ftr.py`, `check_iso_ftr_slice3.py` and
+  `tools/check_module_boundaries.py` passed. `OpenEtrm.MarketData.Checks`
+  passed with `--iso-virtuals`, and `OpenEtrm.Api.Checks` with `--iso-ftr` and
+  `--product-modules`. ruff and ty pass on `tools/check_iso_virtuals.py`.
+
+An independent review of the change found no defect in the savepoint or its
+callers. It asked for the trade list and trade detail to be checked, for the
+wording to name the role and interval, and for the new file to be listed with
+the power module, all done above.
+
+Not run: hosted CI on this revision, the other `tools/check_all.py` groups, the
+web tests and `tools/check_all.py` itself, which refuses the local Node version.
+No durable risk job was run on such a node, and no path virtual whose sink is
+the node with two sources was booked.
