@@ -532,6 +532,13 @@ earlier unconverted flow and a table revision on a second reference revision;
 and risk job submission that looks up its request identity before checking the
 request, so that a retry across a release that tightens a rule receives its
 first outcome (D238).
+[D648](decisions.md#d648--fx-calculators-name-their-numerical-policy-and-only-defined-currencies)
+(implemented on branch `public/fx-numerical-policy`, stacked on D647, pending
+review and merge) has dated cash and money conversion name their numerical
+policy instead of receiving a default, and refuses, with `fx_currency`, any
+currency the converter, path suggestion or dated cash names that the table's
+reference revision does not define. Open after it: a membership check for the
+quantity units of a unit price conversion.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

@@ -72,7 +72,11 @@ public static class FxReportingNumerics
         var value=Require(amount.Ratio);
         return BigInteger.Abs(value.Numerator)*2*ExactDecimal.WorkingScale<=leaves*value.Denominator;
     }
-    public static void Select(string policy)
-    {if(policy!=Policy)throw new MarketDataException("fx_numeric_policy","Select the explicit 18-place, half-even reporting leaf policy.");}
+    /// <summary>Returns the supported numerical policy when the caller names exactly it; a missing or other policy is refused.</summary>
+    public static string Select(string? policy)
+    {
+        if(policy!=Policy)throw new MarketDataException("fx_numeric_policy","Select the explicit 18-place, half-even reporting leaf policy.");
+        return Policy;
+    }
     private static MarketDataException Range()=>new("fx_numeric_range","The selected FX numerical policy's exact leaf or aggregate range was exceeded.");
 }

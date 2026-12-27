@@ -582,7 +582,10 @@ statement reconciliation and financial-accounting work for each.
   totals in the reporting currency. On branch `public/fx-table-in-force` (D647,
   migration `0576`, stacked on D646, pending review and merge), every
   calculation reads the revision of each FX table in force in its view, and the
-  FX markets page states each revision's standing. Cross-currency commodity settlement,
+  FX markets page states each revision's standing. On branch
+  `public/fx-numerical-policy` (D648, stacked on D647, pending review and merge),
+  the FX calculators require the caller's numerical policy for money and refuse
+  a currency the table's reference data does not define. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),

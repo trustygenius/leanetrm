@@ -514,7 +514,12 @@ presentation-only workspace over the `/api/fx/*` operations:
   triangulated paths (`POST /api/fx/tables/paths`) without inferring rates or
   defaulting missing pairs. A unit price states both quote multipliers (such as
   `0.01` for pence); a missing one is refused rather than read as one, and a
-  money amount refuses unit fields. Price results show both price units.
+  money amount refuses unit fields. Price results show both price units. A unit
+  price converts exactly. On branch `public/fx-numerical-policy` (D648, pending
+  review and merge), a money conversion names the workspace's numerical policy,
+  its result states it, a price conversion that names one is refused, and every
+  currency a calculation names must be defined in the FX table's reference
+  revision ([numerical policy](fx-reporting-design.md#numerical-policy)).
 - **The header's market context (D646, on branch `public/fx-market-context`,
   pending review and merge):** a historical view shows the page read-only, with
   a notice and no write form, and with no market close chosen the page asks for

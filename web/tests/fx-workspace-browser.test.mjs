@@ -150,6 +150,8 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('Multiple triangulation paths')");
  await evaluate(`document.querySelector('[data-fx="convert-output"] button').click()`);
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('113.636363636363636364 EUR')");
+ const moneyCalls=await evaluate("window.__calls.filter(c=>c.path==='fx/tables/convert').map(c=>c.body.numericalPolicy)");
+ assert.deepEqual(moneyCalls,['fx_reporting_exact_rational_4096_v1','fx_reporting_exact_rational_4096_v1'],'Every money conversion must send the numerical policy the workspace read states');
 
  // A unit price sends the multipliers exactly as entered (a blank is never sent as 1) and shows both price units.
  await evaluate(`(()=>{
@@ -165,6 +167,7 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  const priceCall=await evaluate("window.__calls.find(c=>c.path==='fx/tables/convert'&&c.body.price)");
  assert.equal(priceCall.body.sourceMultiplier,'0.01');
  assert.equal(priceCall.body.targetMultiplier,'');
+ assert.ok(!('numericalPolicy' in priceCall.body),'A unit price conversion is exact and must send no numerical policy');
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('0.033')");
  const priceText=await evaluate("document.querySelector('[data-fx=\"convert-output\"]').textContent");
  assert.match(priceText,/2\.5 GBP\/GJ × 0\.01 → 0\.033 EUR\/MMBtu/);
@@ -209,6 +212,7 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  const cashCall=await evaluate("window.__calls.find(c=>c.path==='fx/dated-cash')");
  assert.deepEqual(cashCall.body.paths[0].currency.revision,refRev);
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
+ assert.equal(cashCall.body.numericalPolicy,'fx_reporting_exact_rational_4096_v1','Dated cash must send the numerical policy the workspace read states');
 }));
 
 test('FX table rate rows name every control and save the tenor type chosen',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{

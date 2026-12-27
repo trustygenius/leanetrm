@@ -14079,6 +14079,12 @@ revision of each FX table in force in its view, the latest effective at or
 before the view's valuation instant among those known at its cutoff, and
 refuses a request that names any other revision with `fx_table_revision`.
 
+Amended 2026-12-27 by [D648](#d648--fx-calculators-name-their-numerical-policy-and-only-defined-currencies)
+(pending review and merge): a dated cash request and a money conversion name
+their numerical policy rather than having one selected for them, and every
+currency an FX calculator names must be defined in its table's reference
+revision.
+
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 
@@ -18305,3 +18311,78 @@ cutoff rather than once per day, which no benchmark has measured. Saving a
 revision with an earlier effective instant than an existing one is not warned
 about: it is superseded from that later instant on, so a correction reuses the
 effective instant it corrects.
+
+## D648 — FX calculators name their numerical policy and only defined currencies
+
+Decided by the owner on 2026-12-27; implemented on branch
+`public/fx-numerical-policy`, stacked on D647 and pending review and merge. It
+amends the FX calculators of
+[D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace):
+the converter (`POST /api/fx/tables/convert`), path suggestion
+(`POST /api/fx/tables/paths`) and dated cash (`POST /api/fx/dated-cash`).
+
+**Problem.** Dated cash substituted `fx_reporting_leaf_half_even_18_v1` when a
+request named no `numericalPolicy`, and checked a named policy only while
+translating an item, so an unsupported policy was answered with HTTP 200 and its
+items unavailable. A money conversion rounded under that policy without the
+caller naming it, and its result did not say which. All three calculators built
+currency keys from the caller's codes without asking whether the table's
+reference revision defines them. Converting an undefined `zzz` to `zzz` took the
+same-currency shortcut and returned the amount at a rate of one; an undefined
+code on one side was answered as having no path; and a dated cash item in an
+undefined code was reported as unavailable rather than refused.
+
+**Decision.** A numerical policy is a calculation input the caller selects;
+nothing selects it for them. A currency is one the table's exact reference
+revision defines; nothing else is converted.
+
+- Dated cash requires `numericalPolicy`. Leaving it out or naming it null is
+  refused as malformed (`request_format`, HTTP 400), as for the request's other
+  required fields. Any other policy, blank or in other letter case included, is
+  refused with `fx_numeric_policy` (HTTP 422) before anything is read.
+- A money conversion names `numericalPolicy` and its result states it. Before
+  anything is read, one that names none, null, blank or another policy is
+  refused with `fx_numeric_policy`; a value that is not a string is refused as
+  malformed. A unit price conversion is exact and rounds nothing, so one that
+  names a policy is refused with `fx_convert_input` rather than read as applying
+  it. The **Markets → FX markets** page names the policy the workspace read
+  states on money conversions only.
+- Every currency a calculator names is looked up, by exact code, in
+  `ref_data.currencies` for the catalog and revision of the table revision it
+  reads, which the person's reference access already admitted: the source and
+  target of a conversion and its legs, the reporting and source currencies of a
+  path suggestion, and the reporting currency, path currencies, path legs and
+  item currencies of dated cash. A code that revision does not define, including
+  one only another revision defines or one in other letter case, is refused with
+  `fx_currency` (HTTP 422) before a same-currency or path shortcut is taken. A
+  same-currency amount in a defined currency still converts at one with no pair.
+- Money translation keeps its contract: each leaf is rounded half-even to 18
+  places, a total adds the rounded leaves without rounding again, and a unit
+  price converts exactly.
+
+**Transition (D541).** All three calculators are reads: nothing is stored,
+migrated or replayed, and no retained result changes. A client that relied on
+the substituted policy or on converting an undefined code is refused instead.
+The **Markets → FX markets** page names the policy. It offers the currencies of
+the workspace's reference revision, so for a table on another reference
+revision a code that revision lacks is refused with `fx_currency`. A page loaded from an earlier release names no policy on a money
+conversion, so those conversions are refused until it is reloaded; after a
+return to an earlier release, a page loaded from this one sends a field the
+earlier API does not accept, so its money conversions are refused as malformed
+until it is reloaded. Any starting release is supported, with no intermediate
+stop. See the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
+
+**Rejected alternatives.** Defaulting a missing policy to the only supported
+one would keep a calculation input implicit. Matching currency codes without
+regard to letter case, or against any reference revision, would convert a
+currency the table's own reference data does not define.
+
+**Remaining.** A unit price conversion builds its quantity units from the
+caller's codes; this decision adds no membership check for units, and no check
+sends an undefined unit. The page does not narrow its currency choices to the
+selected table's reference revision. The FX workspace check's second reference
+revision is a draft that no market revision references, so the database may hide
+it whatever the lookup does; the check shows such a code is refused but does not
+on its own prove the per-revision filter. The Trading P&L and Portfolio Risk FX selections are
+validated by their own stores and are not changed here.
