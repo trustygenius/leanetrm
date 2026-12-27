@@ -518,6 +518,17 @@ presentation-only workspace over the `/api/fx/*` operations:
   project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern
   per-currency default discount curve assignments
   (`POST /api/fx/currency-discount-defaults`, `SealMarketDefinitions`).
+- **A person's default reporting currency and FX table (D644, on branch
+  `public/reporting-fx-default`, pending review and merge):** the dated cash
+  calculator starts on the default saved in the profile
+  (`POST /api/fx/reporting-default`, `ReadMarketData`), at the newest revision
+  of the table known in the view, and says so. With no default it asks for an
+  FX table and a reporting currency instead of starting on the first listed.
+  See [the design](fx-reporting-design.md#a-persons-default-reporting-selection).
+
+The D644 browser flow checks that the dated cash calculator is displayed. The
+page's other tabs have page tests against supplied reads only
+([plan](plan.md)).
 
 See [FX curves and reporting-currency P&L](fx-reporting-design.md) and
 [exact currency and price units](currency-and-price-units.md).

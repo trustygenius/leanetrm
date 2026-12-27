@@ -24,8 +24,18 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (574 contiguous migrations on this branch):
+Recent schema groups and their contracts (575 contiguous migrations on this branch):
 
+- [0575](migrations/0575_reporting_fx_default.sql) adds
+  `presentation.reporting_fx_choices`: one default reporting currency and FX
+  table per person and catalog, with foreign keys to the person's workspace
+  membership and to the FX table's identity. `security.choose_reporting_fx`
+  saves, replaces or clears it for a person acting for themselves with
+  `ReadMarketData`, and `security.reporting_fx_choice` reads it for the FX
+  workspace read. Each save's first outcome is kept, immutable, in
+  `presentation.reporting_fx_choice_requests`, so a retried request receives it
+  (D238). No report reads it: a form starts on it and sends its own selection
+  (D644, `-- module: core`).
 - [0574](migrations/0574_fx_fixing_corrections.sql) replaces
   `security.record_fx_fixing` so an FX fixing correction can be recorded: 0520
   held the corrected observation in a variable named like an observations

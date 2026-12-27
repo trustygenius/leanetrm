@@ -126,6 +126,22 @@ discount default each is offered, with exactly one tab drawn as selected. It
 submits no form. The acceptance suite then opens each tab at desktop, tablet
 and phone widths; the recording does not, because its video has one fixed size.
 
+The default reporting currency flow (`reporting-default`, D644) reuses
+`tests/browser/reporting-default-flow.mjs` from the FX workspace check
+(`tools/run_preview.py --fx-workspace-check --browser-check`) and
+`tests/browser/record-reporting-default.mjs`. The standard fixture has one
+currency, so for this flow the recorder adds the FX workspace check's synthetic
+currencies and, once the API is running, records a desk FX table with two
+revisions through the API as the market data editor
+(`tools/reporting_default_fixture.py`). As the risk analyst the flow opens
+Trading P&L on native currencies, saves a default reporting currency and FX
+table in the profile, and shows the form start on it at the table's newest
+revision without leaving the page. It then chooses native currencies over the
+default, restores the offered values, changes the Risk scope and back, opens the
+dated cash FX calculator on the same default and checks that the page displays
+it, reloads the page, and clears the default. It runs no report: the
+translated figures are covered by the checks, not by this recording.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed
@@ -163,7 +179,9 @@ Most flows run against the standard synthetic trading and catalogue fixtures
 (`tools/preview_fixture.py`), with the background worker off and a 180-second
 browser limit; `crude-parcel-costs` prepares the shared disposable crude parcel
 and financial cost fixture (`tools/crude_parcel_cost_fixture.py`,
-`tools/check_crude_parcels.py`) with a 240-second browser limit.
+`tools/check_crude_parcels.py`) with a 240-second browser limit, and
+`reporting-default` adds the FX workspace check's currencies and a desk FX
+table.
 
 A flow named in `ASSISTANT_FLOWS` (`tools/record_feature_video.py`) shows
 assistant answers. The recorder starts the fake provider the assistant checks

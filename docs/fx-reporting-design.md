@@ -19,6 +19,10 @@ independent endpoint cutoffs.
 (implemented and merged) measures every line of the translated fee bridge, reads no rate for cash
 that cancels between the two endpoints, and states a corrected opening rate
 within gross P&L.
+[D644](decisions.md#d644--a-persons-default-reporting-currency-and-fx-table)
+(implemented on branch `public/reporting-fx-default`, pending review and merge)
+lets a person save a default reporting currency and FX table that their forms
+start on; see [a person's default reporting selection](#a-persons-default-reporting-selection).
 
 Implemented (merged on `master` via PR #531 and PR #554):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
@@ -50,7 +54,7 @@ Implemented (merged on `master` via PR #531 and PR #554):
   presentation-only FX deal ticket / inspection UI (`web/src/fx-trade-view.ts`).
 - Live API and UI integration: `/api/fx/*` endpoints (`workspace`,
   `tables/save`, `tables/convert`, `tables/paths`, `fixings/record`,
-  `currency-discount-defaults`, `dated-cash`, `trades/*`), **Markets → FX
+  `currency-discount-defaults`, `dated-cash`, `reporting-default`, `trades/*`), **Markets → FX
   markets** workspace (`web/src/fx-workspace.ts`), Blotter `reportingFx` and
   `fxValuation`, Trading P&L table-backed `fx` selection, and Portfolio Risk
   `reportingFx` + `fxValuation` + `fxBumps` (`FxPortfolioRisk` base/up/down
@@ -166,6 +170,47 @@ Remaining:
   publication for today, so the page then shows the read's refusal and no
   workspace.
   The browser flow selects the 18 December 2020 snapshot first.
+
+## A person's default reporting selection
+
+Implemented on branch `public/reporting-fx-default` (D644, migration `0575`),
+pending review and merge.
+
+A reporting currency is an input of a request, with the FX table revision that
+converts to it. The application holds no reporting currency of its own, for an
+installation, a workspace or a book, and no calculation falls back to one. A
+request that names no reporting selection is a native-currency request.
+
+A person may save one default reporting currency and one default FX table for a
+market catalog. It decides what a form starts on:
+
+| Step | Rule |
+|---|---|
+| Save | Profile, "Default reporting currency" and "Default FX table", or `POST /api/fx/reporting-default` with `{requestId, currency, tableId}`; `currency` and `tableId` both `null` clears it. A retried request receives its first outcome and saves nothing; its identity cannot name another choice (`409`). After a save whose outcome is unknown the profile sends any next choice, including a clear. The person needs `ReadMarketData`. The table must have a revision known now that the person can read, and that revision's reference data must define the currency. |
+| Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the newest revision of the table that read lists. |
+| Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. Trading P&L and the dated cash FX calculator do. |
+| Send | The form sends the currency and table revision it shows. The default itself is never sent and never read by a report. |
+| Not offered | `unavailable` is `"table"` when the read lists no revision of the table, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
+| Not read | A form whose FX tables could not be read does not know the reporting currency. It says so, and reads them again before it sends a report rather than send one in native currencies. FX tables refused to the person mean native currencies, and the form says so. Of several reads of a form, only the newest is shown. |
+
+The default names the table and not a revision, so it follows the table: a
+historical view is offered the revision known at its cutoff, and a new revision
+is offered from the moment it is known. The exact revision a report used is in
+its request and its result, as for a selection made by hand.
+
+The default is one person's presentation state. Saving the choice already saved
+changes nothing, a different choice replaces the earlier one, and no history of
+it is kept. It is stored apart from the preference profile, as the default close
+convention is, with a foreign key to the FX table's identity. An agent acting
+under a delegation is its own principal: it has no default and cannot save one.
+
+Remaining: the trade blotter and Portfolio Risk take a reporting selection
+through their APIs only and have no form to start. The default holds no
+triangulation paths; Trading P&L takes the single suggested path for each
+currency and refuses a table that offers more than one. Trading P&L lists FX
+tables for its current date as known at the Risk scope's knowledge cutoff; it
+reads them again when that date changes, and not when a cutoff is typed on the
+form.
 
 ## Value basis and first consumers
 

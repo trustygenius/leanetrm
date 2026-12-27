@@ -252,7 +252,10 @@ export function setupRiskWorkspace(o:Options){
  async function changeScope(next:Scope){
   if(!await leave()){drawScope();drawTrades();return;}scopeController?.abort();scopeController=new AbortController();const version=++epoch;scope=next;pricingReady=false;pricingChoices=[];drawPricing();pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(false);results.show(undefined);shown=undefined;selectedJob=undefined;
   window.history.replaceState(window.history.state,'',location.pathname+location.search);get('risk-workspace-note').textContent='Scope changed. Run risk for this selection or open a retained report.';
-  drawScope();await readTrades(true);if(version!==epoch)return;await readPricing();if(version!==epoch)return;if(editor.open&&scopeValid())await engine!.open();o.changed();
+  drawScope();await readTrades(true);if(version!==epoch)return;await readPricing();if(version!==epoch)return;if(editor.open&&scopeValid())await engine!.open();
+  // The P&L form was cleared for the new scope. Where it is the view on screen it is read again, as it is on being opened.
+  if(view==='risk-pnl')await pnl.load();
+  o.changed();
  }
  get('risk-workspace-pricing-policy').onchange=()=>void o.act(async()=>{
   const id=get<HTMLSelectElement>('risk-workspace-pricing-policy').value;
@@ -292,5 +295,6 @@ export function setupRiskWorkspace(o:Options){
   edited:()=>engine!.edited()||!!economic?.edited(),unconfirmed:()=>engine!.unconfirmed()||pnl.unconfirmed()||!!economic?.unconfirmed(),
   address:()=>selectedJob?'#risk/job/'+encodeURIComponent(selectedJob):'',
   pnlAssistant:()=>pnl.assistant(),
+  reportingDefaultChanged:()=>pnl.reportingDefaultChanged(),
   assistant:()=>selectedJob&&(economic?.jobId()===selectedJob||engine!.current()?.retained&&engine!.current()?.parts.some(p=>p.job?.id===selectedJob))?{operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:selectedJob}})}:undefined};
 }

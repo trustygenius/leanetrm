@@ -571,7 +571,11 @@ statement reconciliation and financial-accounting work for each.
   sub-unit quote multipliers (such as UK NBP pence/`therm_ec`), captured IANA
   DST gas-day clocks, regional intake multipliers/exact therms/EPEX DST power
   import and bookable FX Forward / FX Swap hedges with cross-currency
-  `SidedInstrument` legs are implemented. Cross-currency commodity settlement,
+  `SidedInstrument` legs are implemented. On branch `public/reporting-fx-default`
+  (D644, migration `0575`, pending review and merge), a person can save a
+  default reporting currency and FX table in their profile; Trading P&L and the
+  dated cash FX calculator start on it and each report still sends its own
+  selection. Cross-currency commodity settlement,
   quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
   cash-settlement lifecycle remain open. See
   [currency contracts](docs/currency-and-price-units.md),

@@ -2776,20 +2776,30 @@ def main():
                             }
                         )
                     )
-                    browser_process = subprocess.Popen(
-                        [
-                            "node",
-                            str(ROOT / "tests/browser/run.mjs"),
-                            str(target),
-                            str(args.browser.resolve()),
-                            "--fx-markets",
-                        ],
-                        cwd=ROOT,
-                        env=env,
-                        start_new_session=True,
-                    )
-                    if browser_process.wait(timeout=180):
-                        raise RuntimeError("Owned FX markets browser checks failed")
+
+                    def browser_suite(flag: str) -> None:
+                        """Run one owned browser suite against this preview."""
+                        browser_process = subprocess.Popen(
+                            [
+                                "node",
+                                str(ROOT / "tests/browser/run.mjs"),
+                                str(target),
+                                str(args.browser.resolve()),
+                                flag,
+                            ],
+                            cwd=ROOT,
+                            env=env,
+                            start_new_session=True,
+                        )
+                        if browser_process.wait(timeout=300):
+                            raise RuntimeError(f"Owned browser checks {flag} failed")
+
+                    browser_suite("--fx-markets")
+                    # The reporting-default flow starts from a desk FX table with two revisions.
+                    from reporting_default_fixture import record_desk_table
+
+                    record_desk_table(url, manifest)
+                    browser_suite("--reporting-default")
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)

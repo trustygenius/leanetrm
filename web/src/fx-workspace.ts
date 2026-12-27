@@ -3,6 +3,7 @@ import {auditDetails,fxCashFixingLabel} from './display-labels.js';
 import {displayDate,friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {refreshUserTimes,userTime} from './user-time-display.js';
+import {reportingDefaultNote,reportingDefaultStart,type OfferedReportingDefault} from './reporting-fx-default.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 
@@ -41,6 +42,7 @@ export type FxWorkspacePayload={
  quantities:FxQuantityOption[];
  rateCurves:FxRateCurveOption[];
  fxTables:FxTableRecord[];
+ reportingDefault?:OfferedReportingDefault;
  fxCurves:FxCurveRecord[];
  currencyDiscountDefaults:CurrencyDiscountDefaultRecord[];
  policies:{
@@ -579,11 +581,15 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   card.append(el('h4','Dated cash FX projection'),
    el('p','Projects future nominal cash at payment-date FX forward rates alongside immediate spot-translated current PV. Future nominal cash is never mixed with spot-translated current PV.','exchange-intake-note'));
   const controls=el('div',undefined,'exchange-intake-fields');
-  const tblSel=el('select'); tblSel.dataset.fx='cash-table';
-  if(!ws.fxTables.length)tblSel.add(new Option('No FX tables available',''));
-  else for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`,false,`${t.tableId}:${t.revision}`===selectedTableKey));
-  const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy,ws.currencies[0]?.code);
+  // Both start on the person's saved default where this view offers it, and otherwise on nothing: the projection asks for them.
+  const start=reportingDefaultStart(ws.reportingDefault);
+  const tblSel=el('select'); tblSel.dataset.fx='cash-table'; tblSel.add(new Option(ws.fxTables.length?'Choose an FX table…':'No FX tables available',''));
+  for(const t of ws.fxTables)tblSel.add(new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`));
+  tblSel.value=start?.table??'';
+  const repCcy=el('select'); repCcy.dataset.fx='cash-rep-ccy'; fillCurrencySelect(repCcy); repCcy.add(new Option('Choose a reporting currency…',''),0);
+  repCcy.value=start?.currency??'';
   controls.append(field('FX table',tblSel),field('Reporting currency',repCcy));
+  const startNote=el('p',reportingDefaultNote(ws.reportingDefault,!!start&&!!tblSel.value&&!!repCcy.value),'field-help'); startNote.dataset.fx='cash-default'; startNote.hidden=!startNote.textContent;
   const itemsHost=el('div',undefined,'fx-stack');
   type ItemRow={id:HTMLInputElement;amount:HTMLInputElement;ccy:HTMLSelectElement;date:HTMLInputElement};
   const items:ItemRow[]=[];
@@ -605,12 +611,11 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   const runBtn=el('button','Project dated cash'); runBtn.type='button'; runBtn.dataset.fx='cash-run';
   const outHost=el('div',undefined,'fx-stack'); outHost.dataset.fx='cash-output';
   const chosenPaths=new Map<string,ConvertLeg[]>();
-  tblSel.onchange=()=>{chosenPaths.clear();outHost.replaceChildren();};
-  repCcy.onchange=()=>{chosenPaths.clear();outHost.replaceChildren();};
+  for(const control of [tblSel,repCcy])control.onchange=()=>{chosenPaths.clear();outHost.replaceChildren();startNote.textContent=reportingDefaultNote(ws.reportingDefault,false);startNote.hidden=!startNote.textContent;};
 
   async function runDatedCash(){
    const version=epoch;
-   if(!tblSel.value)throw Error('Select an FX table first.');
+   if(!tblSel.value||!repCcy.value)throw Error('Choose an FX table and a reporting currency first.');
    const [tableId,revText]=tblSel.value.split(':');
    const table=ws.fxTables.find(t=>t.tableId===tableId&&t.revision===Number(revText));
    if(!table)throw Error('Selected FX table is unavailable.');
@@ -674,7 +679,7 @@ export function setupFxWorkspace(host:HTMLElement,o:FxWorkspaceOptions){
   }
   runBtn.onclick=()=>void o.act(runDatedCash);
 
-  card.append(controls,itemsHost,actions(addBtn),actions(runBtn),outHost);
+  card.append(controls,startNote,itemsHost,actions(addBtn),actions(runBtn),outHost);
   body.append(card);
  }
 
