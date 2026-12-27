@@ -1,3 +1,52 @@
+## FX calculators name their numerical policy and only defined currencies (D648, `public/fx-numerical-policy` branch)
+
+Verified on 27 December 2026 on branch `public/fx-numerical-policy`, one commit
+on `public/fx-table-in-force` at `03bab64d` (D647; pending review and merge), on
+Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK `10.0.402`,
+Node `22.23.5` and Python `3.13.18`, against isolated disposable PostgreSQL 19
+clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The numerical policy change was carried over from its source branch on the
+public fork and fitted to the FX calculators' current view handling; the
+currency membership check and the rounding check are new here.
+
+- Written first and seen to fail: the new currency check, run with the policy
+  change but without the membership check, failed where the defect is:
+  converting an undefined `zzz` to `zzz` returned HTTP 200 with the amount
+  unchanged (`fx/tables/convert: expected 422, got 200`). The FX workspace page
+  test failed without the page sending the policy on money conversions
+  (`Every money conversion must send the numerical policy the workspace read
+  states`) and passes with it (`tests/fx-workspace-browser.test.mjs`, 12 of 12).
+- `tools/run_preview.py --check --fx-workspace-check --browser-check`: exit 0,
+  186 `PASS` lines, among them the policy refusals of money conversion and dated
+  cash, the new currency check (an undefined code converted to itself, one
+  undefined side, undefined leg and path currencies, a code in other letter case
+  and a code that only a second reference revision defines are refused with
+  `fx_currency`; a same-currency amount converts at one with no pair), the new
+  rounding check (USD 1 at 1/1.22 is EUR `0.819672131147540984`; a dated cash
+  total of two such leaves and EUR 2 is `3.639344262295081968`, where rounding
+  the exact total would give `...967`; the unit price is exactly 50/61), and 51
+  FX markets and 19 reporting-default browser checks. The checks written for
+  D646 and D647 sent money conversions and dated cash without a policy and now
+  name it.
+- `OpenEtrm.Api.Checks --fx-reporting-selection`: all five `PASS` lines; the
+  checks project builds.
+- Whole web suite: `npm run build` and `tsc --noEmit` clean; 3,248 of 3,258
+  tests passed, and the 10 failures are the typed-day-quantity cases of
+  `tests/deal-ticket-browser.test.mjs`, which fail on `master` in this
+  environment too.
+- Repository Python unit suite: `OK`. Frozen migrations (576 contiguous files):
+  pass. Pinned ruff and ty: nothing on the changed lines of
+  `tools/check_fx_workspace.py`; its five existing formatting differences are
+  unchanged from the base.
+- An independent adversarial review found nothing blocking. It corrected a
+  statement that the page offers only the table's currencies (it offers the
+  workspace's), moved the dated cash currency lookup after the knowledge check,
+  and noted that the check's second reference revision is a draft the database
+  may hide whatever the lookup does, so that check alone does not prove the
+  per-revision filter. Its other findings are listed in D648.
+- Not run: `tools/check_all.py` as a whole (it requires Node `24.22.0`).
+
 ## The FX table revision in force (D647, `public/fx-table-in-force` branch)
 
 Verified on 27 December 2026 on branch `public/fx-table-in-force`, one commit on

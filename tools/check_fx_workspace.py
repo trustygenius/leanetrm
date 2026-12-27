@@ -18,6 +18,10 @@ from preview_fixture import futures_brokers, trade_booking
 from synthetic_side_calendars import all_dates_policy
 
 
+# The supported FX reporting leaf policy, which every FX workspace read states and money calculations name (D648).
+NUMERICAL_POLICY = "fx_reporting_leaf_half_even_18_v1"
+
+
 def prepare(market: str, manifest: dict[str, Any]) -> str:
     """Inject the synthetic market definitions the FX workspace checks need.
 
@@ -962,6 +966,7 @@ def check_table_in_force(
         "sourceCurrency": "eur",
         "targetCurrency": "usd",
         "amount": "1000",
+        "numericalPolicy": NUMERICAL_POLICY,
         "useUniqueSuggestedPath": True,
     }
     at_close = {**convert, "snapshotId": snap_id}
@@ -994,6 +999,7 @@ def check_table_in_force(
     cash = {
         "tableId": table_id,
         "reportingCurrency": "usd",
+        "numericalPolicy": NUMERICAL_POLICY,
         "snapshotId": snap_id,
         "paths": [
             {
@@ -1609,6 +1615,401 @@ def check_fixing_release(
     )
 
 
+def check_conversion_policy(
+    viewer: PreviewClient, money: dict[str, Any], price: dict[str, Any]
+) -> None:
+    """Check money conversion refuses a request that selects no supported numerical policy, and price conversion one.
+
+    Translating money rounds under the numerical policy, so a money conversion must name it. Converting a unit price
+    is exact and takes none, so a price conversion that names one is refused rather than read as applying it.
+
+    Args:
+        viewer: A demo person who may read market data.
+        money: A money conversion request that names the numerical policy the workspace read states.
+        price: A unit price conversion request that names no numerical policy.
+    """
+    supported = money["numericalPolicy"]
+    unnamed = {k: v for k, v in money.items() if k != "numericalPolicy"}
+    refused = [
+        ("money names no policy", unnamed, "fx_numeric_policy"),
+        # No such table revision exists, so only a refusal made before reading anything can name the policy.
+        (
+            "money names no policy for an unknown table",
+            {**unnamed, "revision": 999},
+            "fx_numeric_policy",
+        ),
+        (
+            "money names a null policy",
+            {**money, "numericalPolicy": None},
+            "fx_numeric_policy",
+        ),
+        (
+            "money names an empty policy",
+            {**money, "numericalPolicy": ""},
+            "fx_numeric_policy",
+        ),
+        (
+            "money names a blank policy",
+            {**money, "numericalPolicy": " "},
+            "fx_numeric_policy",
+        ),
+        (
+            "money names an unsupported policy",
+            {**money, "numericalPolicy": "fx_reporting_unsupported_v1"},
+            "fx_numeric_policy",
+        ),
+        (
+            "money names the policy in capitals",
+            {**money, "numericalPolicy": supported.upper()},
+            "fx_numeric_policy",
+        ),
+        (
+            "a unit price names a policy",
+            {**price, "numericalPolicy": supported},
+            "fx_convert_input",
+        ),
+    ]
+    for case, request, code in refused:
+        refusal = viewer.call("fx/tables/convert", request, expected=422)
+        assert refusal["code"] == code, (case, refusal)
+    malformed = viewer.call(
+        "fx/tables/convert", {**money, "numericalPolicy": 18}, expected=400
+    )
+    assert malformed["code"] == "request_format", malformed
+    print(
+        "PASS FX conversion HTTP: before reading anything, a money conversion that names no numerical policy, a null, "
+        "empty, blank or unsupported one or one in other letter case is refused with fx_numeric_policy (422), and a "
+        "non-string one as malformed (400); a unit price conversion that names a policy is refused with "
+        "fx_convert_input",
+        flush=True,
+    )
+
+
+def check_dated_cash_policy(viewer: PreviewClient, body: dict[str, Any]) -> None:
+    """Check dated cash refuses a request that selects no supported numerical policy, before projecting anything.
+
+    The policy is a required field, so leaving it out or sending null is refused as a malformed request, as for the
+    request's other required fields; any other policy, blank included, is refused as an unsupported numerical policy.
+
+    Args:
+        viewer: A demo person who may read market data.
+        body: A dated cash request, with an item it can translate, that names the numerical policy the workspace
+            read states.
+    """
+    supported = body["numericalPolicy"]
+    # Without paths no item is translated, so only the request itself can refuse the policy.
+    untranslated = {**body, "paths": []}
+    accepted = viewer.call("fx/dated-cash", untranslated)
+    assert accepted["numericalPolicy"] == supported, accepted
+    assert all(item["unavailableReason"] for item in accepted["items"]), accepted
+    refused = [
+        (
+            "names no policy",
+            {k: v for k, v in body.items() if k != "numericalPolicy"},
+            400,
+            "request_format",
+        ),
+        (
+            "names a null policy",
+            {**body, "numericalPolicy": None},
+            400,
+            "request_format",
+        ),
+        (
+            "names an unsupported policy",
+            {**body, "numericalPolicy": "fx_reporting_unsupported_v1"},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names the policy in capitals",
+            {**body, "numericalPolicy": supported.upper()},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names a blank policy, translating nothing",
+            {**untranslated, "numericalPolicy": " "},
+            422,
+            "fx_numeric_policy",
+        ),
+        (
+            "names an unsupported policy, translating nothing",
+            {**untranslated, "numericalPolicy": "fx_reporting_unsupported_v1"},
+            422,
+            "fx_numeric_policy",
+        ),
+    ]
+    for case, request, status, code in refused:
+        refusal = viewer.call("fx/dated-cash", request, expected=status)
+        assert refusal["code"] == code, (case, refusal)
+    print(
+        "PASS FX dated cash HTTP: a request that names no numerical policy or a null one is refused as malformed (400); "
+        "any other policy, blank or in other letter case, is refused with fx_numeric_policy (422), whether or not an "
+        "item would be translated; the supported policy is answered and stated",
+        flush=True,
+    )
+
+
+def check_fx_currencies(
+    viewer: PreviewClient,
+    query: Callable[[str], str],
+    money: dict[str, Any],
+    price: dict[str, Any],
+    dated: dict[str, Any],
+    ref_cat: str,
+) -> None:
+    """Check every currency an FX calculator names is defined in its table's reference revision (D648).
+
+    A currency the table's reference revision does not define is refused with fx_currency before any shortcut: an
+    unknown code converted to itself, one unknown side, an unknown leg or path currency, and a code that only another
+    reference revision defines. A real same-currency amount still converts without a pair.
+
+    Args:
+        viewer: A demo person who may read market data.
+        query: Runs SQL against the check's database as its owner.
+        money: A EUR to USD money conversion naming the supported numerical policy, at the 2020-12-18 view.
+        price: A CAD to USD unit price conversion with an explicit leg.
+        dated: A dated cash request in USD naming the supported numerical policy.
+        ref_cat: The reference catalog of the table's reference revision.
+    """
+    # A second reference revision of the same catalog defines a currency the table's revision does not.
+    query(
+        "WITH r AS (INSERT INTO ref_data.revisions(catalog_id,id,revision_key) "
+        f"VALUES ('{ref_cat}','91000000-0000-0000-0000-000000000001','synthetic_other_currencies') RETURNING catalog_id,id) "
+        "INSERT INTO ref_data.currencies(catalog_id,revision_id,code,display_code,name,display_minor_units) "
+        "SELECT catalog_id,id,'chf','CHF','Synthetic Swiss Franc',2 FROM r RETURNING code;"
+    )
+    refused = [
+        (
+            "fx/tables/convert",
+            "an unknown code to itself",
+            {**money, "sourceCurrency": "zzz", "targetCurrency": "zzz"},
+        ),
+        (
+            "fx/tables/convert",
+            "an unknown target",
+            {**money, "targetCurrency": "zzz"},
+        ),
+        (
+            "fx/tables/convert",
+            "an unknown source",
+            {**money, "sourceCurrency": "zzz"},
+        ),
+        (
+            "fx/tables/convert",
+            "a code in another reference revision to itself",
+            {**money, "sourceCurrency": "chf", "targetCurrency": "chf"},
+        ),
+        (
+            "fx/tables/convert",
+            "a currency in its code's other letter case",
+            {**money, "sourceCurrency": "EUR", "targetCurrency": "EUR"},
+        ),
+        (
+            "fx/tables/convert",
+            "an unknown leg currency",
+            {
+                **money,
+                "useUniqueSuggestedPath": False,
+                "legs": [
+                    {"baseCurrency": "eur", "quoteCurrency": "zzz", "inverse": False},
+                    {"baseCurrency": "zzz", "quoteCurrency": "usd", "inverse": False},
+                ],
+            },
+        ),
+        (
+            "fx/tables/convert",
+            "a unit price of an unknown code to itself",
+            {**price, "sourceCurrency": "zzz", "targetCurrency": "zzz", "legs": []},
+        ),
+        (
+            "fx/tables/paths",
+            "an unknown reporting currency",
+            {**_view(money), "reportingCurrency": "zzz"},
+        ),
+        (
+            "fx/tables/paths",
+            "an unknown source currency",
+            {
+                **_view(money),
+                "reportingCurrency": "usd",
+                "sourceCurrencies": ["eur", "chf"],
+            },
+        ),
+        (
+            "fx/dated-cash",
+            "an unknown reporting currency",
+            {**dated, "reportingCurrency": "zzz", "paths": []},
+        ),
+        (
+            "fx/dated-cash",
+            "an item in a code of another reference revision",
+            {**dated, "items": [{**dated["items"][0], "currencyCode": "chf"}]},
+        ),
+        (
+            "fx/dated-cash",
+            "an unknown path currency",
+            {
+                **dated,
+                "paths": [
+                    {
+                        **dated["paths"][0],
+                        "currency": {**dated["paths"][0]["currency"], "code": "zzz"},
+                    }
+                ],
+            },
+        ),
+        (
+            "fx/dated-cash",
+            "an unknown path leg currency",
+            {
+                **dated,
+                "paths": [
+                    {
+                        **dated["paths"][0],
+                        "legs": [
+                            {
+                                "baseCurrency": "eur",
+                                "quoteCurrency": "zzz",
+                                "inverse": False,
+                            }
+                        ],
+                    }
+                ],
+            },
+        ),
+    ]
+    for path, case, request in refused:
+        refusal = viewer.call(path, request, expected=422)
+        assert refusal["code"] == "fx_currency", (path, case, refusal)
+
+    # A real same-currency amount converts at one, naming no pair, and the result states the policy it used.
+    same = viewer.call(
+        "fx/tables/convert",
+        {**money, "sourceCurrency": "eur", "targetCurrency": "eur", "amount": "12.345"},
+    )
+    assert same["status"] == "converted" and same["legs"] == [], same
+    assert Fraction(same["targetAmount"]) == Fraction("12.345"), same
+    assert same["numericalPolicy"] == money["numericalPolicy"], same
+    only_reporting = viewer.call(
+        "fx/tables/paths",
+        {**_view(money), "reportingCurrency": "usd", "sourceCurrencies": ["usd"]},
+    )
+    assert only_reporting["pathsByCurrency"] == [], only_reporting
+    print(
+        "PASS FX currencies (D648): the converter, path suggestion and dated cash refuse with fx_currency an unknown "
+        "code converted to itself, one unknown side, an unknown leg or path currency, a code in other letter case and "
+        "a code only another reference revision defines; a real same-currency amount converts at one with no pair",
+        flush=True,
+    )
+
+
+def check_fx_rounding(
+    viewer: PreviewClient,
+    money: dict[str, Any],
+    price: dict[str, Any],
+    dated: dict[str, Any],
+) -> None:
+    """Check money rounds each translated leaf half-even to 18 places, a total adds them, and a unit price is exact.
+
+    USD to EUR on 2021-06-18 divides by the table's 1.22, which has no finite decimal: 1/1.22 =
+    0.8196721311475409836..., which rounds to 0.819672131147540984. Two such leaves and EUR 2 total
+    3.639344262295081968, where rounding the exact total would give ...967.
+
+    Args:
+        viewer: A demo person who may read market data.
+        money: A EUR to USD money conversion naming the supported numerical policy, at the 2020-12-18 view.
+        price: A CAD to USD unit price conversion with an explicit leg.
+        dated: A dated cash request naming the supported numerical policy.
+    """
+    usd_eur_leg = [{"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": True}]
+    forward = {
+        "valueDate": "2021-06-18",
+        "useUniqueSuggestedPath": False,
+        "legs": usd_eur_leg,
+    }
+    rounded = viewer.call(
+        "fx/tables/convert",
+        {
+            **money,
+            **forward,
+            "sourceCurrency": "usd",
+            "targetCurrency": "eur",
+            "amount": "1",
+        },
+    )
+    assert rounded["targetAmount"] == "0.819672131147540984", rounded
+    exact = viewer.call(
+        "fx/tables/convert",
+        {
+            **price,
+            **forward,
+            "sourceCurrency": "usd",
+            "targetCurrency": "eur",
+            "price": "1",
+            "sourceQuantity": "test_gas_quantity",
+            "targetQuantity": "test_gas_quantity",
+        },
+    )
+    assert Fraction(
+        int(exact["targetNumerator"]), int(exact["targetDenominator"])
+    ) == Fraction(50, 61), exact
+    totals = viewer.call(
+        "fx/dated-cash",
+        {
+            **dated,
+            "reportingCurrency": "eur",
+            "paths": [
+                {
+                    "currency": {**dated["paths"][0]["currency"], "code": "usd"},
+                    "legs": usd_eur_leg,
+                }
+            ],
+            "items": [
+                {
+                    "id": "usd-a",
+                    "amount": "1",
+                    "currencyCode": "usd",
+                    "paymentDate": "2021-06-18",
+                },
+                {
+                    "id": "usd-b",
+                    "amount": "1",
+                    "currencyCode": "usd",
+                    "paymentDate": "2021-06-18",
+                },
+                {
+                    "id": "eur-c",
+                    "amount": "2",
+                    "currencyCode": "eur",
+                    "paymentDate": "2021-06-18",
+                },
+            ],
+        },
+    )
+    leaves = {i["id"]: i["forwardNominalAmount"] for i in totals["items"]}
+    assert leaves == {
+        "usd-a": "0.819672131147540984",
+        "usd-b": "0.819672131147540984",
+        "eur-c": "2",
+    }, totals
+    assert totals["totalError"] is None, totals
+    assert totals["totalForwardNominal"] == "3.639344262295081968", totals
+    assert Fraction(totals["totalSpotCurrent"]) == Fraction("3.6"), totals
+    print(
+        "PASS FX rounding (D648): a money conversion rounds its leaf half-even to 18 places (USD 1 at 1/1.22 = EUR "
+        "0.819672131147540984); a dated cash total adds its rounded leaves (EUR 3.639344262295081968, not the "
+        "exact total's ...967); a unit price converts exactly (50/61)",
+        flush=True,
+    )
+
+
+def _view(request: dict[str, Any]) -> dict[str, Any]:
+    """Return the table revision and view a calculator request names."""
+    return {k: request[k] for k in ("tableId", "revision", "effectiveOn")}
+
+
 def run_checks(
     url: str,
     query: Callable[[str], str],
@@ -1904,6 +2305,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
         },
         expected=422,
@@ -1920,6 +2322,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
             "knowledgeMode": "current",
         },
@@ -1936,6 +2339,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
         },
     )
@@ -1962,6 +2366,7 @@ def run_checks(
             "revision": 2,
             "effectiveOn": "2020-12-18",
             "reportingCurrency": "usd",
+            "numericalPolicy": NUMERICAL_POLICY,
             "paths": [
                 {
                     "currency": {
@@ -2006,6 +2411,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
         },
         expected=422,
@@ -2103,22 +2509,43 @@ def run_checks(
     check_fx_function_security(query)
 
     # 3. Conversion calculator: money amount, forward valueDate under explicit effectiveOn, triangulation ambiguity prompt + explicit path, sub-unit quote multiplier price, and backend path suggestion endpoint.
-    conv_money = viewer.call(
-        "fx/tables/convert",
-        {
-            "tableId": table_id,
-            "revision": 2,
-            "effectiveOn": "2020-12-18",
-            "valueDate": "2020-12-18",
-            "sourceCurrency": "eur",
-            "targetCurrency": "usd",
-            "amount": "1000",
-            "useUniqueSuggestedPath": True,
-        },
-    )
+    numerical_policy = v_ws["policies"]["numerical"]
+    assert numerical_policy == NUMERICAL_POLICY, v_ws["policies"]
+    money_body = {
+        "tableId": table_id,
+        "revision": 2,
+        "effectiveOn": "2020-12-18",
+        "valueDate": "2020-12-18",
+        "sourceCurrency": "eur",
+        "targetCurrency": "usd",
+        "amount": "1000",
+        "numericalPolicy": numerical_policy,
+        "useUniqueSuggestedPath": True,
+    }
+    # AECO CAD/GJ -> USD/MMBtu exact unit+FX conversion (1 MMBtu = 105505585262/10^11 GJ, USD/CAD = 1.28):
+    # 3.20 CAD/GJ * (1/1.28 USD/CAD) * (105505585262/10^11 GJ/MMBtu) = 2.63763963155 USD/MMBtu.
+    aeco_body = {
+        "tableId": table_id,
+        "revision": 2,
+        "effectiveOn": "2020-12-18",
+        "valueDate": "2020-12-18",
+        "sourceCurrency": "cad",
+        "targetCurrency": "usd",
+        "price": "3.20",
+        "sourceQuantity": "test_gas_gigajoule",
+        "sourceMultiplier": "1",
+        "targetQuantity": "test_gas_quantity",
+        "targetMultiplier": "1",
+        "legs": [
+            {"baseCurrency": "usd", "quoteCurrency": "cad", "inverse": True},
+        ],
+    }
+    check_conversion_policy(viewer, money_body, aeco_body)
+    conv_money = viewer.call("fx/tables/convert", money_body)
     assert conv_money["status"] == "converted" and Fraction(
         conv_money["targetAmount"]
     ) == Fraction(1250), conv_money
+    assert conv_money["numericalPolicy"] == numerical_policy, conv_money
 
     # Forward valueDate (2021-06-18) resolved against 2020-12-18 effectiveOn (EUR/USD 2021-06-18 = 1.22).
     conv_forward = viewer.call(
@@ -2131,6 +2558,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": numerical_policy,
             "useUniqueSuggestedPath": True,
         },
     )
@@ -2169,6 +2597,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
         },
         "fx/tables/paths": {
@@ -2181,6 +2610,7 @@ def run_checks(
             "tableId": table_id,
             "revision": 2,
             "reportingCurrency": "usd",
+            "numericalPolicy": NUMERICAL_POLICY,
             "paths": [eur_usd_path],
             "items": [
                 {
@@ -2233,6 +2663,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "cad",
             "amount": "100",
+            "numericalPolicy": numerical_policy,
             "useUniqueSuggestedPath": True,
         },
     )
@@ -2251,6 +2682,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "cad",
             "amount": "100",
+            "numericalPolicy": numerical_policy,
             "legs": [
                 {"baseCurrency": "eur", "quoteCurrency": "usd", "inverse": False},
                 {"baseCurrency": "usd", "quoteCurrency": "cad", "inverse": False},
@@ -2261,27 +2693,7 @@ def run_checks(
         explicit_tri["targetAmount"]
     ) == Fraction(160), explicit_tri
 
-    # AECO CAD/GJ -> USD/MMBtu exact unit+FX conversion (1 MMBtu = 105505585262/10^11 GJ, USD/CAD = 1.28):
-    # 3.20 CAD/GJ * (1/1.28 USD/CAD) * (105505585262/10^11 GJ/MMBtu) = 2.63763963155 USD/MMBtu.
-    aeco_conv = viewer.call(
-        "fx/tables/convert",
-        {
-            "tableId": table_id,
-            "revision": 2,
-            "effectiveOn": "2020-12-18",
-            "valueDate": "2020-12-18",
-            "sourceCurrency": "cad",
-            "targetCurrency": "usd",
-            "price": "3.20",
-            "sourceQuantity": "test_gas_gigajoule",
-            "sourceMultiplier": "1",
-            "targetQuantity": "test_gas_quantity",
-            "targetMultiplier": "1",
-            "legs": [
-                {"baseCurrency": "usd", "quoteCurrency": "cad", "inverse": True},
-            ],
-        },
-    )
+    aeco_conv = viewer.call("fx/tables/convert", aeco_body)
     expected_aeco = (
         Fraction(320, 100)
         * Fraction(100, 128)
@@ -2341,47 +2753,46 @@ def run_checks(
     )
     assert money_with_unit["code"] == "fx_convert_input", money_with_unit
     print(
-        "PASS FX conversion HTTP: exact money, forward valueDate, backend /fx/tables/paths, triangulation prompt + explicit legs, AECO CAD/GJ->USD/MMBtu, UK NBP p/therm->EUR/MWh and explicit multipliers",
+        "PASS FX conversion HTTP: exact money stating its numerical policy, forward valueDate, backend /fx/tables/paths, triangulation prompt + explicit legs, AECO CAD/GJ->USD/MMBtu and UK NBP p/therm->EUR/MWh and explicit multipliers",
         flush=True,
     )
 
     # 4. Dated cash projection: forward nominal != spot current, missing path fails closed.
     ref_obj = {"catalogId": ref_cat, "revisionId": ref_rev}
-    dated = viewer.call(
-        "fx/dated-cash",
-        {
-            "tableId": table_id,
-            "revision": 2,
-            "effectiveOn": "2020-12-18",
-            "reportingCurrency": "usd",
-            "paths": [
-                {
-                    "currency": {"revision": ref_obj, "code": "eur"},
-                    "legs": [
-                        {
-                            "baseCurrency": "eur",
-                            "quoteCurrency": "usd",
-                            "inverse": False,
-                        }
-                    ],
-                }
-            ],
-            "items": [
-                {
-                    "id": "eur-future",
-                    "amount": "1000",
-                    "currencyCode": "eur",
-                    "paymentDate": "2021-06-18",
-                },
-                {
-                    "id": "gbp-unmapped",
-                    "amount": "500",
-                    "currencyCode": "gbp",
-                    "paymentDate": "2021-06-18",
-                },
-            ],
-        },
-    )
+    dated_body = {
+        "tableId": table_id,
+        "revision": 2,
+        "effectiveOn": "2020-12-18",
+        "reportingCurrency": "usd",
+        "numericalPolicy": numerical_policy,
+        "paths": [
+            {
+                "currency": {"revision": ref_obj, "code": "eur"},
+                "legs": [
+                    {
+                        "baseCurrency": "eur",
+                        "quoteCurrency": "usd",
+                        "inverse": False,
+                    }
+                ],
+            }
+        ],
+        "items": [
+            {
+                "id": "eur-future",
+                "amount": "1000",
+                "currencyCode": "eur",
+                "paymentDate": "2021-06-18",
+            },
+            {
+                "id": "gbp-unmapped",
+                "amount": "500",
+                "currencyCode": "gbp",
+                "paymentDate": "2021-06-18",
+            },
+        ],
+    }
+    dated = viewer.call("fx/dated-cash", dated_body)
     eur_item = next(i for i in dated["items"] if i["id"] == "eur-future")
     gbp_item = next(i for i in dated["items"] if i["id"] == "gbp-unmapped")
     assert Fraction(eur_item["forwardNominalAmount"]) == Fraction(1220), eur_item
@@ -2394,6 +2805,9 @@ def run_checks(
         "PASS FX dated cash HTTP: separates future forward nominal (1220) from spot current (1250) and fails closed on missing path",
         flush=True,
     )
+    check_dated_cash_policy(viewer, dated_body)
+    check_fx_currencies(viewer, query, money_body, aeco_body, dated_body, ref_cat)
+    check_fx_rounding(viewer, money_body, aeco_body, dated_body)
 
     # 5. Currency discount default governance over HTTP.
     dd_body = write_requests["canSealDefaults"]
@@ -3390,6 +3804,7 @@ def run_checks(
             "sourceCurrency": "eur",
             "targetCurrency": "usd",
             "amount": "1000",
+            "numericalPolicy": NUMERICAL_POLICY,
             "useUniqueSuggestedPath": True,
         },
         expected=422,

@@ -40,6 +40,7 @@ public sealed record FxConvertRequest(
     string SourceCurrency,
     string TargetCurrency,
     string? Amount = null,
+    string? NumericalPolicy = null,
     string? Price = null,
     string? SourceQuantity = null,
     string? SourceMultiplier = null,
@@ -82,7 +83,7 @@ public sealed record FxDatedCashRequest(
     string ReportingCurrency,
     ImmutableArray<FxTablePathSelection> Paths,
     ImmutableArray<FxDatedCashItemRequest> Items,
-    string? NumericalPolicy = null,
+    string NumericalPolicy,
     string? EffectiveOn = null,
     string? KnownAt = null,
     string? KnowledgeMode = null,
@@ -641,6 +642,19 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
+    // The currencies the FX table's exact reference revision defines (D648). A calculation names only these, so a code
+    // the revision does not define is refused before any same-currency or path shortcut could answer for it.
+    private static async Task<Func<string, ReferenceKey>> TableCurrencies(NpgsqlConnection connection, FxObservedTable table, CancellationToken ct)
+    {
+        var revision = table.ReferenceRevision;
+        var rows = await PreviewDatabase.Rows(connection,
+            "SELECT json_build_object('code',code)::text FROM ref_data.currencies WHERE(catalog_id,revision_id)=($1,$2)",
+            [revision.CatalogId, revision.RevisionId], ct);
+        var defined = rows.Select(r => r.Text("code")).ToHashSet(StringComparer.Ordinal);
+        return code => defined.Contains(code) ? new ReferenceKey(revision, code) : throw new MarketDataException("fx_currency",
+            $"Currency '{code}' is not defined in the reference data of the selected FX table.");
+    }
+
     private static DateOnly ParseIsoDate(string? text, string code, string field)
     {
         if (string.IsNullOrWhiteSpace(text) || !DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
@@ -759,11 +773,16 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             throw new MarketDataException("fx_convert_input", "Supply either a money amount or a unit price to convert.");
         if (hasAmount && new[] { body.SourceQuantity, body.SourceMultiplier, body.TargetQuantity, body.TargetMultiplier }.Any(v => v is not null))
             throw new MarketDataException("fx_convert_input", "A money amount has no unit: omit the quantities and multipliers, or convert a unit price.");
+        // Translating money rounds under the caller's numerical policy; converting a unit price is exact.
+        var policy = hasAmount ? FxReportingNumerics.Select(body.NumericalPolicy) : null;
+        if (hasPrice && body.NumericalPolicy is not null)
+            throw new MarketDataException("fx_convert_input", "A unit price converts exactly and takes no numerical policy.");
 
         var (_, table) = await CalculatorTable(connection, sessionContext, selectedFrame, body, ct);
         var refRev = table.ReferenceRevision;
-        var srcCurrency = new ReferenceKey(refRev, body.SourceCurrency);
-        var dstCurrency = new ReferenceKey(refRev, body.TargetCurrency);
+        var currency = await TableCurrencies(connection, table, ct);
+        var srcCurrency = currency(body.SourceCurrency);
+        var dstCurrency = currency(body.TargetCurrency);
 
         var suggested = table.SuggestPaths(srcCurrency, dstCurrency);
         ImmutableArray<FxTableLeg> selectedLegs;
@@ -771,7 +790,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         {
             if (body.Legs.Any(l => l is null || string.IsNullOrWhiteSpace(l.BaseCurrency) || string.IsNullOrWhiteSpace(l.QuoteCurrency)))
                 throw new MarketDataException("fx_convert_input", "Every FX leg requires baseCurrency and quoteCurrency.");
-            selectedLegs = [.. body.Legs.Select(l => new FxTableLeg(new(refRev, l.BaseCurrency), new(refRev, l.QuoteCurrency), l.Inverse))];
+            selectedLegs = [.. body.Legs.Select(l => new FxTableLeg(currency(l.BaseCurrency), currency(l.QuoteCurrency), l.Inverse))];
         }
         else if (srcCurrency == dstCurrency)
         {
@@ -812,14 +831,15 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             extrapolationPolicy = q.ExtrapolationPolicy
         }).ToArray();
 
-        if (hasAmount)
+        if (policy is not null)
         {
             var sourceMoney = ParseMoney(body.Amount, srcCurrency, "fx_convert_input", "amount");
-            var converted = table.ConvertMoney(sourceMoney, dstCurrency, selectedLegs, valueDate, FxReportingNumerics.Policy);
+            var converted = table.ConvertMoney(sourceMoney, dstCurrency, selectedLegs, valueDate, policy);
             return new
             {
                 status = "converted",
                 mode = "money",
+                numericalPolicy = policy,
                 tableId = table.TableId,
                 revision = table.Revision,
                 code = table.Code,
@@ -877,13 +897,14 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             throw new MarketDataException("fx_path", "Supply reportingCurrency.");
         var (_, table) = await CalculatorTable(connection, sessionContext, selectedFrame, body, ct);
         var refRev = table.ReferenceRevision;
-        var target = new ReferenceKey(refRev, body.ReportingCurrency);
+        var currency = await TableCurrencies(connection, table, ct);
+        var target = currency(body.ReportingCurrency);
         var sources = !body.SourceCurrencies.IsDefaultOrEmpty
             ? body.SourceCurrencies.Where(c => !string.IsNullOrWhiteSpace(c) && !string.Equals(c, body.ReportingCurrency, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray()
             : table.Pairs.SelectMany(p => new[] { p.Base.Code, p.Quote.Code }).Where(c => !string.Equals(c, body.ReportingCurrency, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToArray();
         var pathsByCurrency = sources.Select(code =>
         {
-            var suggested = table.SuggestPaths(new(refRev, code), target);
+            var suggested = table.SuggestPaths(currency(code), target);
             return new
             {
                 currencyCode = code,
@@ -913,13 +934,14 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     {
         if (body.Items.IsDefaultOrEmpty || body.Items.Length > 2048 || string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_dated_cash_input", "Supply a reporting currency and between 1 and 2,048 dated cash items.");
+        var policy = FxReportingNumerics.Select(body.NumericalPolicy);
         var (ctx, table) = await CalculatorTable(connection, sessionContext, selectedFrame, body, ct);
         var refRev = table.ReferenceRevision;
-        var reportingCurrency = new ReferenceKey(refRev, body.ReportingCurrency);
         var knownAt = SchedulePreview.ParseAt(ctx.KnownAt);
         if (table.KnownAt > knownAt)
             throw new MarketDataException("fx_bundle_knowledge", "The selected FX table revision is not known at the reporting knowledge cutoff.");
-        var policy = string.IsNullOrWhiteSpace(body.NumericalPolicy) ? FxReportingNumerics.Policy : body.NumericalPolicy;
+        var currency = await TableCurrencies(connection, table, ct);
+        var reportingCurrency = currency(body.ReportingCurrency);
 
         var pathDict = new Dictionary<ReferenceKey, ImmutableArray<FxTableLeg>>();
         if (!body.Paths.IsDefault)
@@ -930,7 +952,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                     throw new MarketDataException("fx_reporting_selection", "Every FX path requires a currency and explicit ordered legs.");
                 if (p.Currency.Revision != refRev)
                     throw new MarketDataException("fx_reporting_selection", "Every FX path currency must match the table reference revision.");
-                if (!pathDict.TryAdd(p.Currency, [.. p.Legs.Select(l => new FxTableLeg(new(refRev, l.BaseCurrency), new(refRev, l.QuoteCurrency), l.Inverse))]))
+                if (!pathDict.TryAdd(currency(p.Currency.Code), [.. p.Legs.Select(l => new FxTableLeg(currency(l.BaseCurrency), currency(l.QuoteCurrency), l.Inverse))]))
                     throw new MarketDataException("fx_reporting_selection", $"Duplicate FX path supplied for currency '{p.Currency.Code}'.");
             }
         }
@@ -944,7 +966,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             if (item is null || string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.CurrencyCode))
                 throw new MarketDataException("fx_dated_cash_input", "Every dated cash item requires an id, currencyCode, amount and paymentDate.");
             var paymentDate = ParseIsoDate(item.PaymentDate, "fx_dated_cash_input", "paymentDate");
-            var nativeAmount = ParseMoney(item.Amount, new(refRev, item.CurrencyCode), "fx_dated_cash_input", "amount");
+            var nativeAmount = ParseMoney(item.Amount, currency(item.CurrencyCode), "fx_dated_cash_input", "amount");
             if (nativeAmount.Currency == reportingCurrency)
             {
                 var translated = FxReportingNumerics.Translate(nativeAmount, reportingCurrency, new(1, 1), policy);
