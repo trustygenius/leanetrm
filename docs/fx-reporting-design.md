@@ -27,6 +27,10 @@ start on; see [a person's default reporting selection](#a-persons-default-report
 branch `public/reporting-header`, pending review and merge) moves the
 choice into the header, where Trading P&L and Scenarios & Greeks read it; see
 [the reporting currency in the header](#the-reporting-currency-in-the-header).
+[D647](decisions.md#d647--the-fx-table-revision-in-force-in-the-view)
+(implemented on branch `public/fx-table-in-force`, pending review and merge)
+has every calculation read the revision of each FX table in force in its view;
+see [the FX table revision in force](#the-fx-table-revision-in-force).
 
 Implemented (merged on `master` via PR #531 and PR #554):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
@@ -191,6 +195,56 @@ fixings or currency discount defaults.** above the tabs and offers no form. With
 no market close chosen in working data it shows **Choose a market close in the
 header to read FX markets.** in place of the workspace rather than an error.
 
+## The FX table revision in force
+
+Implemented on branch `public/fx-table-in-force` (D647, migration `0576`),
+pending review and merge.
+
+A view is one bi-temporal slice: the instant it values at and a knowledge
+cutoff. Each FX table revision has an effective instant and a knowledge time,
+and a calculation reads, for each table, the revision in force in its view:
+
+| Term | Rule |
+|---|---|
+| Valuation instant | The instant of the view's market snapshot, never later than its knowledge cutoff; the knowledge cutoff where the view names no snapshot. |
+| Visible | Known by the cutoff, on sealed reference data the person may read that is in effect on the view's effective date. Only visible revisions are ranked. |
+| In force | Of the visible revisions, the one with the latest effective instant at or before the valuation instant; of two with the same effective instant, the higher revision. |
+| Superseded | Visible, effective at or before the valuation instant, and replaced by the revision in force. |
+| Effective later | Visible and effective after the valuation instant. |
+
+`GET /api/fx/workspace` states each listed revision's `standing`, and the FX
+markets page shows it. The forms offer only the revision in force; the header
+offers only tables with a revision in force, and Trading P&L and a Scenarios &
+Greeks run resolve its choice to the revision in force in their own view and
+suggest its paths there, at its snapshot (D645). A request
+names its revision, and every route refuses one that is not in force with
+`fx_table_revision`, naming the revision that is; a table with no revision in
+force is refused the same way. Nothing is substituted. The calculators read
+in the page's view, its historical context or live snapshot and its market
+snapshot, as the workspace read does, and keep the market date and selected
+context rules above (D646). A custom curve
+`fxSource` given as a code reads the revision in force, and one given as
+`code@revision` must name it. A queued risk job is admitted only if each
+pinned revision is in force at the job's valuation instant.
+
+Trading P&L reads each rate from its own slice. The request names the revision
+in force in the closing view, and the server refuses any other, or a table with
+no revision in force there, with `fx_table_revision`, and a table the closing
+cutoff does not know with `fx_bundle_missing`; each rate reads the revision of that table in
+force at the rate's own instant under its own cutoff, and the result's rates
+name the revision each one read. A correction known by the closing cutoff and
+effective at or before the opening instant appears on the
+[opening FX correction](#a-corrected-opening-rate) line. Where no revision is
+in force for a rate, or the one in force is recorded on other reference data
+than the reporting currency's, the rate is missing and the figures resting on
+it are withheld; the revision the request names must be on the reporting
+currency's reference data. Retained evidence holds the table as read, without
+its standing, so a retained result replays the revision it names.
+
+Remaining: the blotter and the FX trade ticket name a revision through the API
+only. See [D647](decisions.md#d647--the-fx-table-revision-in-force-in-the-view)
+for the other limits.
+
 ## A person's default reporting selection
 
 Implemented on branch `public/reporting-fx-default` (D644, migration `0575`),
@@ -207,15 +261,15 @@ market catalog. It decides what a form starts on:
 | Step | Rule |
 |---|---|
 | Save | Profile, "Default reporting currency" and "Default FX table", or `POST /api/fx/reporting-default` with `{requestId, currency, tableId}`; `currency` and `tableId` both `null` clears it. A retried request receives its first outcome and saves nothing; its identity cannot name another choice (`409`). After a save whose outcome is unknown the profile sends any next choice, including a clear. The person needs `ReadMarketData`. The table must have a revision known now that the person can read, and that revision's reference data must define the currency. |
-| Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the newest revision of the table that read lists. |
+| Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the revision of the table in force in that read's view (D647). |
 | Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. The header's reporting currency (D645) and the dated cash FX calculator do. |
 | Send | The form sends the currency and table revision it shows. The default itself is never sent and never read by a report. |
-| Not offered | `unavailable` is `"table"` when the read lists no revision of the table, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
+| Not offered | `unavailable` is `"table"` when the read has no revision of the table in force, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
 | Not read | A form whose FX tables could not be read does not know the reporting currency. It says so, and reads them again before it sends a report rather than send one in native currencies. FX tables refused to the person mean native currencies, and the form says so. Of several reads of a form, only the newest is shown. |
 
 The default names the table and not a revision, so it follows the table: a
-historical view is offered the revision known at its cutoff, and a new revision
-is offered from the moment it is known. The exact revision a report used is in
+historical view is offered the revision in force in it, and a new revision is
+offered once it is known and in force. The exact revision a report used is in
 its request and its result, as for a selection made by hand.
 
 The default is one person's presentation state. Saving the choice already saved
@@ -247,7 +301,7 @@ is not stored and no calculation reads it.
 |---|---|
 | Start | The header reads the FX workspace at its own close and knowledge cutoff, again on each entry to Risk, and starts on the person's default as offered there (D644). Without a default it starts on "Native currencies"; with one the view cannot offer it reads "Native currencies · default unavailable", and the pages say why. |
 | Choose | A choice made in the header stands until "Use my default", a reload or another person signing in. Saving a different default, from any page, moves the fields the person has not chosen. A chosen currency or table the header's view does not list stays selected under its own name, as not in this view. Choosing a currency with no table opens As of details to ask for one. |
-| Resolve | The header names a table, not a revision. Each page resolves it in its own view to the newest revision listed there: Trading P&L at its current date as known at the cutoff its run sends (D646), a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
+| Resolve | The header names a table, not a revision. Each page resolves it in its own view to the revision of that table in force there (D647), and the header offers only tables with one: Trading P&L at its current date as known at the cutoff its run sends (D646), a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
 | Send | The page sends the currency, that exact revision and the single suggested path for each currency, as `reportingFx`. A currency with several paths is refused. |
 | Cannot use | No table chosen, a currency not defined in the page's view, or a table not known there: the page names the reason and refuses to run. Nothing is substituted, including native currencies. |
 | Not read | FX tables the header could not read leave its default unknown: a choice made in the header stands, and without one the field reads "Default not known", "Read the FX tables again" reads them again, and runs that would convert stop until a currency or Native currencies is chosen there. Only a refusal of access (HTTP 403) means FX tables refused to the person: native currencies, and the pages say so. |
@@ -602,7 +656,8 @@ read for it. This is an identity, not a policy.
   after reading the same closes for every earlier leg. A leg that fails before
   the last leaves the later legs unread, and they may differ between the
   cutoffs, so no source is established. For a table selection it is the same
-  source when both cutoffs read the exact selected table revision. The source
+  source when both cutoffs resolve to the same revision of the table in force
+  at the flow's instant, or both to none (D647). The source
   state each unread rate resolved to is retained with the result's diagnostics.
 - A listed flow stands beside the figure that rests on it: a cash flow or
   transfer beside its holding's stated values, a commission payment beside its

@@ -51,6 +51,7 @@ internal static class FxTradePortfolio
         NpgsqlConnection connection,
         Guid catalogId,
         Guid contextId,
+        DateTimeOffset at,
         FxValuationSelection selection,
         FxWorkspaceStore.WorkerPinnedFxTable? workerInstrumentTable,
         CancellationToken ct)
@@ -68,10 +69,9 @@ internal static class FxTradePortfolio
         }
         else
         {
-            var rawTables = await FxWorkspaceStore.ReadRawTables(connection, catalogId, contextId, ct);
-            var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == selection.TableId && r.GetProperty("revision").GetInt32() == selection.Revision);
-            if (raw.ValueKind == JsonValueKind.Undefined)
-                throw new MarketDataException("fx_bundle_missing", "The selected FX valuation table revision is unavailable at this knowledge cutoff.");
+            // An FX valuation table is the revision in force in the valuation's view (D647).
+            var raw = FxWorkspaceStore.RequireInForce(await FxWorkspaceStore.ReadTables(connection, catalogId, contextId, at, ct),
+                selection.TableId, selection.Revision);
             table = FxWorkspaceStore.ParseObservedTable(catalogId, raw);
             tableRevisionId = raw.Id("id");
         }
@@ -114,7 +114,7 @@ internal static class FxTradePortfolio
         FxValuationBinding? fxBinding = null;
         FxWorkspaceStore.RetainedFxTablePin? fxPin = null;
         if (fxValuation is not null)
-            (fxBinding, fxPin) = await ResolveFxBinding(connection, database.Manifest.CatalogId, contextId, fxValuation, workerInstrumentTable, ct);
+            (fxBinding, fxPin) = await ResolveFxBinding(connection, database.Manifest.CatalogId, contextId, rootFrame.At, fxValuation, workerInstrumentTable, ct);
         if (positions.IsEmpty)
             return new([], [], fxPin);
 

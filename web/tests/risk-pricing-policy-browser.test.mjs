@@ -24,7 +24,7 @@ const setup=`(async()=>{
   if(path.includes('/archive?'))return{items:[],next:null};
   if(path.startsWith('fx/workspace')){if(window.holdFx)await new Promise(resolve=>{window.releaseFx=resolve;});return{referenceRevision:{catalogId:'catalog',revisionId:'ref'},context:{effectiveOn:'2026-01-01',knownAt:context.knownAt},
    currencies:[{code:'eur',displayCode:'EUR',name:'Euro'},{code:'usd',displayCode:'USD',name:'US Dollar'}],
-   fxTables:[{tableId:'desk',revision:1,name:'Desk FX'},{tableId:'desk',revision:3,name:'Desk FX EOD'}],policies:{numerical:'numerical',currentPv:'value'},reportingDefault:null};}
+   fxTables:[{tableId:'desk',revision:1,name:'Desk FX',standing:'superseded'},{tableId:'desk',revision:3,name:'Desk FX EOD',standing:'in_force'}],policies:{numerical:'numerical',currentPv:'value'},reportingDefault:null};}
   if(path==='fx/tables/paths')return{pathsByCurrency:[{currencyCode:'usd',suggestedPaths:[{legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:true}]}]}]};
   if(path==='portfolio/risk/catalog'){
    catalogs.push(body);
@@ -95,13 +95,14 @@ const queueHeld="(async()=>{document.querySelector('#workspace-risk-report input
  "await until(()=>!!sessionStorage.getItem('openetrm.risk.workspace.submission.synthetic-reader')||failures.length);})()";
 const retainedRequest="JSON.parse(sessionStorage.getItem('openetrm.risk.workspace.submission.synthetic-reader'))?.parts[0].request";
 
-test('a sensitivity run sends the header\'s reporting currency at the newest table revision the Risk scope knows',browser,()=>withBrowserPage(markup,async evaluate=>{
+test('a sensitivity run sends the header\'s reporting currency at the table revision in force in the Risk scope\'s view, with paths suggested there',browser,()=>withBrowserPage(markup,async evaluate=>{
  await evaluate(setup);
  await evaluate("header={state:'read',choice:{currency:'eur',tableId:'desk'},chosen:false,gap:''}");
  await evaluate(queueHeld);
  assert.deepEqual(await evaluate(`${retainedRequest}.reportingFx`),{currency:{code:'eur',revision:{catalogId:'catalog',revisionId:'ref'}},numericalPolicy:'numerical',valuePolicy:'value',paths:[],
   table:{tableId:'desk',revision:3,paths:[{currency:{code:'usd',revision:{catalogId:'catalog',revisionId:'ref'}},legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:true}]}]}});
  assert.equal(await evaluate("calls.find(c=>c.path.startsWith('fx/workspace')).path"),'fx/workspace?snapshotId=synthetic-snapshot&knowledgeMode=at&knownAt=2026-01-01T00%3A00%3A00Z');
+ assert.equal(await evaluate("calls.find(c=>c.path==='fx/tables/paths').body.snapshotId"),'synthetic-snapshot');
 }));
 
 test('a header in native currencies sends no reporting currency',browser,()=>withBrowserPage(markup,async evaluate=>{
@@ -150,8 +151,8 @@ test('a header whose default is unknown stops a run until a currency or native i
 
 test('a default the header cannot offer runs in native currencies and the run says why',browser,()=>withBrowserPage(markup,async evaluate=>{
  await evaluate(setup);
- await evaluate("header={state:'read',choice:null,chosen:false,gap:'your default FX table is not known in this view'}");
+ await evaluate("header={state:'read',choice:null,chosen:false,gap:'your default FX table has no revision in force in this view'}");
  await evaluate(queueHeld);
  assert.equal(await evaluate(`'reportingFx' in ${retainedRequest}`),false);
- assert.match(await evaluate("sessionStorage.getItem('openetrm.risk.workspace.submission.synthetic-reader')"),/native currencies: your default FX table is not known in this view/);
+ assert.match(await evaluate("sessionStorage.getItem('openetrm.risk.workspace.submission.synthetic-reader')"),/native currencies: your default FX table has no revision in force in this view/);
 }));

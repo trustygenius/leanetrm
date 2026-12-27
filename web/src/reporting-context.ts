@@ -3,12 +3,13 @@ import {reportingDefaultGap,reportingDefaultStart,type OfferedReportingDefault} 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Currency={code:string;displayCode:string;name:string};
 type Leg={baseCurrency:string;quoteCurrency:string;inverse:boolean};
-/** The FX tables and currencies one view lists, as `GET /api/fx/workspace` reads them for its date and knowledge cutoff. */
+/** The FX tables and currencies one view lists, as `GET /api/fx/workspace` reads them for its date and knowledge cutoff, each
+ *  table revision with its standing there (D647), and the snapshot the view was read at. */
 export type FxView={referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};
- currencies:Currency[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId?:string;referenceRevisionId?:string}[];
- policies:{numerical:string;currentPv:string};reportingDefault?:OfferedReportingDefault};
+ currencies:Currency[];fxTables:{tableId:string;revision:number;name:string;standing:string;referenceCatalogId?:string;referenceRevisionId?:string}[];
+ policies:{numerical:string;currentPv:string};reportingDefault?:OfferedReportingDefault;snapshotId?:string};
 /** The reporting currency chosen in the header and the FX table it converts with. It names a table, not a revision: each view
- *  that converts resolves it to the newest revision of that table it lists. An empty table is a currency still waiting for one. */
+ *  that converts resolves it to the revision of that table in force there (D647). An empty table is a currency still waiting for one. */
 export type ReportingChoice={currency:string;tableId:string};
 export type ResolvedReporting={currency:string;currencyLabel:string;tableId:string;revision:number;tableName:string};
 /** What a page knows of the header's reporting currency. `state` is how the header's own view was read: not yet, read, FX
@@ -17,12 +18,13 @@ export type ResolvedReporting={currency:string;currencyLabel:string;tableId:stri
 export type HeaderReporting={state:'unread'|'read'|'refused'|'unknown';choice:ReportingChoice|null;chosen:boolean;gap:string};
 
 /** Reads the FX tables of one view: a date, and a knowledge cutoff where the view has one, otherwise current knowledge. */
-export function readFxView(api:Api,snapshotId:string|undefined,knownAt:string|null|undefined){
+export async function readFxView(api:Api,snapshotId:string|undefined,knownAt:string|null|undefined):Promise<FxView>{
  const params=new URLSearchParams();
  if(snapshotId)params.set('snapshotId',snapshotId);
  if(knownAt){params.set('knowledgeMode','at');params.set('knownAt',knownAt);}
  const query=params.toString();
- return api<FxView>(`fx/workspace${query?`?${query}`:''}`);
+ const view=await api<FxView>(`fx/workspace${query?`?${query}`:''}`);
+ return snapshotId?{...view,snapshotId}:view;
 }
 
 /** What the header asks a page to convert to: native currencies (null), a choice to resolve in the page's own view, or why the
@@ -35,24 +37,27 @@ export function headerPlan(header:HeaderReporting):ReportingChoice|null|string{
 }
 
 /** The choice in this view: null for native currencies, the exact revision to send, or why it cannot be used here as the end
- *  of a sentence. The newest revision is the highest the view lists, which the view lists only when it is known there. */
+ *  of a sentence. The revision sent is the one of the table in force in the view; the server refuses any other. */
 export function resolveReporting(choice:ReportingChoice|null,view:FxView):ResolvedReporting|string|null{
  if(!choice)return null;
  if(!choice.tableId)return 'no FX table is chosen in the header';
  const currency=view.currencies.find(c=>c.code===choice.currency);
  if(!currency)return 'the reporting currency is not defined in this view';
- const newest=view.fxTables.filter(t=>t.tableId===choice.tableId).reduce<FxView['fxTables'][number]|undefined>((a,b)=>!a||b.revision>a.revision?b:a,undefined);
- if(!newest)return 'the FX table is not known in this view';
- return {currency:choice.currency,currencyLabel:currency.displayCode,tableId:choice.tableId,revision:newest.revision,tableName:newest.name};
+ const known=view.fxTables.filter(t=>t.tableId===choice.tableId);
+ if(!known.length)return 'the FX table is not known in this view';
+ const inForce=known.find(t=>t.standing==='in_force');
+ if(!inForce)return 'the FX table has no revision in force in this view';
+ return {currency:choice.currency,currencyLabel:currency.displayCode,tableId:choice.tableId,revision:inForce.revision,tableName:inForce.name};
 }
 
 /** The reporting selection a request sends: the resolved currency and table revision, with the single path the backend suggests
- *  for each currency of the table at the request's cutoff. A currency with several paths is refused rather than one picked. */
+ *  for each currency of the table in the view it was resolved in, at the request's cutoff. A currency with several paths is refused rather than one picked. */
 export async function reportingSelection(api:Api,view:FxView,resolved:ResolvedReporting,cutoff:string){
  const table=view.fxTables.find(t=>t.tableId===resolved.tableId&&t.revision===resolved.revision);
  const revision={catalogId:table?.referenceCatalogId||view.referenceRevision.catalogId,revisionId:table?.referenceRevisionId||view.referenceRevision.revisionId};
  const suggested=await api<{pathsByCurrency:{currencyCode:string;suggestedPaths:{legs:Leg[]}[]}[]}>('fx/tables/paths',{
-  tableId:resolved.tableId,revision:resolved.revision,reportingCurrency:resolved.currency,effectiveOn:view.context?.effectiveOn,knownAt:cutoff,knowledgeMode:'at'});
+  tableId:resolved.tableId,revision:resolved.revision,reportingCurrency:resolved.currency,...(view.snapshotId?{snapshotId:view.snapshotId}:{}),
+  effectiveOn:view.context?.effectiveOn,knownAt:cutoff,knowledgeMode:'at'});
  const paths:{currency:{code:string;revision:typeof revision};legs:Leg[]}[]=[],ambiguous:string[]=[];
  for(const entry of suggested.pathsByCurrency??[]){
   if(entry.suggestedPaths.length===1)paths.push({currency:{code:entry.currencyCode,revision},legs:entry.suggestedPaths[0].legs});
@@ -141,11 +146,11 @@ export function setupHeaderReporting(hosts:{currency:HTMLElement;table:HTMLEleme
   if(version!==read)return;
   const before={currency:currency.value,table:table.value,currencyName:nameOf(currency),tableName:nameOf(table)};
   state='read';offered=listed.reportingDefault;
-  const tables=new Map<string,{name:string;revision:number}>();
-  for(const row of listed.fxTables){const seen=tables.get(row.tableId);if(!seen||row.revision>seen.revision)tables.set(row.tableId,{name:row.name,revision:row.revision});}
+  // The tables a choice can convert with here: those with a revision in force in the view, named by that revision.
+  const tables=new Map(listed.fxTables.filter(row=>row.standing==='in_force').map(row=>[row.tableId,{name:row.name,revision:row.revision}]));
   currency.replaceChildren(new Option('Native currencies',''),...listed.currencies.map(c=>Object.assign(new Option(c.displayCode,c.code),{title:c.name})));
   table.replaceChildren(new Option('Choose an FX table…',''),...[...tables].map(([id,row])=>new Option(row.name,id)));
-  if(chosen){keep(currency,before.currency,before.currencyName,'not defined in this view');keep(table,before.table,before.tableName,'not known in this view');}
+  if(chosen){keep(currency,before.currency,before.currencyName,'not defined in this view');keep(table,before.table,before.tableName,'no revision in force in this view');}
   else start();
   show();
  }

@@ -189,7 +189,7 @@ test('a form starts on an offered default and says so, and says why one cannot b
  assert.deepEqual(await evaluate(`reportingDefaultStart({currency:'eur',tableId:'${desk}',revision:2,unavailable:null})`),{currency:'eur',table:`${desk}:2`});
  assert.match(await evaluate(`reportingDefaultNote({currency:'eur',tableId:'${desk}',revision:2,unavailable:null},true)`),/^Starts on your default reporting currency and FX table\./);
  assert.equal(await evaluate(`reportingDefaultNote({currency:'eur',tableId:'${desk}',revision:2,unavailable:null},false)`),'','a choice made on the page is not described as the default');
- for(const [unavailable,reason] of [['table',/^Your default FX table is not known in this view, so nothing is preselected\./],['currency',/^Your default reporting currency is not defined in this view, so nothing is preselected\./]]){
+ for(const [unavailable,reason] of [['table',/^Your default FX table has no revision in force in this view, so nothing is preselected\./],['currency',/^Your default reporting currency is not defined in this view, so nothing is preselected\./]]){
   const offered=`{currency:'eur',tableId:'${desk}',revision:${unavailable==='table'?'null':'2'},unavailable:'${unavailable}'}`;
   assert.equal(await evaluate(`reportingDefaultStart(${offered})`),null);
   assert.match(await evaluate(`reportingDefaultNote(${offered},false)`),reason);

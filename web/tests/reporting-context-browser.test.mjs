@@ -6,12 +6,13 @@ const browser={skip:!browserAvailable,timeout:browserTestTimeout};
 // As in the header, the FX table sits in a panel that may be closed.
 const page=body=>withBrowserPage('<div id="currency"></div><details id="panel"><summary>As of details</summary><div id="table"></div></details>',body);
 const desk='40000000-0000-4000-8000-000000000001',month='40000000-0000-4000-8000-000000000002';
-// Two FX tables, the first with two revisions, as an FX workspace read lists them.
+// Two FX tables, the first with two revisions, as an FX workspace read lists them, each with its standing in the view (D647).
 const setup=`(async()=>{window.calls=[];window.failRead=null;window.view={snapshotId:'close 1',knownAt:null};window.changes=0;
  window.workspace={referenceRevision:{catalogId:'c',revisionId:'r'},currencies:[{code:'eur',displayCode:'EUR',name:'Euro'},{code:'usd',displayCode:'USD',name:'US Dollar'}],
-  fxTables:[{tableId:'${desk}',revision:1,name:'Desk FX'},{tableId:'${desk}',revision:2,name:'Desk FX EOD'},{tableId:'${month}',revision:1,name:'Month-end rates'}],
+  fxTables:[{tableId:'${desk}',revision:1,name:'Desk FX',standing:'superseded'},{tableId:'${desk}',revision:2,name:'Desk FX EOD',standing:'in_force'},
+   {tableId:'${month}',revision:1,name:'Month-end rates',standing:'in_force'}],
   policies:{numerical:'n',currentPv:'p'},reportingDefault:null};
- window.api=async path=>{calls.push(path);if(failRead)throw Object.assign(Error('unavailable'),{status:failRead});return structuredClone(workspace);};
+ window.api=async(path,body)=>{calls.push(path);if(body)window.lastBody=body;if(path==='fx/tables/paths')return {pathsByCurrency:[]};if(failRead)throw Object.assign(Error('unavailable'),{status:failRead});return structuredClone(workspace);};
  const module=await import('/reporting-context.js');Object.assign(window,module);
  window.header=setupHeaderReporting({currency:document.querySelector('#currency'),table:document.querySelector('#table')},
   {api,view:()=>window.view,changed:()=>{window.changes++;}});
@@ -57,10 +58,10 @@ test('a choice stays across views until reload, is named where a view does not l
  await evaluate(`pick('FX table','${month}')`);
  await evaluate(`workspace.fxTables=workspace.fxTables.filter(t=>t.tableId!=='${month}');view={snapshotId:'close 3',knownAt:null};header.load(true)`);
  assert.equal(await evaluate("control('FX table').value"),month);
- assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · not known in this view','the chosen table is named');
+ assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · no revision in force in this view','the chosen table is named');
  await evaluate(`workspace.currencies=workspace.currencies.filter(c=>c.code!=='usd');view={snapshotId:'close 4',knownAt:null};header.load(true)`);
  assert.equal(await evaluate("control('Reporting currency').selectedOptions[0].textContent"),'USD · not defined in this view','the chosen currency is named');
- assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · not known in this view','and stays named in a later view');
+ assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · no revision in force in this view','and stays named in a later view');
  // A choice made in the header stands where the header cannot read its own view: only the default it starts on is unknown.
  await evaluate("failRead=503;view={snapshotId:'close 5',knownAt:null};header.load(true)");
  assert.deepEqual(await evaluate('header.current()'),{state:'unknown',choice:{currency:'usd',tableId:month},chosen:true,gap:''});
@@ -76,9 +77,9 @@ test('a choice stays across views until reload, is named where a view does not l
 test('a default the view cannot offer starts nothing and says why where it shows; a failed read leaves the currency unknown',browser,()=>page(async evaluate=>{
  await evaluate(setup);
  await evaluate(`workspace.reportingDefault={currency:'eur',tableId:'${month}',revision:null,unavailable:'table'};header.load(true)`);
- assert.deepEqual(await evaluate('header.current()'),{state:'read',choice:null,chosen:false,gap:'your default FX table is not known in this view'});
+ assert.deepEqual(await evaluate('header.current()'),{state:'read',choice:null,chosen:false,gap:'your default FX table has no revision in force in this view'});
  assert.equal(await evaluate("control('Reporting currency').selectedOptions[0].textContent"),'Native currencies · default unavailable','the visible field says the default is not in use');
- assert.match(await evaluate('note()'),/Your default FX table is not known in this view, so nothing is preselected/);
+ assert.match(await evaluate('note()'),/Your default FX table has no revision in force in this view, so nothing is preselected/);
  assert.equal(await evaluate("headerPlan(header.current())"),null,'pages report in native currencies and name the gap');
  await evaluate('failRead=503;header.load(true,true)');
  assert.deepEqual(await evaluate('header.current()'),{state:'unknown',choice:null,chosen:false,gap:''});
@@ -123,14 +124,26 @@ test('a default saved elsewhere is read again where the view is unchanged',brows
  assert.equal(await evaluate('calls.length'),2);
 }));
 
-test('a view resolves a choice to the newest revision it lists, or says why it cannot',browser,()=>page(async evaluate=>{
+test('a view resolves a choice to the revision of its table in force there, or says why it cannot (D647)',browser,()=>page(async evaluate=>{
  await evaluate(setup);
+ await evaluate(`workspace.fxTables.push({tableId:'${desk}',revision:3,name:'Desk FX next day',standing:'effective_later'})`);
  assert.deepEqual(await evaluate(`resolveReporting({currency:'eur',tableId:'${desk}'},workspace)`),
   {currency:'eur',currencyLabel:'EUR',tableId:desk,revision:2,tableName:'Desk FX EOD'});
  assert.equal(await evaluate('resolveReporting(null,workspace)'),null);
  assert.equal(await evaluate(`resolveReporting({currency:'eur',tableId:''},workspace)`),'no FX table is chosen in the header');
  assert.equal(await evaluate(`resolveReporting({currency:'gbp',tableId:'${desk}'},workspace)`),'the reporting currency is not defined in this view');
  assert.equal(await evaluate(`resolveReporting({currency:'eur',tableId:'${month}'},{...workspace,fxTables:[]})`),'the FX table is not known in this view');
+ assert.equal(await evaluate(`resolveReporting({currency:'eur',tableId:'${month}'},{...workspace,fxTables:[{tableId:'${month}',revision:1,name:'Month-end rates',standing:'effective_later'}]})`),
+  'the FX table has no revision in force in this view');
+}));
+
+test('the header offers only tables with a revision in force, and a selection suggests paths in the view it was read in',browser,()=>page(async evaluate=>{
+ await evaluate(setup);
+ await evaluate(`workspace.fxTables=workspace.fxTables.map(t=>t.tableId==='${month}'?{...t,standing:'effective_later'}:t);header.load(true)`);
+ assert.deepEqual(await evaluate("options('FX table')"),['Choose an FX table…','Desk FX EOD']);
+ await evaluate(`(async()=>{const view=await readFxView(api,'close 4','2026-01-02T10:00:00Z');
+  await reportingSelection(api,view,resolveReporting({currency:'eur',tableId:'${desk}'},view),'2026-01-02T10:00:00Z');})()`);
+ assert.deepEqual(await evaluate('lastBody'),{tableId:desk,revision:2,reportingCurrency:'eur',snapshotId:'close 4',knownAt:'2026-01-02T10:00:00Z',knowledgeMode:'at'});
 }));
 
 test('a kept choice keeps its own name however it was chosen, and a failed read can be read again here',browser,()=>page(async evaluate=>{
@@ -140,10 +153,10 @@ test('a kept choice keeps its own name however it was chosen, and a failed read 
  await evaluate(`pick('FX table','${month}')`);
  await evaluate(`workspace.currencies=workspace.currencies.filter(c=>c.code!=='eur');workspace.fxTables=workspace.fxTables.filter(t=>t.tableId!=='${month}');view={snapshotId:'close 2',knownAt:null};header.load(true)`);
  assert.equal(await evaluate("control('Reporting currency').selectedOptions[0].textContent"),'EUR · not defined in this view');
- assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · not known in this view');
+ assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · no revision in force in this view');
  // Choosing again around a kept option does not stack its words.
  await evaluate("pick('Reporting currency','eur');view={snapshotId:'close 3',knownAt:null};header.load(true)");
- assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · not known in this view');
+ assert.equal(await evaluate("control('FX table').selectedOptions[0].textContent"),'Month-end rates · no revision in force in this view');
  assert.equal(await evaluate("control('Reporting currency').selectedOptions[0].textContent"),'EUR · not defined in this view');
  const again="[...document.querySelectorAll('#table button')].find(b=>b.textContent==='Read the FX tables again')";
  assert.equal(await evaluate(`${again}.hidden`),true);
@@ -183,7 +196,7 @@ test('a change of person clears the earlier person\'s tables and choice at once,
  await placeholders(evaluate);
  assert.equal(await evaluate('header.current().choice'),null);
  // The next person's own tables, once read.
- await evaluate(`failRead=null;workspace.fxTables=[{tableId:'${other}',revision:1,name:'Other desk rates'}];workspace.reportingDefault=null;header.load(true,true)`);
+ await evaluate(`failRead=null;workspace.fxTables=[{tableId:'${other}',revision:1,name:'Other desk rates',standing:'in_force'}];workspace.reportingDefault=null;header.load(true,true)`);
  assert.deepEqual(await evaluate("options('FX table')"),['Choose an FX table…','Other desk rates']);
  assert.deepEqual(await evaluate(leaked),[]);
 }));
@@ -208,8 +221,8 @@ test('the earlier person\'s read that arrives after a change of person changes n
  await evaluate(setup);await evaluate(holdReads);
  await evaluate(`workspace.reportingDefault={currency:'eur',tableId:'${desk}',revision:2,unavailable:null};holding=true;void header.load(true);0`);
  await evaluate('header.forget()');
- await evaluate(`holding=false;workspace.fxTables=[{tableId:'${other}',revision:1,name:'Other desk rates'}];workspace.reportingDefault=null;header.load(true)`);
- await evaluate(`workspace.fxTables=[{tableId:'${desk}',revision:2,name:'Desk FX EOD'}];held[0].resolve();new Promise(r=>setTimeout(r,50))`);
+ await evaluate(`holding=false;workspace.fxTables=[{tableId:'${other}',revision:1,name:'Other desk rates',standing:'in_force'}];workspace.reportingDefault=null;header.load(true)`);
+ await evaluate(`workspace.fxTables=[{tableId:'${desk}',revision:2,name:'Desk FX EOD',standing:'in_force'}];held[0].resolve();new Promise(r=>setTimeout(r,50))`);
  assert.deepEqual(await evaluate("options('FX table')"),['Choose an FX table…','Other desk rates']);
  assert.equal(await evaluate("control('Reporting currency').value"),'');
  assert.deepEqual(await evaluate(leaked),[]);

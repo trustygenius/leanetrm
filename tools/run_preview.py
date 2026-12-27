@@ -2795,7 +2795,7 @@ def main():
                             raise RuntimeError(f"Owned browser checks {flag} failed")
 
                     browser_suite("--fx-markets")
-                    # The reporting-default flow starts from a desk FX table with two revisions.
+                    # The reporting-default flow starts from a desk FX table with three revisions.
                     from reporting_default_fixture import record_desk_table
 
                     record_desk_table(url, manifest)

@@ -14072,6 +14072,13 @@ inputs, outcomes, replay, authorization and stored data are unchanged.
 `tools/check_fx_fixing_correction_upgrade.py` reconciles a fixing release
 recorded before the migration and corrects it after.
 
+Amended 2026-12-17 by
+[D647](#d647--the-fx-table-revision-in-force-in-the-view)
+(pending review and merge): a calculation reads the
+revision of each FX table in force in its view, the latest effective at or
+before the view's valuation instant among those known at its cutoff, and
+refuses a request that names any other revision with `fx_table_revision`.
+
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 
@@ -14831,6 +14838,14 @@ against interactive previews.
 Rejected. Reading live latest FX tables inside `risk-worker` without an exact
 job-level pin; allowing silent FX table inference for cross-currency
 `fx_convert` custom curves; weakening multipart run consistency checks.
+
+Amended 2026-12-17 by
+[D647](#d647--the-fx-table-revision-in-force-in-the-view)
+(pending review and merge): `risk.retain_fx_tables()`
+admits a job only if each pinned table revision is in force at the job's
+valuation instant under its cutoff, and an unversioned `fxSource` reads the
+revision in force instead of requiring a table with exactly one visible
+revision.
 
 ## D564 — Regional exchange intake quote multipliers, exact therms and DST power interval import
 
@@ -17167,7 +17182,11 @@ each endpoint value on its own discount timing; the rules below are unchanged.
   the same close in force there, or none at both, on the last leg of the path
   and after the same closes for every earlier leg; a leg that fails before the
   last leaves later legs unread, so it establishes no source. For a table
-  selection both cutoffs must read the exact selected table revision. The flow
+  selection both cutoffs must read the exact selected table revision.
+  [D647](#d647--the-fx-table-revision-in-force-in-the-view)
+  (pending review and merge) reads each rate from the revision in force at
+  its own instant and cutoff, so both cutoffs must resolve to the same revision,
+  or both to none. The flow
   is listed with its reason (`unconvertedPriorFlows`), and only beside the
   figure that rests on it: a holding's stated values, or a holding's stated
   commission payments, which the result states for each holding. The source
@@ -17922,6 +17941,12 @@ preferences were saved. FX operations are not among the page assistant's
 operations; were the workspace read added to them it would state the owner's
 default, and each request would still have to name its own selection.
 
+Amended 2026-12-17 by
+[D647](#d647--the-fx-table-revision-in-force-in-the-view)
+(pending review and merge): the default offers the
+revision of its table in force in the form's view, not the newest one known
+there, and is unavailable where the table has no revision in force.
+
 ## D645 — The reporting currency in the header
 
 Decided by the owner on 2026-12-17; implemented on branch
@@ -18031,6 +18056,11 @@ backend requires. The header choice does not survive a reload. A currency with
 several triangulation paths in the chosen table is refused rather than one path
 chosen.
 
+Amended 2026-12-17 by [D647](#d647--the-fx-table-revision-in-force-in-the-view)
+(pending review and merge): each page resolves the header's table to the
+revision of that table in force in its view, not the newest one known there, and
+the header offers only tables with a revision in force in its view.
+
 ## D646 — FX markets follow the header's market context and name their market date
 
 Decided by the owner on 2026-12-17; implemented on branch
@@ -18100,3 +18130,178 @@ recorded before the change are unchanged. Any starting release is supported,
 with no intermediate stop and no recovery step. See
 [the selected market context and the market date](fx-reporting-design.md#the-selected-market-context-and-the-market-date)
 and the [pilot operations guide](hosted-pilot.md#fx-reads-name-their-market-date-d646).
+
+Amended 2026-12-17 by [D647](#d647--the-fx-table-revision-in-force-in-the-view)
+(pending review and merge): the server refuses a Trading P&L run whose table
+revision is not the one in force in its closing view, also where the table has
+no revision in force there, with `fx_table_revision`, and one whose table the
+closing cutoff does not know with `fx_bundle_missing`, instead of withholding the
+translated total.
+
+## D647 — The FX table revision in force in the view
+
+Decided by the owner on 2026-12-17; implemented on branch
+`public/fx-table-in-force`, stacked on D646 and pending review and merge. It
+refines which revision of an FX table a calculation reads under
+[D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
+[D563](#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+and
+[D565](#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+the source rule of
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+for a table selection, the revision a default offers under
+[D644](#d644--a-persons-default-reporting-currency-and-fx-table), the revision
+the header's choice resolves to under
+[D645](#d645--the-reporting-currency-in-the-header), and what the server does
+with a Trading P&L selection under
+[D646](#d646--fx-markets-follow-the-headers-market-context-and-name-their-market-date).
+
+**Problem.** A view is one bi-temporal slice: the instant it values at and a
+knowledge cutoff. Every FX table revision has an effective instant as well as a
+knowledge time, but the reads honoured only knowledge (D375). The FX workspace
+listed every revision known at the cutoff, the forms offered any of them, and
+each calculation accepted whichever revision its request named. A report could
+translate a position at rates that took effect after its valuation instant, or
+keep reading a revision that a correction had replaced before it. Trading P&L
+read the one selected revision at both endpoints and for every cash instant,
+whatever was in force at each.
+
+**Decision.** A calculation reads, for each FX table, the revision in force in
+its view, and refuses any other. Nothing is substituted.
+
+- Of the revisions of a table visible in the view, the one in force is the one
+  with the latest effective instant at or before the view's valuation instant;
+  of two with the same effective instant, the higher revision, which corrects
+  the other. Every other visible revision is superseded, if it is effective at
+  or before that instant, or effective later. A revision is visible when it is
+  known by the view's cutoff and its reference data is sealed, readable by the
+  person and in effect on the view's effective date; the rule ranks only those,
+  so a revision the view cannot see does not displace one it can.
+- The valuation instant is the instant of the view's market snapshot, never
+  later than its knowledge cutoff, or the knowledge cutoff where the view names
+  no snapshot. Currency discount defaults already resolve this way.
+- The FX workspace read and its converter, path suggestion and dated cash
+  calculator take the page's view: the session's historical context or live
+  snapshot where one is selected, and the market snapshot the request names. A
+  snapshot from a recorded close binds that close's session, as the workspace
+  read already did. They keep D646's rules: a read with no market date is
+  refused `fx_market_date`, and a selected context refuses current knowledge
+  and a later cutoff.
+- `GET /api/fx/workspace` still lists every visible revision, each now with its
+  `standing`: `in_force`, `superseded` or `effective_later`. The FX markets
+  table list shows it as Standing. The converter, the dated cash calculator and
+  the FX trade catalog offer only the revision in force. The header offers only
+  tables with a revision in force in its view, and Trading P&L and a Scenarios &
+  Greeks run resolve its choice to the revision in force in their own view
+  (D645), and suggest its paths in that view, at its snapshot; a table with none
+  there is named as having no revision in force, and the run is refused before
+  anything is sent.
+- A request still names its exact revision. The converter, path suggestion and
+  dated cash calculator (which take the view's `snapshotId`), the FX trade
+  preview and valuation, the blotter's `fxValuation` and `reportingFx`,
+  Portfolio Risk and its queued jobs, and custom curve `fx_convert` sources
+  refuse a revision that is not in force with `fx_table_revision`, and the
+  message names the revision that is. A table with no revision in force is
+  refused the same way.
+- A custom curve `fxSource` that names a table by its code reads the revision in
+  force; `code@revision` must name that revision. A code no longer needs the
+  table to have exactly one visible revision.
+- A queued risk job is admitted only if each FX table revision it pins is in
+  force at the job's valuation instant under its cutoff: the database trigger
+  `risk.retain_fx_tables()` applies the same rule as the preview. The trigger
+  runs when a job is queued, so jobs queued earlier keep their pins.
+- Trading P&L reads each rate from its own slice, as the owner chose. The
+  request names the revision in force in the closing view; a run that names any
+  other revision, or a table with no revision in force there, is refused with
+  `fx_table_revision`, and one whose table the closing cutoff does not know with
+  `fx_bundle_missing` (amending D646, which withheld the translated total). Each rate then reads
+  the revision of that table in force at the rate's own instant under its own
+  cutoff: an opening value at the opening instant under the opening cutoff, cash
+  at its instant under the closing cutoff. A correction known by the closing
+  cutoff and effective at or before the opening instant is therefore stated on
+  the existing opening FX correction line. The result's rates name the revision
+  each one read. Where no revision is in force for a rate, the rate is missing
+  (`fx_bundle_missing`) and the figures that rest on it are withheld, as for
+  any missing rate. A revision in force for a rate that is recorded on other
+  reference data than the reporting currency's defines other currencies, so
+  that rate is missing too (`fx_table_reference`); the revision the request
+  names must be on the reporting currency's reference data, and is refused with
+  `fx_bundle` otherwise. For an unconverted earlier flow, both cutoffs read the
+  same source when they resolve to the same revision of the table, or both to
+  none.
+- Retained evidence holds the table as read, without its standing, and a
+  receipt names the revision actually read. Reauthorizing a retained result
+  rereads that revision at its retained coordinates.
+- A person's default offers the revision of its table in force in the form's
+  view, and is unavailable where the table has none; the form says the table
+  has no revision in force in this view.
+
+**Transition (D541).** Migration `0576` replaces
+`security.read_fx_tables(catalog, context)` with
+`security.read_fx_tables(catalog, context, as_of)`, which states each
+revision's standing, adds `security.fx_table_standings` and replaces the body of
+`risk.retain_fx_tables()`. It refuses to run, with
+`fx_table_in_force_upgrade`, if either replaced function differs from the one
+migrations `0520` and `0531` installed. No stored business data changes: FX
+tables, command receipts, queued jobs, saved reports and retained results stay
+as recorded, and replay reads the revisions they name. A request that names a
+revision not in force in its view, which was accepted before, is now refused
+with the revision to name instead. A custom curve definition whose `fxSource`
+names a revision with `code@revision` is refused once a later revision of that
+table is in force at its valuation instant; it is not rewritten, and its author
+names the revision in force or the code alone. A definition that named a code
+whose table had several visible revisions, which was refused before, now reads
+the revision in force. A risk job queued before the upgrade naming a revision
+not in force at its valuation instant stays queued and runs from its pins, but
+a retry of its submission with the same request identity is now refused with
+`fx_table_revision` instead of returning the job, because submission checks the
+request before it looks up the request identity; the job is read by its own
+identity. Any starting release is supported, with no intermediate stop and no
+recovery step beyond the ordinary release backup. The
+[pilot operations guide](hosted-pilot.md#the-fx-table-revision-in-force-d647-migration-0576)
+records this with queries that list the tables whose newest revision is not in
+force now and the curve definitions that name a revision.
+
+**Rejected alternatives.** Reading the newest revision known at the cutoff,
+which lets a rate effective later into an earlier valuation. Taking the
+business date's end, or the knowledge cutoff alone, as the instant, which
+disagrees with the snapshot the rest of the view values at. Substituting the
+revision in force for one a request names, which hides a changed input. One
+revision for every rate of a Trading P&L report, which reads a superseded rate
+at one endpoint or a later one at the other.
+
+**Remaining.** The blotter and the FX trade ticket have no form for a
+reporting selection, so their requests name a revision through the API only.
+The table save form still names the newest revision as the one a save
+replaces, which is unchanged: a revision is saved against the table, not the
+view. No check runs a scheduled-bundle read or a view without a snapshot through
+every route; the FX workspace check covers the converter, dated cash, paths, the
+FX trade catalog and preview, the blotter, Portfolio Risk and its queued jobs,
+custom curves and Trading P&L against a database. It runs the calculators in
+working data at a recorded close, refuses them a replaced close, and runs them in
+a historical view without a snapshot; no check runs them at a live snapshot, at a
+snapshot inside a historical view, or with a knowledge cutoff earlier than the
+snapshot's instant. Its Trading P&L case has no
+cash or fee payment and no earlier unconverted flow, so a payment's rate read at
+its own instant, and the same-source rule for a flow with no revision in force
+under either cutoff, are covered only by the shared per-rate read the endpoints
+exercise, and
+the reference-data case is checked on the rate step alone, without a second
+sealed reference revision in the database. In working data, a calculation
+request with an effective date but no snapshot or knowledge mode is read under
+current knowledge, as before, and now values at the moment it is read. The blotter checks a `reportingFx` table in a view built from
+the UTC date of the valuation instant and an `fxValuation` table in the trading
+view's own context, as before; where those dates differ and a revision's
+reference data is in effect on only one of them, the two can find different
+revisions in force. Risk job submission still checks a request before it looks
+up its request identity, so any rule a later release tightens refuses the
+retry of a job it would have returned (D238). The server checks a Trading P&L
+or blotter selection in a context built from the UTC date of its instant, while
+the page resolves it in the snapshot's view at the snapshot's business day;
+where a close is stamped after midnight UTC and a revision's reference data is
+in effect on only one of those dates, the server refuses the revision the page
+showed. Trading P&L reads the FX tables once per distinct rate instant and
+cutoff rather than once per day, which no benchmark has measured. Saving a
+revision with an earlier effective instant than an existing one is not warned
+about: it is superseded from that later instant on, so a correction reuses the
+effective instant it corrects.

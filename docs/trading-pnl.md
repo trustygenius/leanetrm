@@ -76,7 +76,7 @@ currencies", a run is not translated. The header starts on the person's saved
 default (D644, implemented on branch `public/reporting-fx-default`, pending
 review and merge) and a choice made there stands until "Use my default", a
 reload or another person signing in. The page resolves the header's table to
-the newest revision listed for the form's current date as known at the cutoff
+the revision of that table in force (D647) for the form's current date as known at the cutoff
 the run sends: the form's knowledge cutoff, or the Risk scope's until one is
 entered. Changing the cutoff reads the FX tables again, and a run whose cutoff
 or current date differs from the one they were read at reads them again and
@@ -86,7 +86,7 @@ closed Advanced settings line then reads, for example, "reporting currency EUR
 with Desk FX EOD (Rev 2)", and a note under Advanced settings says it is the
 header's. A changed header choice clears a result run under another. A choice
 the form's view cannot use (no table chosen, a currency not defined there, a
-table not known there) is named on the line and the run is refused; it is
+table not known there or with no revision in force there) is named on the line and the run is refused; it is
 never replaced by native currencies. Only the newest read of the FX tables is
 shown. Only a run that converts needs the FX tables of the form's date. When a
 reporting currency is chosen and they cannot be read for a reason other than a
@@ -102,6 +102,20 @@ reporting currency or Native currencies is chosen in the header. Native
 currencies chosen in the header run without reading the FX tables. The run
 sends what the form shows and never reads the saved default.
 See [the reporting currency in the header](fx-reporting-design.md#the-reporting-currency-in-the-header).
+
+Under an FX table (D647, implemented on branch `public/fx-table-in-force`,
+pending review and merge), the run names the table revision in force in the
+closing view, and each rate reads the revision of that table in force at its
+own instant under its own cutoff. A correction known by the closing cutoff and
+effective at or before the opening instant is stated on the opening FX
+correction line. "Applied FX rates" names the revision each rate read. Where
+the revision in force for a rate is recorded on other reference data than the
+reporting currency's, that rate is unavailable and the page says so plainly; the
+figures resting on it are withheld. The server refuses a run that names a revision not in force in the
+closing view, or a table with no revision in force there, with
+`fx_table_revision`, naming the revision to choose, and a run whose table the
+closing cutoff does not know with `fx_bundle_missing`. See
+[the FX table revision in force](fx-reporting-design.md#the-fx-table-revision-in-force).
 
 In a reporting currency (D608), a corrected opening
 FX rate still reaches an as-known result through cash settled after the opening

@@ -434,6 +434,13 @@ export const fxCashFixingLabels:Readonly<Record<string,string>>={
 };
 export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstrumentKindLabels,code);
 export const fxCashFixingLabel=(code:string|null|undefined)=>lookup(fxCashFixingLabels,code);
+// Where an FX table revision stands in the view read: the one in force, one that another revision in force has replaced, or effective after the view.
+export const fxTableStandingLabels:Readonly<Record<string,string>>={
+ in_force:'In force',
+ superseded:'Superseded',
+ effective_later:'Effective later',
+};
+export const fxTableStandingLabel=(code:string|null|undefined)=>lookup(fxTableStandingLabels,code);
 export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
 export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
 export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);

@@ -1,6 +1,6 @@
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
-/** A person's saved default as the FX workspace read states it for its date and knowledge cutoff: the newest revision of
- *  the table known there, or what keeps it from being offered. The backend resolves it; the page only shows it. */
+/** A person's saved default as the FX workspace read states it for its date and knowledge cutoff: the revision of the
+ *  table in force there, or what keeps it from being offered. The backend resolves it; the page only shows it. */
 export type OfferedReportingDefault={currency:string;tableId:string;revision:number|null;unavailable:'table'|'currency'|null}|null;
 type Saved={currency:string;tableId:string}|null;
 const same=(a:Saved,b:Saved)=>(a?.currency??null)===(b?.currency??null)&&(a?.tableId??null)===(b?.tableId??null);
@@ -13,7 +13,7 @@ export function reportingDefaultStart(offered:OfferedReportingDefault|undefined)
 }
 /** Why a saved default is not preselected, as the end of a sentence; empty when it is offered or none is saved. */
 export function reportingDefaultGap(offered:OfferedReportingDefault|undefined){
- return offered?.unavailable==='table'?'your default FX table is not known in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
+ return offered?.unavailable==='table'?'your default FX table has no revision in force in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
 }
 /** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. */
 export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean){
@@ -24,7 +24,7 @@ export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,s
 
 const unconfirmed='The default reporting currency was not confirmed. Retry Save preferences.';
 /** The profile's default reporting currency and FX table. The default names a table, not a revision: each form resolves it
- *  to the newest revision known in its own view. Saving is the person's own record; no report reads it on the server. */
+ *  to the revision in force in its own view. Saving is the person's own record; no report reads it on the server. */
 export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshotId:()=>string|null}){
  const field=(name:string,control:HTMLSelectElement)=>{const label=document.createElement('label');label.append(name,control);return label;};
  const currency=document.createElement('select'),table=document.createElement('select'),help=document.createElement('p');
@@ -63,7 +63,7 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
    if(saved&&!workspace.currencies.some(c=>c.code===saved!.currency))currency.add(new Option('Saved currency unavailable · choose another',saved.currency));
    if(saved&&!tables.has(saved.tableId))table.add(new Option('Saved table unavailable · choose another',saved.tableId));
    currency.value=saved?.currency??'';table.value=saved?.tableId??'';show();
-   help.textContent='The reporting currency in the header and the dated cash FX calculator start on this choice. Each report uses the newest revision of the table known in its own view and states the currency and revision it used. You can change the header\'s choice for this window.';
+   help.textContent='The reporting currency in the header and the dated cash FX calculator start on this choice. Each report uses the revision of the table in force in its own view and states the currency and revision it used. You can change the header\'s choice for this window.';
    ready=true;
   },
   /** Another person signed in: what was read or is being saved for the earlier person is theirs no longer. */
