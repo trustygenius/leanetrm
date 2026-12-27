@@ -1367,7 +1367,12 @@ release's observation, release row and command receipt are unchanged, column
 for column, and the function keeps its owner, grants and settings. The retried
 first request returns its first outcome, the correction is recorded as a new
 revision of the same release, and recording the same correction under another
-request returns it unchanged. A locally changed function is refused.
+request returns it unchanged. A second correction back to the original value is
+a third revision; a read at each revision's knowledge cutoff lists exactly that
+revision and the earlier ones, with the original release unchanged; and a person
+who may not import observations is refused. A locally changed function is
+refused. The FX workspace check runs the migration's guard step on
+`0574_fx_fixing_corrections.sql` by name and fails if it never reaches that file.
 
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
