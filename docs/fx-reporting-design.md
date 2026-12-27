@@ -23,6 +23,10 @@ within gross P&L.
 (implemented on branch `public/reporting-fx-default`, pending review and merge)
 lets a person save a default reporting currency and FX table that their forms
 start on; see [a person's default reporting selection](#a-persons-default-reporting-selection).
+[D645](decisions.md#d645--the-reporting-currency-in-the-header) (implemented on
+branch `public/reporting-header`, pending review and merge) moves the
+choice into the header, where Trading P&L and Scenarios & Greeks read it; see
+[the reporting currency in the header](#the-reporting-currency-in-the-header).
 
 Implemented (merged on `master` via PR #531 and PR #554):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
@@ -188,7 +192,7 @@ market catalog. It decides what a form starts on:
 |---|---|
 | Save | Profile, "Default reporting currency" and "Default FX table", or `POST /api/fx/reporting-default` with `{requestId, currency, tableId}`; `currency` and `tableId` both `null` clears it. A retried request receives its first outcome and saves nothing; its identity cannot name another choice (`409`). After a save whose outcome is unknown the profile sends any next choice, including a clear. The person needs `ReadMarketData`. The table must have a revision known now that the person can read, and that revision's reference data must define the currency. |
 | Offer | `GET /api/fx/workspace` states `reportingDefault` for its date and knowledge cutoff: `{currency, tableId, revision, unavailable}`, or `null` when none is saved. `revision` is the newest revision of the table that read lists. |
-| Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. Trading P&L and the dated cash FX calculator do. |
+| Start | A form that offers a reporting selection starts on the offered currency and that exact revision, and says that it is the person's default. The header's reporting currency (D645) and the dated cash FX calculator do. |
 | Send | The form sends the currency and table revision it shows. The default itself is never sent and never read by a report. |
 | Not offered | `unavailable` is `"table"` when the read lists no revision of the table, at that cutoff or for that person, and `"currency"` when it does not list the currency. The form preselects nothing and says which. Nothing is substituted. |
 | Not read | A form whose FX tables could not be read does not know the reporting currency. It says so, and reads them again before it sends a report rather than send one in native currencies. FX tables refused to the person mean native currencies, and the form says so. Of several reads of a form, only the newest is shown. |
@@ -204,13 +208,48 @@ it is kept. It is stored apart from the preference profile, as the default close
 convention is, with a foreign key to the FX table's identity. An agent acting
 under a delegation is its own principal: it has no default and cannot save one.
 
-Remaining: the trade blotter and Portfolio Risk take a reporting selection
-through their APIs only and have no form to start. The default holds no
-triangulation paths; Trading P&L takes the single suggested path for each
-currency and refuses a table that offers more than one. Trading P&L lists FX
-tables for its current date as known at the Risk scope's knowledge cutoff; it
-reads them again when that date changes, and not when a cutoff is typed on the
-form.
+The trade blotter stays in native currencies (D645); its request still takes a
+reporting selection through the API.
+
+Remaining: the default holds no triangulation paths; Trading P&L takes the single suggested
+path for each currency and refuses a table that offers more than one. Trading
+P&L lists FX tables for its current date as known at the Risk scope's knowledge
+cutoff; it reads them again when that date changes, and not when a cutoff is
+typed on the form.
+
+## The reporting currency in the header
+
+Implemented on branch `public/reporting-header` (D645), pending review
+and merge. No migration.
+
+The header shows "Reporting currency" beside As of and "FX table" under As of
+details, on the Risk views whose next run converts with them: P&L explain and
+Scenarios & Greeks. It is market context for this window, like the close: it
+is not stored and no calculation reads it.
+
+| Step | Rule |
+|---|---|
+| Start | The header reads the FX workspace at its own close and knowledge cutoff, again on each entry to Risk, and starts on the person's default as offered there (D644). Without a default it starts on "Native currencies"; with one the view cannot offer it reads "Native currencies · default unavailable", and the pages say why. |
+| Choose | A choice made in the header stands until "Use my default", a reload or another person signing in. Saving a different default, from any page, moves the fields the person has not chosen. A chosen currency or table the header's view does not list stays selected under its own name, as not in this view. Choosing a currency with no table opens As of details to ask for one. |
+| Resolve | The header names a table, not a revision. Each page resolves it in its own view to the newest revision listed there: Trading P&L at its current date as known at the Risk scope's cutoff, a Scenarios & Greeks run at the Risk scope's close and cutoff, read in the same step as the run's form. |
+| Send | The page sends the currency, that exact revision and the single suggested path for each currency, as `reportingFx`. A currency with several paths is refused. |
+| Cannot use | No table chosen, a currency not defined in the page's view, or a table not known there: the page names the reason and refuses to run. Nothing is substituted, including native currencies. |
+| Not read | FX tables the header could not read leave its default unknown: a choice made in the header stands, and without one the field reads "Default not known", "Read the FX tables again" reads them again, and runs that would convert stop until a currency or Native currencies is chosen there. Only a refusal of access (HTTP 403) means FX tables refused to the person: native currencies, and the pages say so. |
+| Clear | A switch to another person (from the moment it is sent), a new read of the person's permissions, a refusal of the FX tables (`403`) or a loss of market data access returns both header fields and the profile's default fields to their placeholders at once: nothing read earlier stays in the page, even disabled, and a read or save still on its way for the earlier person changes nothing. |
+
+Joint runs (named scenarios, derivatives), VaR / ES and economic runs are not
+converted; the backend refuses a reporting selection on them. A joint run is
+sent native and its setup line says so where a currency is chosen. The header
+does not offer a currency on VaR / ES, or on Reports and Run history, where each
+retained run names its own. The dated cash FX calculator keeps its own reporting
+currency field: it is that calculator's input.
+
+The trade blotter, its risk editor included, stays in native currencies: it is
+for checking trades, and a book's value in the reporting currency is P&L
+explain's, which converts each holding's values and lists the rates it applied.
+
+Remaining: the header choice does not survive a reload. Trading P&L does not read its FX tables again when a cutoff is
+typed on the form.
 
 ## Value basis and first consumers
 

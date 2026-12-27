@@ -680,6 +680,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         var hasPrice = !string.IsNullOrWhiteSpace(body.Price);
         if (hasAmount == hasPrice)
             throw new MarketDataException("fx_convert_input", "Supply either a money amount or a unit price to convert.");
+        if (hasAmount && new[] { body.SourceQuantity, body.SourceMultiplier, body.TargetQuantity, body.TargetMultiplier }.Any(v => v is not null))
+            throw new MarketDataException("fx_convert_input", "A money amount has no unit: omit the quantities and multipliers, or convert a unit price.");
 
         var ctx = await ResolveReadContext(connection, sessionContext, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
@@ -766,8 +768,8 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
 
         if (string.IsNullOrWhiteSpace(body.SourceQuantity) || string.IsNullOrWhiteSpace(body.TargetQuantity))
             throw new MarketDataException("fx_convert_input", "Supply sourceQuantity and targetQuantity for unit price conversion.");
-        var srcMult = ParseDecimal(string.IsNullOrWhiteSpace(body.SourceMultiplier) ? "1" : body.SourceMultiplier, "fx_convert_input", "sourceMultiplier");
-        var dstMult = ParseDecimal(string.IsNullOrWhiteSpace(body.TargetMultiplier) ? "1" : body.TargetMultiplier, "fx_convert_input", "targetMultiplier");
+        var srcMult = ParseDecimal(body.SourceMultiplier, "fx_convert_input", "sourceMultiplier");
+        var dstMult = ParseDecimal(body.TargetMultiplier, "fx_convert_input", "targetMultiplier");
         var srcUnit = new PriceUnit(srcCurrency, new(refRev, body.SourceQuantity), srcMult);
         var dstUnit = new PriceUnit(dstCurrency, new(refRev, body.TargetQuantity), dstMult);
         var sourcePrice = ParseUnitPrice(body.Price, srcUnit, "fx_convert_input", "price");

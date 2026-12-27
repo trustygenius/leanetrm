@@ -1,3 +1,4 @@
+import {headerPlan,readFxView,reportingSelection,resolveReporting,type HeaderReporting} from './reporting-context.js';
 import {cloneRead,retainedKnowledge} from './read-references.js';
 import {setupFactorHistory} from './factor-history-view.js';
 import {setupRisk,type RiskJob,type RunView} from './risk-view.js';
@@ -22,7 +23,9 @@ type Directory={kind:string;asOf:string;context:{contextId:string;knownAt:string
 type PricingChoice={id:string;label:string;pricingPolicy:unknown;wholeBooksOnly:boolean};
 type PricingSetup={pricingPolicies:PricingChoice[];selectedPricingPolicyId:string};
 type Options={api:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;
- failed?:(error:unknown)=>void;failureCleared?:()=>void;identity:()=>string;canRun:()=>boolean;canRecordShockDefaults:()=>boolean;instant:(value:string)=>string;source:()=>Source;convention:()=>string|null;frames:()=>{id:string;at:string;label:string;session:string|null}[];changed:()=>void;view:(view:RiskView)=>void};
+ failed?:(error:unknown)=>void;failureCleared?:()=>void;identity:()=>string;canRun:()=>boolean;canRecordShockDefaults:()=>boolean;instant:(value:string)=>string;source:()=>Source;convention:()=>string|null;frames:()=>{id:string;at:string;label:string;session:string|null}[];changed:()=>void;view:(view:RiskView)=>void;
+ // The header's reporting currency and FX table.
+ reporting:()=>HeaderReporting};
 /** Risk owns its setup and report, while using the same editor, request contracts and result widget as the Blotter. */
 export function setupRiskWorkspace(o:Options){
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -93,6 +96,20 @@ export function setupRiskWorkspace(o:Options){
   if(!directory||!selection||!scopeValid()||JSON.stringify(o.source())!==JSON.stringify(selection))throw Error('Choose a market close and refresh the Risk scope first.');
   return {...scope,context:{snapshotId:selection.snapshotId,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)}};
  }
+ // The header's reporting currency for a sensitivity run, resolved in the Risk scope's own view: its close and knowledge cutoff,
+ // at which the backend also requires the table revision to be known. A choice that cannot be used there is refused, not dropped.
+ // The scope is read before the first wait, in the turn the run's plan is read.
+ async function reportingFx(){
+  const asked=headerPlan(o.reporting());
+  if(typeof asked==='string')throw Error(`The reporting currency is not known: ${asked}. Choose a reporting currency, or Native currencies, in the header.`);
+  if(!asked)return null;
+  const selected=requestScope(),knownAt=directory?.context.knownAt;
+  if(!knownAt)throw Error('Read the Risk scope before running.');
+  const view=await readFxView(o.api,selected.context.snapshotId,knownAt);
+  const resolved=resolveReporting(asked,view);
+  if(typeof resolved==='string')throw Error(`The header's reporting currency cannot be used for this run: ${resolved}.`);
+  return resolved?reportingSelection(o.api,view,resolved,knownAt):null;
+ }
  const pnl=setupPnlView(get('risk-pnl-view'),{...o,scope:()=>{const selected=requestScope();return {bookIds:selected.bookIds,portfolioIds:selected.portfolioIds,tradeIds:selected.tradeIds};},
   knownAt:()=>directory?.context.knownAt??'',
   // The header's close, when it can be read: the P&L page starts its comparison from it.
@@ -108,7 +125,9 @@ export function setupRiskWorkspace(o:Options){
    get('risk-workspace-context-note').textContent='Event-aware report: its captured opening source, knowledge cutoff and common horizon are shown below.';
    o.view('risk');get<HTMLButtonElement>('risk-workspace-export').disabled=o.busy()||!economic?.canDownload();
   }});
- engine=setupRisk({api:reportApi,act:o.act,busy:o.busy,failed:o.failed,failureCleared:o.failureCleared,zone:o.zone,profile:o.identity,canRun:o.canRun,canRecordShockDefaults:o.canRecordShockDefaults,prefix,onDenied:reset,onChange:changed,ranNow:()=>{if(!host.hidden&&(view==='risk-var'||view==='risk-scenarios'))o.view('risk');},edited:o.changed,scope:requestScope});
+ engine=setupRisk({api:reportApi,act:o.act,busy:o.busy,failed:o.failed,failureCleared:o.failureCleared,zone:o.zone,profile:o.identity,canRun:o.canRun,canRecordShockDefaults:o.canRecordShockDefaults,prefix,
+  reportingFx,reportingNote:joint=>{const header=o.reporting();
+   return joint&&header.choice?' · native currencies: joint runs are not converted to the reporting currency':!joint&&header.gap?` · native currencies: ${header.gap}`:'';},onDenied:reset,onChange:changed,ranNow:()=>{if(!host.hidden&&(view==='risk-var'||view==='risk-scenarios'))o.view('risk');},edited:o.changed,scope:requestScope});
  history=setupFactorHistory({api:catalogApi,act:o.act,busy:o.busy,identity:o.identity,scope:requestScope,instant:o.instant,zone:o.zone,unconfirmed:()=>!!engine?.unconfirmed()||!!economic?.unconfirmed()||unreadRecovery,async calculate(request,metadata,queued,signal){
   const version=epoch,startedView=view;
   if(unreadRecovery)throw Error('Inspect Reports and runs before resolving the unreadable retained submission.');
@@ -295,6 +314,6 @@ export function setupRiskWorkspace(o:Options){
   edited:()=>engine!.edited()||!!economic?.edited(),unconfirmed:()=>engine!.unconfirmed()||pnl.unconfirmed()||!!economic?.unconfirmed(),
   address:()=>selectedJob?'#risk/job/'+encodeURIComponent(selectedJob):'',
   pnlAssistant:()=>pnl.assistant(),
-  reportingDefaultChanged:()=>pnl.reportingDefaultChanged(),
+  reportingChanged:()=>pnl.reportingChanged(),
   assistant:()=>selectedJob&&(economic?.jobId()===selectedJob||engine!.current()?.retained&&engine!.current()?.parts.some(p=>p.job?.id===selectedJob))?{operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:selectedJob}})}:undefined};
 }

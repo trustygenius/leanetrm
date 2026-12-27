@@ -15,12 +15,10 @@ export function reportingDefaultStart(offered:OfferedReportingDefault|undefined)
 export function reportingDefaultGap(offered:OfferedReportingDefault|undefined){
  return offered?.unavailable==='table'?'your default FX table is not known in this view':offered?.unavailable==='currency'?'your default reporting currency is not defined in this view':'';
 }
-/** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. `choosable` is
- *  false where the view lists no FX table, so there is nothing to choose there either. */
-export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean,choosable=true){
+/** The sentence a form shows beside its FX fields: that it started on the default, or why it could not. */
+export function reportingDefaultNote(offered:OfferedReportingDefault|undefined,started:boolean){
  const gap=reportingDefaultGap(offered);
- if(gap)return gap[0].toUpperCase()+gap.slice(1)+', so nothing is preselected. '+
-  (choosable?'Choose here, or change the default in your profile.':'This view lists no FX table, so reports here are in native currencies.');
+ if(gap)return gap[0].toUpperCase()+gap.slice(1)+', so nothing is preselected. Choose here, or change the default in your profile.';
  return offered&&started?'Starts on your default reporting currency and FX table. Change them here for this view, or change the default in your profile.':'';
 }
 
@@ -35,13 +33,19 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
  help.className='field-help';host.replaceChildren(currencyField,tableField,help);
  // `saved` is undefined while a save's outcome is not known: the server may hold either choice, so any choice is sent.
  // `pending` is that save, so sending the same choice again retries it under its request identity (D238).
- let saved:Saved|undefined=null,pending:{choice:Saved;requestId:string}|null=null,ready=false,epoch=0;
+ let saved:Saved|undefined=null,pending:{choice:Saved;requestId:string}|null=null,ready=false,epoch=0,person=0;
  const show=()=>{tableField.hidden=!currency.value;};
+ // Both fields back to their placeholders, with nothing saved or pending: nothing read for an earlier person or before a loss
+ // of access stays in the page.
+ const clear=()=>{
+  ready=false;saved=null;pending=null;
+  currency.replaceChildren(new Option('No default',''));table.replaceChildren(new Option('Choose an FX table…',''));help.textContent='';show();
+ };
  currency.onchange=()=>{if(!currency.value)table.value='';show();};
  return {
   /** Reads the choices and the saved default. A person who cannot read market data has no FX table to default to. */
   async load(available:boolean){
-   const version=++epoch;ready=false;saved=null;pending=null;host.hidden=!available;if(!available)return;
+   const version=++epoch;clear();host.hidden=!available;if(!available)return;
    // FX tables are listed for a date. Without one, or when the read fails, the fields offer nothing and say why.
    const closed=(reason:string)=>{currency.replaceChildren(new Option('No default',''));table.replaceChildren(new Option('Choose an FX table…',''));show();help.textContent=reason;};
    const snapshot=o.snapshotId();
@@ -59,9 +63,11 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
    if(saved&&!workspace.currencies.some(c=>c.code===saved!.currency))currency.add(new Option('Saved currency unavailable · choose another',saved.currency));
    if(saved&&!tables.has(saved.tableId))table.add(new Option('Saved table unavailable · choose another',saved.tableId));
    currency.value=saved?.currency??'';table.value=saved?.tableId??'';show();
-   help.textContent='Trading P&L and the dated cash FX calculator start on this choice, with the newest revision of the table known in the view. Each report still states the currency and table revision it used, and you can change them there.';
+   help.textContent='The reporting currency in the header and the dated cash FX calculator start on this choice. Each report uses the newest revision of the table known in its own view and states the currency and revision it used. You can change the header\'s choice for this window.';
    ready=true;
   },
+  /** Another person signed in: what was read or is being saved for the earlier person is theirs no longer. */
+  forget(){epoch++;person++;clear();},
   /** Refuses a half-stated default before anything in the profile is saved. */
   check(){if(ready&&currency.value&&!table.value)throw Error('Choose a default FX table, or choose No default.');},
   /** Saves a changed default, or clears it, and says whether it changed. Nothing is sent when it is as it was saved, or when it could not be read. */
@@ -71,18 +77,19 @@ export function setupReportingDefaultFields(host:HTMLElement,o:{api:Api;snapshot
    const next:Saved=currency.value?{currency:currency.value,tableId:table.value}:null;
    if(saved!==undefined&&same(next,saved))return false;
    if(!pending||!same(pending.choice,next))pending={choice:next,requestId:crypto.randomUUID()};
-   const version=epoch,request=pending;let answer:{default:Saved};
+   const version=epoch,reader=person,request=pending;let answer:{default:Saved};
    // Only a refusal says the choice was not saved. Any other failure leaves that unknown, and the saved default with it.
    try{answer=await o.api<{default:Saved}>('fx/reporting-default',{requestId:request.requestId,currency:next?.currency??null,tableId:next?.tableId??null});}
    catch(error){
     const status=(error as {status?:number}).status;
     // Read again meanwhile or not, the save may have landed after what the profile now shows.
-    if(status===undefined||status>=500){saved=undefined;throw Error(unconfirmed);}
+    if(status===undefined||status>=500){if(reader===person)saved=undefined;throw Error(unconfirmed);}
     if(version===epoch&&pending===request)pending=null;
     throw error;
    }
    // A read of the profile that finished first may show the default from before this save: it is no longer known.
-   if(version!==epoch){saved=undefined;throw Error('The profile was read again while the default reporting currency was being saved. Retry Save preferences.');}
+   // A read since, for the same person, may show the default from before this save; another person's read is not affected.
+   if(version!==epoch){if(reader===person)saved=undefined;throw Error('The profile was read again while the default reporting currency was being saved. Retry Save preferences.');}
    if(!same(answer.default,next)){saved=undefined;pending=null;throw Error(unconfirmed);}
    saved=next;pending=null;return true;
   },

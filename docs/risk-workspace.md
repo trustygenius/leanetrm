@@ -257,6 +257,16 @@ consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-mont
   tables separate while showing translated reporting-currency risk
   (`reportingCurrencyRisk`) and per-pair FX Delta/Gamma with full FX table and
   path provenance.
+- **The header's reporting currency (D645, on branch `public/reporting-header`, pending review and merge):**
+  a Scenarios & Greeks sensitivity run sends the header's reporting currency as
+  `reportingFx`, at the newest revision of its FX table known at the Risk
+  scope's close and knowledge cutoff, and refuses a choice that cannot be used
+  there. While the currency is resolved the progress line says so and no run or
+  retained job can be started or opened. Joint runs are sent native and their
+  setup line says so. The header offers the currency on P&L explain and
+  Scenarios & Greeks only. The Blotter's risk editor runs in native
+  currencies, as the Blotter does. See
+  [the reporting currency in the header](fx-reporting-design.md#the-reporting-currency-in-the-header).
 - **Durable worker FX pinning and native FX hedge risk (D563, D565, merged on `master`, PR #554):**
   Queued runs pin `reportingFx`, `fx_convert` custom curve tables and
   `fxValuation` tables in `risk.job_fx_tables` (`reporting_fx_v1`,

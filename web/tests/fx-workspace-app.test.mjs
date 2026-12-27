@@ -120,6 +120,7 @@ function createHarness(overrides={}){
   deliverySetup:{show:noop},
   curveWorkspace:{show:noop},
   referenceConsole:{show:noop,sync:noop},
+  showHeaderReporting:noop,
   dateEditor:{showContext:noop,load:async()=>{},initialize:async()=>{}},
   jobs:{contextChanged:noop},
   ask:{leave:noop},

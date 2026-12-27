@@ -102,6 +102,8 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
     };
    }
    if(path==='fx/tables/convert'){
+    if(body.price)return{status:'converted',mode:'price',sourcePrice:body.price,sourceCurrency:body.sourceCurrency,sourceQuantity:body.sourceQuantity,sourceMultiplier:body.sourceMultiplier,
+     targetPrice:'0.033',targetCurrency:body.targetCurrency,targetQuantity:body.targetQuantity,targetMultiplier:body.targetMultiplier,valueDate:'2026-11-05',factorDecimal:'1.25',legs:[]};
     if(!body.legs){
      return{status:'path_selection_required',sourceCurrency:'gbp',targetCurrency:'eur',valueDate:'2026-11-05',
       suggestedPaths:[{legs:[{baseCurrency:'gbp',quoteCurrency:'usd',inverse:false},{baseCurrency:'eur',quoteCurrency:'usd',inverse:true}]}]};
@@ -146,6 +148,24 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('Multiple triangulation paths')");
  await evaluate(`document.querySelector('[data-fx="convert-output"] button').click()`);
  await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('113.636363636363636364 EUR')");
+
+ // A unit price sends the multipliers exactly as entered (a blank is never sent as 1) and shows both price units.
+ await evaluate(`(()=>{
+  const mode=document.querySelector('[data-fx="convert-mode"]');
+  mode.value='price';mode.dispatchEvent(new Event('change'));
+  document.querySelector('[data-fx="convert-src-qty"]').value='gas_gj';
+  document.querySelector('[data-fx="convert-src-mult"]').value='0.01';
+  document.querySelector('[data-fx="convert-dst-qty"]').value='gas_mmbtu';
+  document.querySelector('[data-fx="convert-value"]').value='2.5';
+  document.querySelector('[data-fx="convert-run"]').click();
+ })()`);
+ await waitFor(evaluate,"window.__calls.some(c=>c.path==='fx/tables/convert'&&c.body.price)");
+ const priceCall=await evaluate("window.__calls.find(c=>c.path==='fx/tables/convert'&&c.body.price)");
+ assert.equal(priceCall.body.sourceMultiplier,'0.01');
+ assert.equal(priceCall.body.targetMultiplier,'');
+ await waitFor(evaluate,"document.querySelector('[data-fx=\"convert-output\"]').textContent.includes('0.033')");
+ const priceText=await evaluate("document.querySelector('[data-fx=\"convert-output\"]').textContent");
+ assert.match(priceText,/2\.5 GBP\/GJ × 0\.01 → 0\.033 EUR\/MMBtu/);
 
  // Verify CSV upload posts raw CSV text to backend
  await evaluate(`(()=>{
