@@ -55,8 +55,8 @@ Implemented (merged on `master` via PR #531 and PR #554):
   `fxValuation`, Trading P&L table-backed `fx` selection, and Portfolio Risk
   `reportingFx` + `fxValuation` + `fxBumps` (`FxPortfolioRisk` base/up/down
   repricing producing exact FX Delta and non-zero inverse-pair FX Gamma).
-  Fixing corrections and the workspace tables' columns are corrected on branch
-  `public/fx-fixing-corrections` (pending review and merge); see
+  Fixing corrections and the workspace tables' columns are corrected
+  (implemented and merged); see
   [write forms and fixing corrections](#fx-markets-workspace-write-forms-and-fixing-corrections).
 
 Remaining open: population replay, database/report adapter for `FxDatedCash`,
@@ -129,8 +129,8 @@ the permission. The flags only choose what is drawn. Each endpoint requires its
 own permission, answers `403` to a caller without it, and answers
 `historical_read_only` to a session that views a selected market context.
 
-On branch `public/fx-fixing-corrections` (pending review and merge; see
-[verification](verification.md#fx-fixing-corrections-and-the-fx-markets-page-publicfx-fixing-corrections)),
+Implemented and merged (see
+[verification](verification.md#fx-fixing-corrections-and-the-fx-markets-page-publicfx-fixing-corrections)):
 recording a fixing on a synthetic CIP curve found two defects, both corrected:
 
 - `security.record_fx_fixing` (0520) refused every correction of a fixing,

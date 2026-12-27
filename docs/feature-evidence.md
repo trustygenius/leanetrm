@@ -122,7 +122,9 @@ them the EUR/USD covered interest parity curve a fixing is recorded against. As
 the viewer, the editor and the approver it selects the 18 December 2020
 snapshot, opens **Markets → FX markets**, checks the CIP curve table's columns,
 opens the EUR/USD curve's fixings and shows which of Record or revise FX table, Record fixing release and Set currency
-discount default each is offered. It submits no form.
+discount default each is offered, with exactly one tab drawn as selected. It
+submits no form. The acceptance suite then opens each tab at desktop, tablet
+and phone widths; the recording does not, because its video has one fixed size.
 
 ## Record a flow
 

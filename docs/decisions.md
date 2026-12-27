@@ -14061,8 +14061,7 @@ cross-currency heat-rate call options (Phase 4A) and FX maturity cash-settlement
 lifecycle remain unimplemented future work. Hosted deployment remains a separate
 gate.
 
-Correction, 2026-12-19 (branch `public/fx-fixing-corrections`, pending review
-and merge). The decision stands; its fixing release did not implement
+Correction, 2026-12-19 (merged on 27 December 2026, pull request #659). The decision stands; its fixing release did not implement
 corrections. `security.record_fx_fixing` (0520) held the observation a
 correction replaces in a variable named like a column of
 `market_data.observations`, and PL/pgSQL refused the lookup as an ambiguous
