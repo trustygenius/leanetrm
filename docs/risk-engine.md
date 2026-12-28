@@ -325,6 +325,33 @@ stands in for either. Every `excludedPositions` entry names the book the positio
 (`bookId`), in the catalog, the report and a job's retained frame and result, and a queued
 run leaves out only positions held in the books its list names.
 
+### Crude and LNG base valuation
+
+For interactive risk, qualify each selected physical market at the unshocked
+close before offering factors. Use the same retained programs and exact source
+frames as the Blotter. If one block fails with an eligible reason, split it
+until a single held binding reproduces the failure. Revalue all surviving
+bindings together. A failure that disappears on isolation or persists across
+the survivors still fails the request.
+
+The eligible codes are `crude_delivery_lifecycle` for crude,
+`lng_delivery_lifecycle` for LNG, and `source_expired`, `missing_observation`
+or `index_fixing_missing` for either. Return the actual refusal from the
+isolated valuation. A due fixing can fail before the delivery program runs.
+Never substitute a forecast or infer an inventory position.
+
+Keep the trade, binding, book, reference, instrument type and reason together
+in `excludedPositions`. Only the priced subset contributes to sensitivity.
+An entirely unavailable selection refuses with `risk_position`. A worker
+requires the original market inputs even when every holding from one market
+was excluded. Retain a manifest for that source without adding a shock target.
+Base qualification reads assessment history at the retained knowledge cutoff.
+Surviving scenario graphs require the admitted observation pins. The worker
+must reproduce the same exclusions and reasons under current permissions.
+A changed set, broken input,
+authorization failure or failure under a shock or stress fails the run.
+Generated closes and accounting still require their own complete scope.
+
 A holdings-detail request takes at most sixteen bumps. The Blotter's risk report makes a
 larger preset run in parts of at most sixteen, each its own request, or its own queued job,
 at the catalog's one retained context. Each factor's results are independent, so nothing

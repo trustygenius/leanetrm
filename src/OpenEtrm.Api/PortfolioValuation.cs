@@ -227,11 +227,13 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         public ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolSurfaceBindings{get;init;}=[];
         internal ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> CustomCurveFxTablePins{get;init;}=[];
         internal FxWorkspaceStore.RetainedFxTablePin? InstrumentFxTablePin{get;init;}
+        internal ImmutableArray<(PreviewData Data,InputFrame Frame,ConnectedMarketEvidence Evidence)> ExcludedPhysicalMarkets{get;init;}=[];
         internal ImmutableArray<(PreviewData Data,InputFrame Frame)> OptionSourceMarkets{get;init;}=[];
         public ScenarioWork MaterializationWork{get;init;}=new(0,0,0,0);
         public int MaterializationScenarioCount{get;init;}
         public ImmutableArray<QuoteFactor> Factors=>QuoteFactors.Union(Markets.SelectMany(m=>m.Factors));
-        public ImmutableArray<ConnectedMarketEvidence> ConnectedMarkets=>Markets.Select(m=>m.Evidence).ToImmutableArray();
+        public ImmutableArray<ConnectedMarketEvidence> ConnectedMarkets=>
+            [..Markets.Select(m=>m.Evidence),..ExcludedPhysicalMarkets.Select(m=>m.Evidence)];
     }
     // The largest price step the held valuations declare for each quoted price, in whichever market partition they are
     // priced: a price has one step in every partition.
@@ -465,6 +467,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(excluded.IsDefault||excluded.Any(e=>e is null||(e.InstrumentType==FuturesOptionPositions.Type?!FuturesOptionMarket.Excludable(e.Reason):
             FxTradePositions.IsFxType(e.InstrumentType)?!FxTradePortfolio.Excludable(e.Reason):
             e.InstrumentType==GasStoragePositions.Type?!GasStoragePortfolio.Excludable(e.Reason):
+            e.InstrumentType==CrudePositions.Type?!CrudePortfolio.Excludable(e.Reason):
+            e.InstrumentType==LngPositions.Type?!LngPortfolio.Excludable(e.Reason):
             !ValuationStatus.PositionSpecific(e.Reason))))
             throw new MarketDataException("risk_contract","A risk run leaves out only held positions, each with a position-specific valuation reason.");
         var exact=await new KnowledgeResolver(database.Manifest.CatalogId).Retained(connection,PinnedContext.Exact(context),ct);
@@ -579,9 +583,26 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,market.Measure));
             evidence.AddRange(market.Evidence);
         }
-        var lng=await LngPortfolio.Prepare(connection,database,frame,
+        // Only interactive risk and its pinned replay qualify the base here.
+        // Accounting and official close preparation still require the complete book.
+        var physicalExclusions=ImmutableArray.CreateBuilder<ExcludedPosition>();
+        var refusedSources=new List<PhysicalPortfolioInput>();
+        async Task<ImmutableArray<PhysicalPortfolioInput>> Physical(ImmutableArray<PhysicalPortfolioInput> groups)
+        {
+            if((operation is null&&retainedGraphs is null)||closePolicy is not null||accounting)return groups;
+            var kept=ImmutableArray.CreateBuilder<PhysicalPortfolioInput>();
+            foreach(var group in groups)
+            {
+                if(await group.Qualify(connection,database,physicalExclusions,ct) is {} valued) kept.Add(valued);
+                // The worker must be able to reproduce a refusal even if none of
+                // this market's positions contributes an active scenario graph.
+                else refusedSources.Add(group);
+            }
+            return kept.ToImmutable();
+        }
+        var lng=await Physical(await LngPortfolio.Prepare(connection,database,frame,
             await LngPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct));
         foreach(var market in lng)
         {
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,LngPositions.Measure));
@@ -611,9 +632,16 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,market.Measure));
             evidence.AddRange(market.Evidence);
         }
-        var crude=await CrudePortfolio.Prepare(connection,database,frame,
+        var crude=await Physical(await CrudePortfolio.Prepare(connection,database,frame,
             await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct));
+        if(operation is not null)
+        {
+            if(physicalExclusions.Count!=0)
+                excluded=[..excluded.Concat(physicalExclusions).OrderBy(e=>e.TradeReference,StringComparer.Ordinal).ThenBy(e=>e.BindingId)];
+        }
+        else PhysicalPortfolioInput.RequireReplay(
+            [..excluded.Where(e=>e.InstrumentType is CrudePositions.Type or LngPositions.Type)],physicalExclusions.ToImmutable());
         foreach(var market in crude)
         {
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,CrudePositions.Measure));
@@ -822,7 +850,20 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         foreach(var input in inputMarkets.Where(i=>!markets.Any(m=>m.Snapshot.Definitions==i.Snapshot.Definitions)))
             markets.Add(new(input.Data,input.Frame,input.Snapshot,RiskEngine.PrepareConnectedInputs(input.Market.Valuation,input.Market.Bindings,input.Dependencies,input.Market.Authority,ct),
                 [],input.Market.Evidence,input.Market.Preparation){InputMarket=input.Market});
-        if(retainedGraphs is not null&&retainedGraphs.Value.Length!=markets.Count)
+        // A supplemental frame used only to reproduce refusals still requires
+        // a verified manifest. It contributes no portfolio or shock coordinates.
+        var excludedMarkets=ImmutableArray.CreateBuilder<(PreviewData Data,InputFrame Frame,ConnectedMarketEvidence Evidence)>();
+        foreach(var source in refusedSources.DistinctBy(s=>s.Snapshot.Definitions)
+            .Where(s=>!markets.Any(m=>m.Snapshot.Definitions==s.Snapshot.Definitions)))
+        {
+            var retained=retainedGraphs?.SingleOrDefault(g=>g.RevisionId==source.Snapshot.Definitions.RevisionId);
+            if(retainedGraphs is not null&&retained is null)
+                throw new MarketDataException("risk_graph_manifest","The job omitted a refused physical market manifest.");
+            var connected=await CustomCurves.PrepareMarket(connection,database,source.Data,source.Frame,source.Snapshot,exact,
+                [],[],CustomCurves.MarketPreparation.ScenarioUniverse,ct,retained);
+            excludedMarkets.Add((source.Data,source.Frame,connected.Evidence));
+        }
+        if(retainedGraphs is not null&&retainedGraphs.Value.Length!=markets.Count+excludedMarkets.Count)
             throw new MarketDataException("risk_graph_manifest","The admitted graph set differs from the held projection set.");
         var mergedCurveBindings=new Dictionary<(Guid,string),RetainedCurveVolSurfaceBinding>();
         foreach(var cb in gas.SelectMany(g=>g.CurveVolBindings).Concat(gasStorage.SelectMany(s=>s.CurveVolBindings)).Concat(preparedModules.SelectMany(m=>m.CurveVolBindings)))
@@ -860,7 +901,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         var discountInputs=SwapStore.DiscountEvidence(swaps)
             .AddRange(optionMarkets.SelectMany(m=>m.DiscountInputs))
             .AddRange(fxPrep.Groups.SelectMany(g=>g.DiscountInputs));
-        if(excluded.Length!=futureExclusions.Length+swapExclusions.Length+gasExclusions.Count+gasStorageExclusions.Length+(optionMarkets.Count==0?0:optionExclusions.Length)+fxExclusions.Length)
+        if(excluded.Length!=futureExclusions.Length+swapExclusions.Length+gasExclusions.Count+gasStorageExclusions.Length+(optionMarkets.Count==0?0:optionExclusions.Length)+fxExclusions.Length+physicalExclusions.Count)
             throw new MarketDataException("risk_contract","Every retained exclusion must be consumed by its held-position loader.");
         var mergedCustomFxPins=markets.SelectMany(m=>m.InputMarket?.FxTablePins??[])
             .Concat(inputMarkets.SelectMany(i=>i.Market.FxTablePins))
@@ -880,7 +921,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
              CurveVolSurfaceBindings=[..mergedCurveBindings.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.CurveCode,StringComparer.Ordinal)],
              CustomCurveFxTablePins=mergedCustomFxPins,
              InstrumentFxTablePin=fxPrep.FxTablePin,
-             OptionSourceMarkets=optionSourceMarkets.ToImmutable(),
+             OptionSourceMarkets=optionSourceMarkets.ToImmutable(),ExcludedPhysicalMarkets=excludedMarkets.ToImmutable(),
              InstantDiscountInputs=instantDiscounts.ToImmutable(),FuturesMargin=margins.ToImmutable(),Sources=materialized.ToImmutableArray(),InputMarkets=inputMarkets.ToImmutable(),OwnedGas=ownedGas,
              OpeningScope=new(data,frame,snapshot,bookIds,selection is null){SelectedTrades=selection?.Ids.ToImmutableArray()}};
     }

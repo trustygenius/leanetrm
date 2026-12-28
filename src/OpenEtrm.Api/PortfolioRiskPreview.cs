@@ -955,6 +955,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             Joint=body.Historical is null&&body.MonteCarlo is null?joint?.Request:null};
         return new(canonical,detail,bookIds,books,portfolio,bumps,stress,
             portfolio.Markets.Select(m=>(m.Data,m.Frame)).Concat(portfolio.OptionSourceMarkets)
+                .Concat(portfolio.ExcludedPhysicalMarkets.Select(m=>(m.Data,m.Frame)))
                 .Where(m=>m.Data.DefinitionRevision!=data.DefinitionRevision).ToImmutableArray())
             {Joint=joint,History=history,Simulation=generation,HistoricalAxes=historicalAxes,HistoricalComparisonBumps=comparisonBumps,PriceSettings=priceSettings,
              VolatilityBumps=volBumps,VolatilityStress=volStress,VolatilitySettings=volatilitySettings.ToImmutable(),RetainedReport=retainedReport,ReportingFx=preparedReportingFx,FxBumps=preparedFxBumps};

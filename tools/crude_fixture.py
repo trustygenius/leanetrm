@@ -8,7 +8,7 @@ SERIES = '90000000-0000-0000-0000-000000000051'
 FORECAST_CONTRACT = '50000000-0000-0000-0000-000000000053'
 
 
-def prepare(reference, market, manifest, *, indexed=False):
+def prepare(reference, market, manifest, *, indexed=False, fixing_at="2020-12-31T12:00:00Z"):
     refs = f"""
 {commodity(R,'synthetic_crude','Synthetic crude oil','volume','drop')}
 INSERT INTO ref_data.commodity_units VALUES ({R},'synthetic_crude','petroleum_barrel','volume');
@@ -35,7 +35,7 @@ INSERT INTO market_data.curves(catalog_id,revision_id,code,reference_catalog_id,
  VALUES({m},'synthetic_crude_forward',{R},'synthetic_crude','test_hub_a','synthetic_crude_outright','test_uniform','synthetic_crude_target','direct','fixture','trader_mark','Synthetic crude forward');
 INSERT INTO market_data.curve_members VALUES({m},'synthetic_crude_forward','{CONTRACT}',0);
 INSERT INTO market_data.index_fixing_observations(catalog_id,revision_id,index_code,observation_from,observation_to,reference_catalog_id,reference_revision_id,quote_code,series_id,source_code,fixing_at,implementation)
- VALUES({m},'synthetic_crude_index','2021-01-01','2021-02-01',{R},'synthetic_crude_outright','{SERIES}','fixture','2020-12-31T12:00:00Z','published_index_observations_v1');
+ VALUES({m},'synthetic_crude_index','2021-01-01','2021-02-01',{R},'synthetic_crude_outright','{SERIES}','fixture','{fixing_at}','published_index_observations_v1');
 INSERT INTO market_data.crude_valuation_assignments(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,commodity_code,grade_code,facility_code,custody_point_code,curve_code,clock_code)
  VALUES({m},'synthetic_crude_assignment',{R},'synthetic_crude','synthetic_grade_a','test_facility_a','test_delivery_point_a','synthetic_crude_forward','test_utc');
 UPDATE market_data.revisions SET state='sealed' WHERE catalog_id='{CAT}' AND id='{REVISION}';

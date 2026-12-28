@@ -1,5 +1,15 @@
 # Decisions and unresolved choices
 
+## Crude and LNG at the contractual valuation boundary
+
+Apply D220 to the two retained physical programs at delivery or loading
+start. The [eligible reasons and replay contract](risk-engine.md#crude-and-lng-base-valuation)
+are product-specific. A refused position keeps its booked facts and has no
+contractual PV. Risk setup checks base prices before offering held factors.
+All surviving positions must value together and pass the requested shocks.
+A partial result cannot certify a whole-book close. No new source selection,
+title transfer or post-start valuation follows from this decision.
+
 ## AB-NIT scenarios and monthly gas payment calendars
 
 The [7A convention](aeco-7a.md) separates caller-supplied reconstruction

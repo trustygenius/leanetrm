@@ -12,6 +12,12 @@ have separate exact terminal/custody references and explicit UTC windows. Loadin
 must finish no later than discharge starts. This valuation profile ends when
 loading starts; the clock cannot manufacture loaded cargo, title or actuals.
 
+A contractual refusal at loading start (`lng_delivery_lifecycle`) leaves the
+cargo and its gross discharge energy visible with null PV. Other qualified
+trades retain their values. [Mixed-book risk](risk-engine.md#crude-and-lng-base-valuation)
+lists the exact excluded binding and reason. The certified cash process is
+independent of this valuation status.
+
 The contract explicitly selects gross discharge energy, zero quantity tolerance,
 fixed consideration and undiscounted contractual value. These capabilities must
 be selected on entry rather than supplied as financial defaults. No mass/volume

@@ -98,6 +98,12 @@ common interactive/queued risk path. Unsupported physical contracts refuse;
 they do not imply a qualified partial report. Automated closes containing crude
 refuse with `crude_close_scope`.
 
+At delivery start the retained contractual program can report
+`crude_delivery_lifecycle`. The Blotter retains the row with null PV, and
+[interactive and queued risk](risk-engine.md#crude-and-lng-base-valuation)
+list the excluded holding. A missing published fixing has its own reason.
+Receipts and title records retain their separate operational meaning.
+
 ## Independent acceptance gates
 
 | Case | Required result |

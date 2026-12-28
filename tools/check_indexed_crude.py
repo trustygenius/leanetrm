@@ -129,6 +129,30 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
       'fixture','synthetic_assessment_{n}','1','trader_mark','final','2021-01-{n:02d}T12:00:00Z',clock_timestamp(),74,NULL
       FROM market_data.series WHERE(catalog_id,revision_id,id)=('{CAT}','{REVISION}','{actual['seriesId']}');"""
       for n, oid in enumerate(observation_ids, 1))+'COMMIT;')
+    # Two indexed holdings use the same 14 published days, but only one can
+    # still be valued. A correction after enqueue must not change that sample.
+    mixed = PreviewClient(url)
+    mixed.bootstrap()
+    mixed.call('profile', {'profile': 'trader'})
+    later = mixed.call('crude/book', {**body, 'operationId': str(uuid4()), 'deliveryFrom': '2021-01-20T00:00:00Z'})
+    workspace = mixed.call('workspace')
+    jan15, = [f for f in workspace['frames'] if f['id'] in workspace['initialFrameIds'] and f['at'].startswith('2021-01-15T08:')]
+    mixed.call('profile', {'profile': 'risk'})
+    scope = dict(context={**shared, 'snapshotId': jan15['id']}, bookIds=[body['bookId']], portfolioIds=[],
+                 tradeIds=[booked['tradeId'], later['tradeId']])
+    catalog = mixed.call('portfolio/risk/catalog', scope)
+    assert [(x['tradeId'], x['reason']) for x in catalog['excludedPositions']] == [(booked['tradeId'], 'crude_delivery_lifecycle')]
+    mixed.select_inputs(catalog['context'])
+    indexed_run = dict(**scope, pricingPolicy=catalog['pricingPolicy'], numericalPolicy=catalog['numericalPolicy'],
+                       convention=catalog['convention'], stress=[], bumps=[dict(
+                           factor=next(f['factor'] for f in catalog['factors'] if 'synthetic_crude_forward' in f['curves']),
+                           size='1', convention=catalog['bumpConvention'])])
+    indexed_run['context'] = dict(scope['context'], knowledgeMode='retained', contextId=catalog['context']['contextId'])
+    before = mixed.call('portfolio/risk', indexed_run)
+    remaining, = before['factors'][0]['positions']
+    assert remaining['tradeId'] == later['tradeId']
+    assert Fraction(remaining['values']['base']) == 1000 * (80 - 2 - Fraction(14 * 74 + 17 * 80, 31))
+    pending = mixed.call('portfolio/risk/jobs', dict(requestId=str(uuid4()), request=indexed_run))
     stale_request = {**provisional_request, 'operationId': str(uuid4()), 'context': {**operating, 'effectiveOn': '2021-02-01'},
                      'expectedVersion': read()['state']['version'], 'businessKey': 'synthetic_stale_final', 'effectiveAt': '2021-02-01T15:00:00Z',
                      'stage': 'final', 'dueAt': '2021-02-05T00:00:00Z'}
@@ -140,6 +164,13 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         query(f"""INSERT INTO market_data.observations SELECT catalog_id,'{changed}',definition_revision_id,series_id,reference_catalog_id,reference_revision_id,
           source_code,source_event_id,'{version}',role,'final',observed_at,clock_timestamp(),{price},id FROM market_data.observations WHERE(catalog_id,id)=('{CAT}','{latest}');""")
         latest = changed
+        if version == 'stale_review_change':
+            run_worker()
+            replay = mixed.call('portfolio/risk/jobs/' + pending['id'])
+            assert replay['state'] == 'completed', replay.get('errorCode')
+            assert replay['result']['factors'] == before['factors']
+            assert replay['result']['excludedPositions'] == catalog['excludedPositions']
+            print('PASS indexed crude mixed risk retained the pre-correction assessment and exclusion', flush=True)
         refused = cash.call('crude/indexed/determination', {**stale_request, 'previewHash': stale_review['previewHash']}, expected=409)
         assert refused['code'] == 'crude_indexed_preview_changed'
     observation_ids[0] = latest
