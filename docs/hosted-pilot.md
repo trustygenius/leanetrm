@@ -11,10 +11,10 @@ a release that declares its transition unsupported may reset and reseed it.
 ## Verified release baseline
 
 On 2026-11-28, the production installation was verified at release
-[`ecac5a38fd48c01bb938a12a22a060e366400a0e`](https://github.com/zerodrift/leanetrm/releases/tag/deploy-ecac5a38fd48c01bb938a12a22a060e366400a0e),
+[`ecac5a38fd48c01bb938a12a22a060e366400a0e`](https://github.com/trustygenius/leanetrm/releases/tag/deploy-ecac5a38fd48c01bb938a12a22a060e366400a0e),
 with stock PostgreSQL 19.0 and all 416 migrations through
 `0416_postgresql19_continuity.sql`. The API, risk worker and scheduler use the
-same release image. Its [full CI run](https://github.com/zerodrift/leanetrm/actions/runs/46183298382)
+same release image. Its [full CI run](https://github.com/trustygenius/leanetrm/actions/runs/46183298382)
 passed all twenty verification groups and the aggregate release gate. The
 controlled 18.7-to-19.0 upgrade verified retained data and commit-time continuity,
 deployment recovery and authenticated/public route behavior; the previous cluster

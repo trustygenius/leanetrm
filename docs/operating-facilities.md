@@ -26,10 +26,10 @@ and [heat-rate call options](heat-rate-call-option.md#extrinsic-modeling-scope).
 ## Facility browser
 
 The supplied-plan and booking contracts below are implemented. The facility
-browser from [#403](https://github.com/zerodrift/leanetrm/pull/403) provides a searchable,
+browser from [#403](https://github.com/trustygenius/leanetrm/pull/403) provides a searchable,
 filterable table of exact saved versions and battery/thermal/solar diagrams of
 saved operating limits. It is merged through
-[#409](https://github.com/zerodrift/leanetrm/pull/409). The diagrams do not add
+[#409](https://github.com/trustygenius/leanetrm/pull/409). The diagrams do not add
 live telemetry, optimization or plan comparison.
 
 Status: bounded local implementation (D412). Managed checks, 50 disposable

@@ -1251,7 +1251,7 @@ You need the .NET SDK pinned in `global.json`, Node with npm (version in
 CI runs on Ubuntu 24.04.
 
 ```sh
-git clone https://github.com/zerodrift/leanetrm.git
+git clone https://github.com/trustygenius/leanetrm.git
 cd leanetrm
 python3 tools/run_preview.py --pg-bin /path/to/postgresql/bin --dotnet /path/to/dotnet
 ```

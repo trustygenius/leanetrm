@@ -5,8 +5,9 @@ from pathlib import Path
 import unittest
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parents[1] / 'site'
-SOURCE_URL = 'https://github.com/zerodrift/leanetrm'
+REPOSITORY = Path(__file__).resolve().parents[1]
+ROOT = REPOSITORY / 'site'
+SOURCE_URL = 'https://github.com/trustygenius/leanetrm'
 MEDIA = {'img', 'video', 'audio', 'source', 'track', 'iframe', 'object', 'embed'}
 
 class Page(HTMLParser):
@@ -35,6 +36,10 @@ class DefaultPublicPage(unittest.TestCase):
         self.assertIn(SOURCE_URL, self.page.links)
         self.assertIn(SOURCE_URL + '/blob/master/LICENSE', self.page.links)
         self.assertIn('Apache 2.0', self.text)
+
+    def test_quickstart_and_vulnerability_reports_use_the_same_repository(self):
+        self.assertIn(f'git clone {SOURCE_URL}.git\n', (REPOSITORY / 'README.md').read_text())
+        self.assertIn(f']({SOURCE_URL}/security/advisories/new)', (REPOSITORY / 'SECURITY.md').read_text())
 
     def test_workspace_is_an_explicit_same_domain_link(self):
         self.assertIn('/app', self.page.links)

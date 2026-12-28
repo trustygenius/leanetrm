@@ -8,9 +8,9 @@ Forecast-only cargo bookings keep their original behavior. Broader logistics and
 in-term LNG valuation remain open.
 
 Cross-month table and pivot presentation from
-[#405](https://github.com/zerodrift/leanetrm/pull/405) and
-[#408](https://github.com/zerodrift/leanetrm/pull/408) is merged through
-[#409](https://github.com/zerodrift/leanetrm/pull/409). It changes inspection,
+[#405](https://github.com/trustygenius/leanetrm/pull/405) and
+[#408](https://github.com/trustygenius/leanetrm/pull/408) is merged through
+[#409](https://github.com/trustygenius/leanetrm/pull/409). It changes inspection,
 not the underlying physical quantities or cash contracts.
 
 `PhysicalDeliveryView` is the managed read contract consumed by the operations

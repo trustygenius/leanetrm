@@ -7,7 +7,7 @@ Designated core contributors additionally sign the
 ## DCO checks
 
 1. Install the [DCO GitHub App](https://github.com/apps/dco) for
-   `zerodrift/leanetrm`. The app checks commit sign-off lines; it does not verify
+   `trustygenius/leanetrm`. The app checks commit sign-off lines; it does not verify
    copyright ownership or employer authorization.
 2. Verify on a test pull request that an unsigned commit fails and a properly
    signed-off commit passes. For an existing authored commit, a contributor can

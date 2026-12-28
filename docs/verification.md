@@ -1554,7 +1554,7 @@ one check to a time limit (`reference` browser suite 180 s after SQLSTATE 57014;
 publish` 90 s; `gas-browser` `check_gas_balance_fee_browser` 900 s).
 
 CI then switched to two lanes (`cba83009`), and two full pull-request runs ran
-on `zerodrift/leanetrm` on 4 December 2026:
+on `trustygenius/leanetrm` on 4 December 2026:
 
 - **Run 47356074691 (`214d93fb`, two lanes):** **all 20 verification groups
   passed**, and the complete gate finished in **48 minutes** (down from 60–90
@@ -1893,11 +1893,11 @@ gate; the failure-injection regression passed and follow-up review was clear.
 The initial visual check also led to explicit framing of the form and retained
 history.
 
-The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+The [first Linux artifact run](https://github.com/trustygenius/leanetrm/actions/runs/47838182639)
 also passed: 30.63 seconds, clean tested merge
 `13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
 and PR head `566c2942`. The downloaded bundle's manifest identity and every
-media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+media hash were verified. The [artifact](https://github.com/trustygenius/leanetrm/actions/runs/47838182639/artifacts/16069075452)
 is retained for 30 days. These exact revisions identify the evidence; later
 documentation updates do not imply that all current-head CI has finished.
 
@@ -1924,10 +1924,10 @@ the browser executable. This follow-up did not rerun the full database/party
 integration suite locally; the existing recording and hosted CI identify that
 evidence separately.
 
-The [pilot starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+The [pilot starting-head video run](https://github.com/trustygenius/leanetrm/actions/runs/47839462538)
 passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
 parents are base `777f2cee` and PR head `6023ba67`. The downloaded
-[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+[bundle](https://github.com/trustygenius/leanetrm/actions/runs/47839462538/artifacts/16068173723)
 contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
 digest was independently recomputed from the merge's 4,382 Git blobs; the archive
 digest and all media hashes match. Full video decode passed and the final image
@@ -2018,7 +2018,7 @@ zero warnings or errors; managed input-reuse guards passed. The new Python
 helper and changed scopes passed the pinned Ruff and ty checks; existing
 caller diagnostics were compared with the original source and none were added.
 
-[The first PR CI run](https://github.com/zerodrift/leanetrm/actions/runs/47779171751)
+[The first PR CI run](https://github.com/trustygenius/leanetrm/actions/runs/47779171751)
 passed nineteen groups. Its gas job completed the new batch regression, the
 original charge/payment checks and the swing preview, then exceeded the
 90-minute job limit during the next delivery-quantity preview's setup. No
@@ -4436,7 +4436,7 @@ capabilities and zero automatic assignments before synthetic fixture grants.
 
 The full local frontend suite passed 2,644 checks with none skipped, and the
 complete standard preview/API/browser run passed. On commit `f856fa84`,
-[CI run 46537801322](https://github.com/zerodrift/leanetrm/actions/runs/46537801322)
+[CI run 46537801322](https://github.com/trustygenius/leanetrm/actions/runs/46537801322)
 passed all twenty verification groups, the aggregate gate and DCO. Hosted
 publishing was skipped for the pull request. After the subsequent integration of
 profile-timezone changes from master, the UI build and 88 focused netting,
@@ -4794,7 +4794,7 @@ scheduler. Hosted and Swarm deployments were not changed or exercised.
 The sections below record checks at their stated commits, dates and environments.
 Earlier “not run” or open-release statements describe those checkpoints, not the
 latest aggregate result. The
-[2026-11-28 release run](https://github.com/zerodrift/leanetrm/actions/runs/46183298382)
+[2026-11-28 release run](https://github.com/trustygenius/leanetrm/actions/runs/46183298382)
 passed all twenty registered verification groups on PostgreSQL 19.0 for
 `ecac5a38fd48c01bb938a12a22a060e366400a0e`, including the exchange and lifecycle
 browser suites. This does not add missing test cases or qualify every financial
@@ -4880,7 +4880,7 @@ newly booked row through the real Blotter search. Financial assertions and
 browser deadlines were retained. Owned browser/database resources were removed.
 Repository checks also passed with the pinned Node 24.22.0 toolchain.
 
-The preceding protected [timezone CI run](https://github.com/zerodrift/leanetrm/actions/runs/46532681583)
+The preceding protected [timezone CI run](https://github.com/trustygenius/leanetrm/actions/runs/46532681583)
 passed all twenty groups. Its gas group took 87 minutes 3 seconds of the existing
 90-minute limit, while gas-browser took 22 minutes 57 seconds. The expanded
 cash-out native/browser workflow now runs unchanged in that existing gas-browser
@@ -5407,7 +5407,7 @@ did not write. No automated check seeds a demo or reads it while it seeds.
 
 ## Batch read bounds on never-analysed tables (2026-11-29)
 
-A [hosted database group](https://github.com/zerodrift/leanetrm/actions/runs/46317844364)
+A [hosted database group](https://github.com/trustygenius/leanetrm/actions/runs/46317844364)
 failed the reference version tuple bound with 358 event and receipt tuples read
 for seventeen market revisions, on a change that does not reach that check.
 Running `ANALYZE` on the check's three small tables before a measurement
@@ -8091,7 +8091,7 @@ to `gas-native`, nine browser invocations to `gas-browser` and seven previews to
 `gas`. The previous single job reached its 90-minute limit while the amendment
 workflow was still passing, after the earlier native and browser consumers had
 completed; see the
-[timed-out job](https://github.com/zerodrift/leanetrm/actions/runs/44097805646/job/134089647005).
+[timed-out job](https://github.com/trustygenius/leanetrm/actions/runs/44097805646/job/134089647005).
 That local checkpoint passed all 166 Python checks and compared all 258
 complete-gate commands and their order with the prior plan. Hosted qualification
 was pending at that checkpoint.
@@ -9314,8 +9314,8 @@ claimed.
 
 The complete CI workflow also passed on Ubuntu 24.04 for source
 `e4300ac50024e6cc318bd02e2889bef26efe8f2f` on 2026-10-22:
-[pull-request verification](https://github.com/zerodrift/leanetrm/actions/runs/39719081352)
-and [push verification](https://github.com/zerodrift/leanetrm/actions/runs/39719078560).
+[pull-request verification](https://github.com/trustygenius/leanetrm/actions/runs/39719081352)
+and [push verification](https://github.com/trustygenius/leanetrm/actions/runs/39719078560).
 These runs qualify the merged D186 cutover; they do not qualify a deployed
 installation or the later closeout checks described above.
 
@@ -10729,7 +10729,7 @@ locked restores. The checks start their own disposable clusters. The job records
 the runner image, PostgreSQL patch, browser, Python, ICU and time-zone versions.
 
 Hosted qualification passed on 2026-10-17 in
-[run 39064855342](https://github.com/zerodrift/leanetrm/actions/runs/39064855342)
+[run 39064855342](https://github.com/trustygenius/leanetrm/actions/runs/39064855342)
 at commit `e7f9b4cafcd4855336cfbf8501d1122d5745339e`. The complete command passed
 on Ubuntu 24.04 image `20261012.334.1`, .NET 10.0.402, Node 24.22.0, stock
 PostgreSQL 16.15 and Chrome 155.0.8059.39 with its normal sandbox enabled. This
@@ -13695,7 +13695,7 @@ re-recording.
 ## Worker RSS sampling at start
 
 The risk group failed once on a pull request that did not touch it, in
-[run 46086789647](https://github.com/zerodrift/leanetrm/actions/runs/46086789647/job/140798306846),
+[run 46086789647](https://github.com/trustygenius/leanetrm/actions/runs/46086789647/job/140798306846),
 with `Invalid worker RSS sample ... reading '0 R'`. `measure_worker` in
 `tools/run_preview.py` takes its first `ps` sample as soon as it has started the
 worker and refused zero RSS from any process that was not exiting. A started
