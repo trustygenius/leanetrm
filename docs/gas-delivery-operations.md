@@ -9,8 +9,8 @@ cut, and current plans allocating those days, prevent the amendment until their
 stated constraints are resolved. An account opened after an amendment remains
 on its own binding. See [the current contract](physical-gas-side.md#running-amendments-d470).
 
-Merged through [#409](https://github.com/zerodrift/leanetrm/pull/409): [#402](https://github.com/zerodrift/leanetrm/pull/402)
-qualifies further operation paths; [#404](https://github.com/zerodrift/leanetrm/pull/404)
+Merged through [#409](https://github.com/trustygenius/leanetrm/pull/409): [#402](https://github.com/trustygenius/leanetrm/pull/402)
+qualifies further operation paths; [#404](https://github.com/trustygenius/leanetrm/pull/404)
 filters route choices by the selected knowledge view and current read authority.
 
 ## Statement evidence in valuation (D454)

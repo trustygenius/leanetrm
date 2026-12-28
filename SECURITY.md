@@ -6,7 +6,7 @@ Please do not report security vulnerabilities in public issues, pull requests or
 discussions.
 
 Report them privately through GitHub:
-[Report a vulnerability](https://github.com/zerodrift/leanetrm/security/advisories/new).
+[Report a vulnerability](https://github.com/trustygenius/leanetrm/security/advisories/new).
 If you cannot use GitHub, email
 [joe@trustygenius.com](mailto:joe@trustygenius.com) with "LeanETRM security" in
 the subject.

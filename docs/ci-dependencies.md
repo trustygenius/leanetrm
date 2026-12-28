@@ -177,7 +177,7 @@ base image, and offline from the warm cache in a fully upgraded Ubuntu 24.04
 image holding PGDG `libpq5` and `libpq-dev` 19.0, which apt retained. Those are
 local results. The hosted `Dependency cache qualification` workflow then passed
 for this lock on 2026-11-27 in
-[run 46068514108](https://github.com/zerodrift/leanetrm/actions/runs/46068514108)
+[run 46068514108](https://github.com/trustygenius/leanetrm/actions/runs/46068514108)
 at commit `d49ebddbb152a5297faa6921f12f57d98fb4053b`. Those 18.7 bundles were
 not published.
 

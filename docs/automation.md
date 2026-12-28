@@ -2,8 +2,8 @@
 
 ## Close-driven sweep scope
 
-[#414](https://github.com/zerodrift/leanetrm/pull/414), merged through
-[#409](https://github.com/zerodrift/leanetrm/pull/409), adds a
+[#414](https://github.com/trustygenius/leanetrm/pull/414), merged through
+[#409](https://github.com/trustygenius/leanetrm/pull/409), adds a
 real lifecycle scheduler to interactive previews and explicit close-sweep
 enrollments for futures margin, option expiry and swap determination. Enrollments
 select books, close session, day window, action policies and physical-delivery
