@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Independent native gas storage contract booking, plan revision and position-read checks."""
 import json
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
@@ -1219,7 +1220,11 @@ def run_checks(
         "settler",
     ))
     assert any(a["activityBusinessKey"] == "d604-inj-am" and a["reconciliationRequired"] for a in cor_trade_a["allocations"])
-    assert "2000" not in json.dumps(cor_trade_a) and "-300" not in json.dumps(cor_trade_a)
+    # A random identifier can contain either pool figure, so search everything else.
+    disclosed = re.sub(
+        r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "", json.dumps(cor_trade_a)
+    )
+    assert "2000" not in disclosed and "-300" not in disclosed, disclosed
     cor_act_view = json.loads(runtime(
         f"SELECT security.use_market_context('{catalog}','{snap_corrected_act}');"
         f"SELECT security.use_trading_context('{catalog}','2021-02-02T03:00:00Z');"
