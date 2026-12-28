@@ -6,19 +6,29 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from check_all import ALL_GROUPS, GROUPS
 import ci_impact
-from ci_impact import (changed_paths, plan, successful_master_pushes,
-                       successful_merge_group_commits, verified_push_paths)
+from ci_impact import (
+    TestedMerge,
+    changed_paths,
+    compare_tested_merge,
+    plan,
+    successful_master_pushes,
+    successful_merge_group_commits,
+    successful_test_merges,
+    verified_push_paths,
+)
 
 
 def expected_matrix(groups: list[str]) -> str:
@@ -207,6 +217,78 @@ class ImpactTests(unittest.TestCase):
             self.groups("web/tests/crude-parcel-costs-browser.test.mjs"),
             ["repository", "frontend"],
         )
+
+    def test_queued_documentation_runs_repository_checks_only(self) -> None:
+        paths = ["README.md", "docs/a.md", "site/index.html", "tests/test_tool.py"]
+        result = plan(paths, event="merge_group", verified=True)
+        self.assertEqual(result["groups"], ["repository"])
+        self.assertFalse(result["full"] or result["publish"])
+        self.assertFalse(result["queue_verified"])
+
+    def test_queued_change_without_verified_history_runs_everything(self) -> None:
+        tested = TestedMerge([], frozenset(ALL_GROUPS))
+        for paths in (["docs/a.md"], ["src/runtime.cs"], [], None):
+            with self.subTest(paths=paths):
+                result = plan(paths, event="merge_group", tested=tested)
+                self.assertEqual(result["groups"], list(ALL_GROUPS))
+        unchanged = plan([], event="merge_group", verified=True, tested=tested)
+        self.assertEqual(unchanged["groups"], list(ALL_GROUPS))
+
+    def test_queued_change_repeats_no_group_its_pull_request_passed(self) -> None:
+        # A web change's pull request runs every group but the managed checks.
+        web = frozenset(ALL_GROUPS) - {"managed"}
+        for differing in ([], ["README.md", "docs/a.md"]):
+            for passed, groups in (
+                (frozenset(ALL_GROUPS), ["repository"]),
+                (web, ["repository", "managed"]),
+                (frozenset(), list(ALL_GROUPS)),
+            ):
+                with self.subTest(differing=differing, groups=groups):
+                    result = plan(
+                        ["src/runtime.cs"],
+                        event="merge_group",
+                        verified=True,
+                        tested=TestedMerge(differing, passed),
+                    )
+                    self.assertEqual(result["groups"], groups)
+
+    def test_queued_merge_that_differs_from_the_tested_one_runs_everything(
+        self,
+    ) -> None:
+        for path in ("src/other.cs", "web/tests/grid.test.mjs", "tools/check_all.py"):
+            with self.subTest(path=path):
+                result = plan(
+                    ["src/runtime.cs"],
+                    event="merge_group",
+                    verified=True,
+                    tested=TestedMerge(["docs/a.md", path], frozenset(ALL_GROUPS)),
+                )
+                self.assertEqual(result["groups"], list(ALL_GROUPS))
+
+    def test_a_change_to_the_gate_does_not_vouch_for_itself(self) -> None:
+        for path in (
+            ".github/workflows/ci.yml",
+            ".github/workflows/new.yml",
+            "tools/ci_impact.py",
+            "tools/check_all.py",
+        ):
+            with self.subTest(path=path):
+                result = plan(
+                    ["src/runtime.cs", path],
+                    event="merge_group",
+                    verified=True,
+                    tested=TestedMerge([], frozenset(ALL_GROUPS)),
+                )
+                self.assertEqual(result["groups"], list(ALL_GROUPS))
+
+    def test_only_the_merge_queue_reuses_a_pull_request_run(self) -> None:
+        tested = TestedMerge([], frozenset(ALL_GROUPS))
+        for event in ("push", "workflow_dispatch", "unexpected"):
+            with self.subTest(event=event):
+                result = plan(
+                    ["src/runtime.cs"], event=event, verified=True, tested=tested
+                )
+                self.assertEqual(result["groups"], list(ALL_GROUPS))
 
     def test_missing_or_empty_diff_runs_everything(self):
         for paths in (None, []):
@@ -454,6 +536,123 @@ class GitChangesTests(DisposableRepository):
         self.assertEqual(set(paths), {'src/vendor', 'docs/later.md'})
         self.assertEqual(plan(paths, event='push', verified=True)['groups'], list(ALL_GROUPS))
 
+    @staticmethod
+    def queued(head: str, ref: str = "refs/heads/master") -> dict[str, object]:
+        """Return a merge-group event for the synthetic default branch."""
+        return {
+            "merge_group": {"head_sha": head, "base_ref": ref},
+            "repository": {"default_branch": "master"},
+        }
+
+    def queue_topic(self, *, between: str) -> tuple[str, str, str]:
+        """Merge a topic twice, before and after `between` reaches its target.
+
+        Returns:
+            The topic head, its pull request's test merge and the queued merge.
+        """
+        head = self.topic("src/topic.cs")
+        self.git("checkout", "-q", "--detach", "master")
+        self.merge_topic()
+        test_merge = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "-q", "master")
+        self.write(between, "synthetic change merged in between")
+        self.commit()
+        self.merge_topic()
+        return head, test_merge, self.git("rev-parse", "HEAD").strip()
+
+    def test_queued_merge_compares_with_the_last_verified_push(self) -> None:
+        # Another queued change below this one is still unverified, so it counts.
+        self.write("src/queued-first.cs", "synthetic")
+        self.commit()
+        self.topic("docs/topic.md")
+        self.merge_topic()
+        head = self.git("rev-parse", "HEAD").strip()
+        paths = verified_push_paths(self.repo, self.queued(head), [self.base])
+        self.assertEqual(paths, ["docs/topic.md", "src/queued-first.cs"])
+        for payload in (
+            self.queued(head, "refs/heads/feature"),
+            self.queued(self.base),
+            {"merge_group": {}, "repository": {"default_branch": "master"}},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(verified_push_paths(self.repo, payload, [self.base]))
+
+    def test_queued_merge_is_compared_with_its_pull_request_test_merge(self) -> None:
+        _, test_merge, queued = self.queue_topic(between="docs/between.md")
+        groups = frozenset({"gas"})
+        tested = compare_tested_merge(
+            self.repo, self.queued(queued), [(test_merge, groups)]
+        )
+        self.assertEqual(tested, TestedMerge(["docs/between.md"], groups))
+
+    def test_runtime_change_merged_in_between_is_reported(self) -> None:
+        _, test_merge, queued = self.queue_topic(between="src/between.cs")
+        tested = compare_tested_merge(
+            self.repo, self.queued(queued), [(test_merge, frozenset(ALL_GROUPS))]
+        )
+        self.assertEqual(tested, TestedMerge(["src/between.cs"], frozenset(ALL_GROUPS)))
+
+    def test_a_test_merge_missing_from_the_checkout_is_fetched(self) -> None:
+        _, test_merge, queued = self.queue_topic(between="docs/between.md")
+        with tempfile.TemporaryDirectory(prefix="openetrm-impact-") as temporary:
+            clone = Path(temporary) / "clone"
+            subprocess.run(
+                ["git", "clone", "-q", self.repo.as_uri(), str(clone)], check=True
+            )
+            absent = subprocess.run(
+                ["git", "cat-file", "-e", test_merge],
+                cwd=clone,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(absent.returncode, 0)
+            tested = compare_tested_merge(
+                clone, self.queued(queued), [(test_merge, frozenset({"gas"}))]
+            )
+        self.assertEqual(tested, TestedMerge(["docs/between.md"], frozenset({"gas"})))
+
+    def test_an_unanswered_fetch_is_limited_and_not_repeated(self) -> None:
+        _, _, queued = self.queue_topic(between="docs/between.md")
+        limits = []
+        run_git = ci_impact._git
+
+        def unanswered(
+            root: Path, *arguments: str, timeout: float | None = None
+        ) -> bytes:
+            if arguments[0] == "fetch":
+                limits.append(timeout)
+                raise subprocess.TimeoutExpired("git", timeout or 0)
+            return run_git(root, *arguments)
+
+        candidates = [("e" * 40, frozenset({"gas"})), ("f" * 40, frozenset({"gas"}))]
+        with mock.patch.object(ci_impact, "_git", unanswered):
+            self.assertIsNone(
+                compare_tested_merge(self.repo, self.queued(queued), candidates)
+            )
+        # The selection job is stopped after five minutes.
+        self.assertEqual(limits, [20])
+
+    def test_unusable_test_merges_are_passed_over(self) -> None:
+        _, test_merge, queued = self.queue_topic(between="docs/between.md")
+        groups = frozenset({"gas"})
+        for candidates in ([], None, [("f" * 40, groups)], [("--all", groups)]):
+            with self.subTest(candidates=candidates):
+                self.assertIsNone(
+                    compare_tested_merge(self.repo, self.queued(queued), candidates)
+                )
+        self.assertIsNotNone(
+            compare_tested_merge(
+                self.repo,
+                self.queued(queued),
+                [("f" * 40, groups), (test_merge, groups)],
+            )
+        )
+        self.assertIsNone(
+            compare_tested_merge(
+                self.repo, self.queued(self.base), [(test_merge, groups)]
+            )
+        )
+
     def test_push_without_a_verified_ancestor_has_no_verified_paths(self):
         self.write('docs/one.md', 'synthetic')
         after = self.commit()
@@ -663,20 +862,190 @@ class VerifiedPushSourceTests(unittest.TestCase):
 
         def opener(request, timeout):
             requests.append((request, timeout))
-            return io.BytesIO(json.dumps({'workflow_runs': [
-                self.run_record('a' * 40, event='merge_group'),
-                self.run_record('b' * 40, event='push'),
-                self.run_record('c' * 40, event='merge_group', conclusion='failure'),
-                self.run_record('d' * 40, event='merge_group',
-                                repository={'full_name': 'someone/else'}),
-            ]}).encode())
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "workflow_runs": [
+                            self.run_record("a" * 40, event="merge_group"),
+                            self.run_record("b" * 40, event="push"),
+                            self.run_record(
+                                "c" * 40, event="merge_group", conclusion="failure"
+                            ),
+                            self.run_record(
+                                "d" * 40,
+                                event="merge_group",
+                                repository={"full_name": "someone/else"},
+                            ),
+                        ]
+                    }
+                ).encode()
+            )
 
         result = successful_merge_group_commits(environ=self.ENVIRONMENT, opener=opener)
-        self.assertEqual(result, ['a' * 40])
+        self.assertEqual(result, ["a" * 40])
         request, timeout = requests[0]
-        self.assertIn('event=merge_group', request.full_url)
-        self.assertIn('status=success', request.full_url)
+        self.assertIn("event=merge_group", request.full_url)
+        self.assertIn("status=success", request.full_url)
         self.assertLessEqual(timeout, 30)
+
+    HEAD = "a" * 40
+    MERGE = "b" * 40
+
+    def pull_run(self, **changes: object) -> dict[str, object]:
+        """Return a successful pull request run of the synthetic head."""
+        return self.run_record(
+            self.HEAD,
+            **{
+                "id": 7,
+                "event": "pull_request",
+                "head_branch": "topic",
+                "display_title": "Synthetic change",
+                "head_repository": {"full_name": "example/openetrm"},
+                **changes,
+            },
+        )
+
+    @staticmethod
+    def jobs(
+        groups: list[str],
+        *,
+        selection: str = "Select impacted checks for " + MERGE,
+        also: str = "Stock database and browser checks",
+        skipped: str = "",
+        **changes: object,
+    ) -> dict[str, object]:
+        """Return the job listing of a run whose matrix jobs passed but `skipped`."""
+        names = [
+            selection,
+            *(f"Synthetic verification ({group})" for group in groups),
+            also,
+        ]
+        jobs = [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "skipped" if f"({skipped})" in name else "success",
+            }
+            for name in names
+        ]
+        return {"total_count": len(jobs), "jobs": jobs, **changes}
+
+    def read_merges(
+        self, run: dict[str, object], jobs: dict[str, object]
+    ) -> tuple[list[tuple[str, frozenset[str]]], list[str]]:
+        """Read test merges from a synthetic run listing and job listing."""
+        urls = []
+
+        def opener(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+            self.assertLessEqual(timeout, 30)
+            urls.append(request.full_url)
+            answer = jobs if "/jobs?" in request.full_url else {"workflow_runs": [run]}
+            return io.BytesIO(json.dumps(answer).encode())
+
+        found = successful_test_merges(
+            self.HEAD, environ=self.ENVIRONMENT, opener=opener
+        )
+        return found, urls
+
+    def test_lists_the_groups_a_pull_request_passed_and_the_merge_it_tested(
+        self,
+    ) -> None:
+        every_job = ci_impact.matrix_groups(ALL_GROUPS)
+        found, urls = self.read_merges(self.pull_run(), self.jobs(every_job))
+        self.assertEqual(found, [(self.MERGE, frozenset(ALL_GROUPS))])
+        for part in ("event=pull_request", "status=success", "head_sha=" + self.HEAD):
+            self.assertIn(part, urls[0])
+        self.assertIn("/actions/runs/7/jobs?", urls[1])
+        self.assertIn("filter=latest", urls[1])
+
+    def test_a_group_counts_only_when_each_of_its_jobs_passed(self) -> None:
+        found, _ = self.read_merges(
+            self.pull_run(), self.jobs(["gas", "lifecycle-actions", "unknown"])
+        )
+        self.assertEqual(found, [(self.MERGE, frozenset({"gas"}))])
+        listing = self.jobs(["gas", "risk"], skipped="gas")
+        found, _ = self.read_merges(self.pull_run(), listing)
+        self.assertEqual(found, [(self.MERGE, frozenset({"risk"}))])
+        # Two jobs of one name do not say which of them the gate relied on.
+        found, _ = self.read_merges(self.pull_run(), self.jobs(["gas", "risk", "risk"]))
+        self.assertEqual(found, [(self.MERGE, frozenset({"gas"}))])
+
+    def test_only_the_workflow_can_name_the_tested_merge(self) -> None:
+        # A run of a workflow older than this rule names no merge in its jobs, and
+        # its title is whatever the pull request's author wrote.
+        forged = f"Synthetic change (merge {self.MERGE})"
+        for title in (forged, f"Select impacted checks for {self.MERGE}"):
+            with self.subTest(title=title):
+                found, _ = self.read_merges(
+                    self.pull_run(display_title=title),
+                    self.jobs(["gas"], selection="Select impacted checks"),
+                )
+                self.assertEqual(found, [])
+        for selection in (
+            f"Select impacted checks for {self.MERGE[:39]}",
+            f"Select impacted checks for {self.MERGE} more",
+            f"Select impacted checks for {self.MERGE}\n",
+            f"Other checks for {self.MERGE}",
+        ):
+            with self.subTest(selection=selection):
+                listing = self.jobs(["gas"], selection=selection)
+                self.assertEqual(self.read_merges(self.pull_run(), listing)[0], [])
+        # Two names do not say which merge the groups ran on.
+        listing = self.jobs(["gas"], also="Select impacted checks for " + "c" * 40)
+        self.assertEqual(self.read_merges(self.pull_run(), listing)[0], [])
+
+    def test_other_runs_and_incomplete_job_listings_name_no_test_merge(self) -> None:
+        for changes in (
+            {"event": "push"},
+            {"head_sha": "d" * 40},
+            {"conclusion": "failure"},
+            {"status": "in_progress"},
+            {"path": ".github/workflows/other.yml"},
+            {"repository": {"full_name": "someone/else"}},
+            {"head_repository": {"full_name": "someone/fork"}},
+            {"head_repository": None},
+            {"id": "7/../8"},
+        ):
+            with self.subTest(changes=changes):
+                found, _ = self.read_merges(
+                    self.pull_run(**changes), self.jobs(["gas"])
+                )
+                self.assertEqual(found, [])
+        for listing in (self.jobs(["gas"], total_count=101), {}, {"jobs": None}):
+            with self.subTest(listing=listing):
+                self.assertEqual(self.read_merges(self.pull_run(), listing)[0], [])
+
+    def test_no_token_or_head_asks_for_no_test_merge(self) -> None:
+        def unused(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+            self.fail(f"Asked for {request.full_url} within {timeout}")
+
+        for head, environ in (
+            (self.HEAD, {"GITHUB_REPOSITORY": "example/openetrm"}),
+            ("master", self.ENVIRONMENT),
+            (None, self.ENVIRONMENT),
+        ):
+            with self.subTest(head=head):
+                self.assertEqual(
+                    successful_test_merges(head, environ=environ, opener=unused), []
+                )
+
+    def test_the_workflow_names_its_jobs_as_the_selection_reads_them(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        impact, verification = workflow.split("  impact:\n", 1)[1].split(
+            "  verification:\n", 1
+        )
+        name = re.search(r"^    name: (.+)$", impact, re.MULTILINE)
+        if name is None:
+            self.fail("The selection job has no name")
+        self.assertIn("${{ github.sha }}", name.group(1))
+        listing = self.jobs(
+            ["gas"], selection=name.group(1).replace("${{ github.sha }}", self.MERGE)
+        )
+        found, _ = self.read_merges(self.pull_run(), listing)
+        self.assertEqual(found, [(self.MERGE, frozenset({"gas"}))])
+        self.assertIn(
+            "    name: Synthetic verification (${{ matrix.group }})\n", verification
+        )
 
     def test_unreadable_or_unexpected_answers_know_no_verified_push(self):
         for body in (b'not json', {}, {'workflow_runs': 'nothing'}, {'workflow_runs': [None, 7, {}]}, []):
@@ -771,6 +1140,102 @@ class LoopbackApiTests(DisposableRepository):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(expected_matrix(list(ALL_GROUPS)), written)
                 self.assertIn("publish=true\n", written)
+
+    def queue_cli(
+        self, *, between: str, topic: str, passed: list[str], forged: bool = False
+    ) -> tuple[list[str], list[str]]:
+        """Run the selection for a queued merge against a stand-in for the API.
+
+        `forged` stands for a run of an older workflow, whose jobs name no merge,
+        with a title written to look as if it had tested the queued one.
+
+        Returns:
+            The selected matrix jobs and the requested paths.
+        """
+        head = self.topic(topic)
+        self.git("checkout", "-q", "--detach", "master")
+        self.merge_topic()
+        test_merge = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "-q", "master")
+        self.write(between, "synthetic change merged in between")
+        verified = self.commit()
+        self.merge_topic()
+        queued = self.git("rev-parse", "HEAD").strip()
+        pull_run = VerifiedPushSourceTests.run_record(
+            head,
+            id=7,
+            event="pull_request",
+            display_title=f"Synthetic change (merge {queued if forged else test_merge})",
+            head_repository={"full_name": "example/openetrm"},
+        )
+        selection = "Select impacted checks"
+        if not forged:
+            selection += " for " + test_merge
+
+        def respond(handler: http.server.BaseHTTPRequestHandler) -> None:
+            if "/jobs?" in handler.path:
+                listing = VerifiedPushSourceTests.jobs(passed, selection=selection)
+                body = json.dumps(listing).encode()
+            elif "event=pull_request" in handler.path:
+                body = json.dumps({"workflow_runs": [pull_run]}).encode()
+            else:
+                body = self.runs(verified)
+            self.answer(body)(handler)
+
+        api, seen = self.serve(respond)
+        event_file, output = self.repo / "event.json", self.repo / "output"
+        event_file.write_text(json.dumps(GitChangesTests.queued(queued)))
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools/ci_impact.py")],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            check=False,
+            env={
+                **os.environ,
+                **self.environment(api),
+                "GITHUB_EVENT_NAME": "merge_group",
+                "GITHUB_EVENT_PATH": str(event_file),
+                "GITHUB_OUTPUT": str(output),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        written = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        self.assertEqual(written["queue_verified"], "false")
+        return json.loads(written["groups"]), [path for path, _ in seen]
+
+    def test_queued_documentation_is_narrowed_without_asking_for_its_pull_request(
+        self,
+    ) -> None:
+        groups, seen = self.queue_cli(
+            between="src/between.cs", topic="docs/topic.md", passed=[]
+        )
+        self.assertEqual(groups, ["repository"])
+        self.assertEqual(len(seen), 1)
+
+    def test_queued_runtime_change_reuses_its_pull_request_run(self) -> None:
+        every_job = ci_impact.matrix_groups(ALL_GROUPS)
+        groups, _ = self.queue_cli(
+            between="docs/between.md", topic="src/topic.cs", passed=every_job
+        )
+        self.assertEqual(groups, ["repository"])
+
+    def test_a_title_cannot_claim_the_queued_merge_was_tested(self) -> None:
+        every_job = ci_impact.matrix_groups(ALL_GROUPS)
+        groups, _ = self.queue_cli(
+            between="src/between.cs",
+            topic="src/topic.cs",
+            passed=every_job,
+            forged=True,
+        )
+        self.assertEqual(groups, every_job)
+
+    def test_queued_runtime_change_behind_another_runs_everything(self) -> None:
+        every_job = ci_impact.matrix_groups(ALL_GROUPS)
+        groups, _ = self.queue_cli(
+            between="src/between.cs", topic="src/topic.cs", passed=every_job
+        )
+        self.assertEqual(groups, every_job)
 
     def test_a_redirect_is_refused_and_the_token_goes_nowhere_else(self):
         elsewhere, received = self.serve(self.answer(self.runs(self.base)))

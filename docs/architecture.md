@@ -1525,9 +1525,11 @@ remain a performance item.
 D405 adds conservative [CI impact selection](ci-impact.md): shared behavior checks
 run once across the matrix, and pull requests select explicitly declared path
 consumers. Unknown/shared changes and unavailable comparison history require the
-full gate. Master publication retains the exact-head release contract and the
-complete same-commit gate, except that a documentation push is published on the
-gate of the last verified push whose runtime inputs it shares. Integration jobs retain independent builds and disposable state.
+full gate. Master publication retains the exact-head release contract. The full
+gate has passed on the runtime inputs of every published head, in its own run, in
+the merge queue or in the last verified push whose runtime inputs it shares. A
+queued merge does not repeat a group its pull request passed on the same runtime
+inputs. Integration jobs retain independent builds and disposable state.
 D571 (merged on `master`) runs a job's checks in concurrent lanes; each lane builds
 and runs in its own copy of the checkout. D597 lets compatible checks in that
 job copy a stopped, migrated PostgreSQL cluster before loading their own data.

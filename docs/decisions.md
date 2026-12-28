@@ -6039,6 +6039,42 @@ has any consumer besides the repository group: only an unchanged runtime lets an
 earlier gate stand for a later head. Trusting a published release as the
 verified commit: publication can be disabled, and the run is the evidence.
 
+The 2026-12-28 amendment, owner-directed, stops the merge queue from repeating
+checks. A queued merge ran every group whatever it changed, so a code change
+passed the same matrix twice and a one-page documentation change ran all of it.
+On that day a README change spent 48 minutes and about 7.5 hours of runner time
+in the queue. Two rules now narrow a queued merge. Both need every change since
+the last verified master push, found as in the 2026-12-03 amendment, so another
+change queued below this one is compared too.
+
+- When all of those changes are release-neutral, only the repository group runs.
+- Otherwise a group is not repeated when the pull request's own run passed it on
+  a test merge that differs from the queued merge in release-neutral paths only.
+  The repository group and every group that run did not pass still run. This
+  does not apply when those changes touch `.github/`, `tools/ci_impact.py` or
+  `tools/check_all.py`: a change to the gate cannot vouch for itself. Nor does
+  it apply to a pull request from a fork, whose author controls what its earlier
+  runs cached.
+
+This supersedes "every other master push keeps the full gate" above for a push
+of the exact commit the merge queue passed: the full gate passed on its runtime
+inputs, though not always in one run. The workflow token now also reaches the
+selection step on a queued merge, whose code a maintainer has accepted; it still
+only reads, and a pull request is never given it. Manual dispatches, the
+publication controls and the required check are unchanged. Any missing or
+unreadable evidence runs every group.
+
+Rejected in this amendment. Letting the pull request run publish a record of
+what it tested, as an artifact or an output: the pull request's own code could
+write it, while the run's jobs, their names and their results are recorded by
+GitHub. Naming the tested merge in the run's title: a run of an older workflow
+shows the pull request's title there, so its author could claim a merge that was
+never tested. Requiring the test merge and the queued merge to be identical: a
+documentation change merged in between would then repeat every group although no
+runtime input differs. Comparing a queued merge with its own first parent: that
+parent can be another queued merge that has not passed. Removing the queue, or
+its repository checks: they are what tests the combined result.
+
 ## D406 · Bookable Park and Loan with independent native owners
 
 **Status:** implemented with disposable local qualification; aggregate CI and release qualification remain open.

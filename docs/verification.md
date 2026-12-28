@@ -1,3 +1,40 @@
+## The merge queue does not repeat passed checks (D405, `ci/faster-merge-queue` branch)
+
+Verified on 28 December 2026 on branch `ci/faster-merge-queue`, on `master` at
+`953b5517b`, on macOS with Python `3.13`, against disposable Git repositories and
+a local stand-in for the workflow API. Neither rule has run in the merge queue:
+the change edits the gate, so it runs every group itself.
+
+- Measured before the change: the queued run of a README change ran 21 jobs in
+  48 minutes, about 7.5 hours of runner time. The same change's pull request
+  checks took 13 minutes.
+- `python3 -m unittest tests.test_ci_impact tests.test_check_all`: 173 tests
+  passed, 22 of them new. The new ones cover both rules, a runtime change merged
+  in between, another change queued below, a change to the gate, a pull request
+  that skipped a group, a test merge the checkout lacks, an unanswered fetch, a
+  title that claims a merge was tested, a fork, and runs and job listings that
+  must not count. The existing check that only a master push is given the
+  workflow token now admits a queued merge as well and still refuses a pull
+  request.
+- An independent adversarial review found that the first version, which read the
+  tested merge from the run's title, could be deceived by a pull request run
+  under an older workflow. The merge is now named by a job, and forks are not
+  reused; a test that reproduces the deception failed before the fix. A second
+  review of the fix tried variants of it and found nothing blocking. Both also
+  led to a shorter limit on fetches, so that slow ones cannot use up the
+  selection job's five minutes.
+- Each of 24 safety conditions was removed in turn in a copy of the files, and
+  at least one test failed every time; the unmodified copy passed.
+- Read-only against the repository's own history, with the new selection code:
+  the documentation rule holds for the two documentation merges of 28 December.
+  Of the 20 most recent code merges, 17 had only documentation, or nothing,
+  merged between their pull request's last passed run and their queue entry.
+  That estimate uses the head of `master` when each run started. Earlier runs do
+  not name the merge they tested, so none of them can be reused.
+- A test merge stayed readable by its identity after its pull request had merged.
+- Pinned ruff and ty: nothing on the changed lines. The workflow file parses as
+  YAML; `actionlint` was not available.
+
 ## FX calculators name their numerical policy and only defined currencies (D648, `public/fx-numerical-policy` branch)
 
 Verified on 27 December 2026 on branch `public/fx-numerical-policy`, one commit

@@ -16,12 +16,15 @@ concurrency:
 
 jobs:
   impact:
-    name: Select impacted checks
+    # Names the commit this run tests. A pull request run is listed under its
+    # head, not its test merge, and the merge queue reads that merge from here
+    # (tools/ci_impact.py). A pull request's title or text cannot set it.
+    name: Select impacted checks for ${{ github.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Lets the job list this workflow's earlier runs, on every event. Only a
-    # master push is given the token to find verified pushes and merge-group commits.
-    # Nothing is written.
+    # master push and a queued merge are given the token to find the runs that
+    # already verified them. Nothing is written.
     permissions:
       contents: read
       actions: read
@@ -41,8 +44,8 @@ jobs:
       - name: Select conservative verification groups
         id: plan
         env:
-          # Empty unless this is a push, so pull request code never receives it.
-          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+          # Empty on a pull request, so its code receives it only once queued.
+          GH_TOKEN: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && github.token || '' }}
         run: python3 tools/ci_impact.py
 
   verification:

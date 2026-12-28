@@ -40,20 +40,24 @@ flowchart LR
     integration["16 integration groups"]
   end
   matrix --> checks["checks<br/>requires every job to succeed"]
-  checks --> publish["publish<br/>master: full gate or doc-only push"]
+  checks --> publish["publish<br/>master: verified runtime inputs"]
 ```
 
 1. **`impact`** runs [`ci_impact.py`](ci_impact.py) over the changed paths and
-   emits the list of groups. Manual runs get every group; `master` pushes get
-   every group unless every change since the last verified `master` push is
-   release-neutral documentation (which selects only `repository`).
+   emits the list of groups. Manual runs get every group. Queued merges and
+   `master` pushes get every group unless every change since the last verified
+   `master` push is release-neutral documentation (which selects only
+   `repository`). A queued merge does not repeat a group its pull request passed
+   on the same runtime inputs, and a push of the exact commit the merge queue
+   passed runs nothing again. See [CI impact selection](../docs/ci-impact.md).
 2. **`verification`** starts one job per selected group. Jobs do not share a
    checkout, build output, database or result, and one failing job does not
    cancel the others.
 3. **`checks`** is the single required status. It passes only if the impact job
-   and every matrix job succeeded.
-4. **`publish`** runs for a `master` push that passed either the complete gate
-   or a documentation-only `repository` run.
+   and every selected matrix job succeeded.
+4. **`publish`** runs for a `master` push whose runtime inputs passed the
+   complete gate: in its own run, in the merge queue, or in the last verified
+   push when only documentation changed since.
 
 The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
