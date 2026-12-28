@@ -1702,14 +1702,22 @@ class CheckAllTests(unittest.TestCase):
         self.assertNotIn('needs.impact.outputs.full', publish)
         self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/master'", publish)
 
-    def test_impact_selection_reads_runs_only_and_passes_its_token_only_on_a_master_push(self):
-        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-        impact = workflow.split('  impact:\n', 1)[1].split('  verification:\n', 1)[0]
-        self.assertIn('    permissions:\n      contents: read\n      actions: read\n', impact)
-        self.assertIn('      publish: ${{ steps.plan.outputs.publish }}\n', impact)
-        self.assertIn("          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}\n", impact)
-        self.assertEqual(impact.count('github.token'), 1)
-        self.assertNotIn('write', impact)
+    def test_impact_selection_only_reads_and_gives_pull_requests_no_token(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        impact = workflow.split("  impact:\n", 1)[1].split("  verification:\n", 1)[0]
+        self.assertIn(
+            "    permissions:\n      contents: read\n      actions: read\n", impact
+        )
+        self.assertIn("      publish: ${{ steps.plan.outputs.publish }}\n", impact)
+        # A master push and a queued merge look up the runs that verified them.
+        # Pull request code must never receive the token before it is queued.
+        self.assertIn(
+            "          GH_TOKEN: ${{ (github.event_name == 'push'"
+            " || github.event_name == 'merge_group') && github.token || '' }}\n",
+            impact,
+        )
+        self.assertEqual(impact.count("github.token"), 1)
+        self.assertNotIn("write", impact)
 
     def assert_managed_and_database_checks(
         self, flag: str, projects: tuple[str, ...], helper: str

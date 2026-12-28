@@ -2,8 +2,11 @@
 
 D405 keeps the complete local gate and selects conservative groups for pull
 requests. `tools/ci_impact.py` emits the selected matrix and full-gate indicator.
-Repository checks always run. Every manual dispatch remains full, and so does
-every master push except a verified documentation push, described below.
+Every manual dispatch remains full. So does every queued merge and master push,
+except where an earlier run already verified the same runtime inputs: see
+[queued merges](#queued-merges), [merge queue pushes](#merge-queue-pushes) and
+[verified documentation pushes](#verified-documentation-pushes). Repository
+checks always run, except on a push of the exact commit the merge queue passed.
 Application publication requires the selection's own admission and the existing
 publication enablement/environment controls.
 
@@ -29,7 +32,8 @@ event's reported base is not used as the comparison point: it stays at the
 common ancestor once the target moves on. Target changes since that ancestor are
 not selected again. They are subject to their own pull request's selection and
 to the gate of their master push, which is the full gate for anything but a
-[verified documentation push](#verified-documentation-pushes); a failed or
+[verified documentation push](#verified-documentation-pushes) or a
+[push the merge queue passed](#merge-queue-pushes); a failed or
 cancelled master gate is not detected again by later pull requests. Every selected check still runs against
 the merge result.
 
@@ -45,6 +49,50 @@ unexpected events select everything. NUL-delimited paths preserve
 unusual filenames; disabled rename detection includes old and new paths. Selection
 failure cannot pass the stable required aggregate check.
 
+## Queued merges
+
+A queued merge runs every group unless one of two rules applies (D405 as amended
+on 2026-12-28). Both start from every change since the last verified master
+push, found as for a [documentation push](#verified-documentation-pushes). A
+change queued below this one is not verified yet, so it is among those changes.
+
+1. **Documentation only.** When all of those changes are release-neutral, only
+   the repository group runs.
+2. **Already passed.** Otherwise a group is not repeated when the pull request's
+   own run passed it on a test merge that differs from the queued merge in
+   release-neutral paths only. The repository group and every group that run did
+   not pass still run. A `web/src/` change, for example, still runs the managed
+   checks, which its pull request does not select.
+
+The second rule uses the results GitHub recorded, not what the run reported
+about itself. A pull request run is listed under the pull request's head, not
+under the test merge it checked out, so the workflow names its selection job
+after that merge. The run's title is never read: a run of an older workflow,
+such as one against a stale branch, shows the pull request's own title there,
+and its author could write anything in it. The selection lists the successful
+runs of exactly the head that the queued merge brings in, counts a group only
+when each of its jobs succeeded in the latest attempt, fetches the test merge by
+its identity and compares it with the queued merge in local Git.
+
+A pull request from a fork is never reused and keeps the full gate in the queue.
+Its author controls the workflow of its earlier runs, and with it the package
+caches that a later run of the same pull request restores.
+
+The second rule does not apply when a change since the last verified push
+touches `.github/`, `tools/ci_impact.py` or `tools/check_all.py`: a change to
+the gate cannot vouch for itself. No verified push, no token, a refused,
+cut-short or unreadable answer, an incomplete job listing, a run whose jobs do
+not name exactly one merge, a test merge that cannot be fetched, another branch
+or another checkout runs every group, and none of them fails the job. A fetch
+unanswered for 20 seconds ends the comparison.
+
+A group that is not repeated ran in the pull request's environment, at the time
+of that run. A later change of the runner image, or a check that depends on the
+date, is not seen again before the merge.
+
+Neither rule has run in the merge queue yet. The change that adds them edits the
+gate, so it runs every group itself.
+
 ## Merge queue pushes
 
 A successful merge-group run of this workflow identifies the commit it verified.
@@ -52,7 +100,10 @@ When a subsequent master push names that exact commit, the impact job selects no
 verification matrix groups and admits publication without a second master gate.
 The listing is limited to successful `merge_group` runs of `ci.yml`; push
 events, failures, other repositories and other workflows do not qualify. Missing,
-unreadable or ambiguous listings remain conservative and run the full gate.
+unreadable or ambiguous listings remain conservative and run the full gate. The
+merge-group run completed what its [own selection](#queued-merges) required, so
+the full gate passed on the pushed commit's runtime inputs even where that run
+did not repeat every group.
 
 ## Verified documentation pushes
 
@@ -71,11 +122,12 @@ The last verified push is the first commit, among the thirty most recent
 successful pushes of this workflow to the default branch as the API lists them,
 that is in the pushed history and is not the head. An older commit listed first
 only widens the comparison. The impact job has `actions: read` on every event,
-but the workflow token reaches the selection step only on a master push. The
+but the workflow token reaches the selection step only on a master push and a
+queued merge, never on a pull request. The
 request follows no redirect, and each candidate is checked against local Git
-history. Such a run completed either
-the full gate or this same documentation selection, so every published head is
-the full gate's runtime inputs or differs from them in documentation only.
+history. Such a run completed the full gate or this same documentation
+selection, or pushed a commit the merge queue passed, so the full gate passed on
+every published head's runtime inputs.
 
 The comparison is from that commit to the pushed head, not from the push's
 `before`. A runtime push whose run was cancelled or failed therefore stays in the
@@ -133,7 +185,7 @@ complete local command order is unchanged.
 Local qualification covers disposable Git histories, union/unknown path selection,
 merge-result and stale-checkout handling, verified documentation pushes against a
 local stand-in for the runs listing (cut-short, malformed and redirected answers
-included), CLI outputs, partition command coverage,
+included), queued merges against the same stand-in with real test merges, CLI outputs, partition command coverage,
 shared checks executing once, fresh-build prerequisites and aggregate failure states.
 Workflow lint and deployment rendering are separate checks. Hosted qualification
 must complete on the published commit before claiming the changed matrix passed.
