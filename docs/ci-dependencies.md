@@ -236,13 +236,32 @@ the hosted round-trip.
 
 By 2026-12-10 that lock's `glibc` pins (`libc-bin`, `libc6` and `locales`
 `2.39-0ubuntu8.12`) had gone, and cold acquisition failed with HTTP 404 on
-`libc-bin`, the first of them in lock order. The current lock is the
+`libc-bin`, the first of them in lock order. That lock was the
 producer's unedited output for the same revision, produced that day from the
-pinned base image. It still has 56 packages: the three `glibc` packages moved
+pinned base image. It had 56 packages: the three `glibc` packages moved
 to `2.39-0ubuntu8.13` and `libicu74` moved from `74.2-1ubuntu3.2` to
 `74.2-1ubuntu3.3`. The other 52 entries are unchanged. Two independent uncached
 producer runs reproduced the lock, both bundles and the source-file manifest
 byte for byte, cold public acquisition passed and `test_ci_dependencies.py`
+passed. Offline installation was not exercised locally; the pull request's
+`Dependency cache qualification` workflow verifies it with the hosted
+round-trip. Those bundles were not published.
+
+By 2026-12-28 eleven of that lock's Ubuntu pins had gone: the three `glibc`
+packages, four `krb5` libraries (`libgssapi-krb5-2`, `libk5crypto3`,
+`libkrb5-3` and `libkrb5support0`) and four `perl` packages (`libperl5.38t64`,
+`perl`, `perl-base` and `perl-modules-5.38`). The `Dependency cache
+qualification` run of an unrelated workflow change failed with HTTP 404, while
+the verification matrix still passed from its cache. The current lock is the
+producer's unedited output for the same PostgreSQL revision
+(`19.0-2.pgdg24.04+1`), produced that day from the pinned base image. It still
+has 56 packages: `glibc` moved from `2.39-0ubuntu8.13` to `2.39-0ubuntu8.14`,
+`krb5` from `1.20.1-6ubuntu2.12` to `1.20.1-6ubuntu2.13` and `perl` from
+`5.38.2-3.2ubuntu0.7` to `5.38.2-3.2ubuntu0.9`. The other 45 entries, including
+the server, client and `libpq5`, are unchanged. Two independent uncached
+producer runs reproduced the lock, both bundles and the source-file manifest
+byte for byte, and the same signed archive receipts. Cold public acquisition, a
+warm verification with downloads prohibited and `test_ci_dependencies.py`
 passed. Offline installation was not exercised locally; the pull request's
 `Dependency cache qualification` workflow verifies it with the hosted
 round-trip. Those bundles were not published.
