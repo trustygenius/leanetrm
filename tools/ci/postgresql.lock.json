@@ -4,8 +4,8 @@
   "postgres_version": "19.0",
   "bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64.tar.gz",
-    "size": 53843467,
-    "sha256": "c944c6b24fbb0e92f4240f3ec1c6bdeff94e7ead6c8a1bc533a6c0fbba70282e"
+    "size": 53857139,
+    "sha256": "051d234b79fe8358956c3a0a1aa45155c71ec7d541dbeed8f7a24ab377112535"
   },
   "packages": [
     {
@@ -64,26 +64,26 @@
       "source_version": "2.39.3-9ubuntu6.7"
     },
     {
-      "file": "libc-bin_2.39-0ubuntu8.13_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc-bin_2.39-0ubuntu8.13_amd64.deb",
-      "size": 681618,
-      "sha256": "12b06e00f91375635149b5f6a20da4bb85da6f916a57128dbb429653764fb18b",
+      "file": "libc-bin_2.39-0ubuntu8.14_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc-bin_2.39-0ubuntu8.14_amd64.deb",
+      "size": 681732,
+      "sha256": "0e0338d2f768c6956f36de80d2687a78f383039aed87858460480026529e712b",
       "package": "libc-bin",
-      "version": "2.39-0ubuntu8.13",
+      "version": "2.39-0ubuntu8.14",
       "architecture": "amd64",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.13"
+      "source_version": "2.39-0ubuntu8.14"
     },
     {
-      "file": "libc6_2.39-0ubuntu8.13_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.13_amd64.deb",
-      "size": 3265412,
-      "sha256": "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f",
+      "file": "libc6_2.39-0ubuntu8.14_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.14_amd64.deb",
+      "size": 3267734,
+      "sha256": "d8a19cfaa7f524f8027ba84763c984c2ca1667cc73f22c8bf9b9f8160e1019b6",
       "package": "libc6",
-      "version": "2.39-0ubuntu8.13",
+      "version": "2.39-0ubuntu8.14",
       "architecture": "amd64",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.13"
+      "source_version": "2.39-0ubuntu8.14"
     },
     {
       "file": "libcryptsetup12_2_2.7.0-1ubuntu4.2_amd64.deb",
@@ -141,15 +141,15 @@
       "source_version": "1.23-5.1build1"
     },
     {
-      "file": "libgssapi-krb5-2_1.20.1-6ubuntu2.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.12_amd64.deb",
-      "size": 142820,
-      "sha256": "c55fd903e1906f38fc9ccf7ecc4f1f38c72a9a417ae2a4642cdcbfd53b3b7677",
+      "file": "libgssapi-krb5-2_1.20.1-6ubuntu2.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.13_amd64.deb",
+      "size": 142822,
+      "sha256": "5bb38941ee96cc3436a763375dfe68110fe82e22c7224c90c022a1e91d3bd70b",
       "package": "libgssapi-krb5-2",
-      "version": "1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
       "architecture": "amd64",
       "source": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12"
+      "source_version": "1.20.1-6ubuntu2.13"
     },
     {
       "file": "libicu74_74.2-1ubuntu3.3_amd64.deb",
@@ -185,15 +185,15 @@
       "source_version": "4.10000-1"
     },
     {
-      "file": "libk5crypto3_1.20.1-6ubuntu2.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.12_amd64.deb",
-      "size": 81932,
-      "sha256": "418e89e180a4869997c1e67c3a60c0288e47ff2c86da64a48acc6a2ae87a1622",
+      "file": "libk5crypto3_1.20.1-6ubuntu2.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.13_amd64.deb",
+      "size": 81952,
+      "sha256": "2abb8d4aefdb50dae8a0015ee982622e175532ccb02ea25ac8b966b6aadb0f4e",
       "package": "libk5crypto3",
-      "version": "1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
       "architecture": "amd64",
       "source": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12"
+      "source_version": "1.20.1-6ubuntu2.13"
     },
     {
       "file": "libkeyutils1_1.6.3-3build1_amd64.deb",
@@ -218,26 +218,26 @@
       "source_version": "31+20240202-2ubuntu7.2"
     },
     {
-      "file": "libkrb5-3_1.20.1-6ubuntu2.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.12_amd64.deb",
-      "size": 347734,
-      "sha256": "54b88e9bb6a98d6f4792948d6d87a1fdcfbcfef2b98498b59d71208c3cdf2c66",
+      "file": "libkrb5-3_1.20.1-6ubuntu2.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.13_amd64.deb",
+      "size": 347710,
+      "sha256": "cea3315c6ad2ccc23082884a023cf6163a37ff6181521754238d6af14d18ff38",
       "package": "libkrb5-3",
-      "version": "1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
       "architecture": "amd64",
       "source": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12"
+      "source_version": "1.20.1-6ubuntu2.13"
     },
     {
-      "file": "libkrb5support0_1.20.1-6ubuntu2.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.12_amd64.deb",
-      "size": 35984,
-      "sha256": "f13093e6ef78a4af392ae67106a329783b2703fa51b5b32d25f7ec335fc15f76",
+      "file": "libkrb5support0_1.20.1-6ubuntu2.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.13_amd64.deb",
+      "size": 36426,
+      "sha256": "1e5bf53c5190b1074fe447d8fa2a8f2fffb2e0b625d55faf8ea76e2fa99f005a",
       "package": "libkrb5support0",
-      "version": "1.20.1-6ubuntu2.12",
+      "version": "1.20.1-6ubuntu2.13",
       "architecture": "amd64",
       "source": "krb5",
-      "source_version": "1.20.1-6ubuntu2.12"
+      "source_version": "1.20.1-6ubuntu2.13"
     },
     {
       "file": "libldap2_2.6.10+dfsg-0ubuntu0.24.04.1_amd64.deb",
@@ -273,15 +273,15 @@
       "source_version": "2.0.18-1ubuntu0.24.04.1"
     },
     {
-      "file": "libperl5.38t64_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/libperl5.38t64_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "size": 4863750,
-      "sha256": "134f2d9341d97b8a3582df4d646f8da19d505aa75eb42e67cefb7570c42be7cc",
+      "file": "libperl5.38t64_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/libperl5.38t64_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "size": 4868890,
+      "sha256": "623cf9f96b1d1fe97462933f8cf5b09cf3a96f2f96615408fb96f047c4c497c3",
       "package": "libperl5.38t64",
-      "version": "5.38.2-3.2ubuntu0.7",
+      "version": "5.38.2-3.2ubuntu0.9",
       "architecture": "amd64",
       "source": "perl",
-      "source_version": "5.38.2-3.2ubuntu0.7"
+      "source_version": "5.38.2-3.2ubuntu0.9"
     },
     {
       "file": "libpq5_19.0-2.pgdg24.04+1_amd64.deb",
@@ -427,15 +427,15 @@
       "source_version": "1.1.39-0exp1ubuntu0.24.04.3"
     },
     {
-      "file": "locales_2.39-0ubuntu8.13_all.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/locales_2.39-0ubuntu8.13_all.deb",
-      "size": 4232344,
-      "sha256": "235236bc5c63de7e79a1ae940a808b3e3418ea631fb9ecbe8dab7358965e64aa",
+      "file": "locales_2.39-0ubuntu8.14_all.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/locales_2.39-0ubuntu8.14_all.deb",
+      "size": 4236846,
+      "sha256": "1afb4a9ad1686b93c757f3bb93377cb0b8269afdd2b66eb7bb6f1b7b11b805ed",
       "package": "locales",
-      "version": "2.39-0ubuntu8.13",
+      "version": "2.39-0ubuntu8.14",
       "architecture": "all",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.13"
+      "source_version": "2.39-0ubuntu8.14"
     },
     {
       "file": "mount_2.39.3-9ubuntu6.7_amd64.deb",
@@ -471,37 +471,37 @@
       "source_version": "3.0.13-0ubuntu3.18"
     },
     {
-      "file": "perl-base_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl-base_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "size": 1827882,
-      "sha256": "38045b6be63d521ab389b2fe619f0d22ad0582191605e6108a4c51b452090265",
+      "file": "perl-base_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl-base_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "size": 1829902,
+      "sha256": "ce5c683479917ff4b70b0b2f772820a80cbe4ac6860a84091d05a4cf5921eba7",
       "package": "perl-base",
-      "version": "5.38.2-3.2ubuntu0.7",
+      "version": "5.38.2-3.2ubuntu0.9",
       "architecture": "amd64",
       "source": "perl",
-      "source_version": "5.38.2-3.2ubuntu0.7"
+      "source_version": "5.38.2-3.2ubuntu0.9"
     },
     {
-      "file": "perl-modules-5.38_5.38.2-3.2ubuntu0.7_all.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl-modules-5.38_5.38.2-3.2ubuntu0.7_all.deb",
-      "size": 3109958,
-      "sha256": "8d2652aa897458aa2482be38d1d0fb26745e87450ab5b620b33180ab0078190c",
+      "file": "perl-modules-5.38_5.38.2-3.2ubuntu0.9_all.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl-modules-5.38_5.38.2-3.2ubuntu0.9_all.deb",
+      "size": 3110870,
+      "sha256": "7792f163446341a1769213b28bcc5208957fe9cba6989f7e701efe995f419a1e",
       "package": "perl-modules-5.38",
-      "version": "5.38.2-3.2ubuntu0.7",
+      "version": "5.38.2-3.2ubuntu0.9",
       "architecture": "all",
       "source": "perl",
-      "source_version": "5.38.2-3.2ubuntu0.7"
+      "source_version": "5.38.2-3.2ubuntu0.9"
     },
     {
-      "file": "perl_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl_5.38.2-3.2ubuntu0.7_amd64.deb",
-      "size": 231404,
-      "sha256": "5e95eaa0db06b3eb4c669c033a6a9347f47c2923c8fd1297c7d9c553c4f8d153",
+      "file": "perl_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/p/perl/perl_5.38.2-3.2ubuntu0.9_amd64.deb",
+      "size": 231450,
+      "sha256": "fac87010cabe4c2967fccc6498d49296407fde7a18ac5399696ee34f9f3d6fa4",
       "package": "perl",
-      "version": "5.38.2-3.2ubuntu0.7",
+      "version": "5.38.2-3.2ubuntu0.9",
       "architecture": "amd64",
       "source": "perl",
-      "source_version": "5.38.2-3.2ubuntu0.7"
+      "source_version": "5.38.2-3.2ubuntu0.9"
     },
     {
       "file": "postgresql-19_19.0-2.pgdg24.04+1_amd64.deb",
@@ -627,7 +627,7 @@
   ],
   "source_bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64-sources.tar.gz",
-    "size": 168129018,
-    "sha256": "8ab6ea937a3def96480f9a652665a5e5d7bb18613a89f8893a9eb7142622f5ab"
+    "size": 168150549,
+    "sha256": "7d0215cfe026920770b6381217f60f812922ed4ce5519ea3b16872345cdb2b92"
   }
 }
