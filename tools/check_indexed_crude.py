@@ -133,26 +133,60 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
     # still be valued. A correction after enqueue must not change that sample.
     mixed = PreviewClient(url)
     mixed.bootstrap()
-    mixed.call('profile', {'profile': 'trader'})
-    later = mixed.call('crude/book', {**body, 'operationId': str(uuid4()), 'deliveryFrom': '2021-01-20T00:00:00Z'})
-    workspace = mixed.call('workspace')
-    jan15, = [f for f in workspace['frames'] if f['id'] in workspace['initialFrameIds'] and f['at'].startswith('2021-01-15T08:')]
-    mixed.call('profile', {'profile': 'risk'})
-    scope = dict(context={**shared, 'snapshotId': jan15['id']}, bookIds=[body['bookId']], portfolioIds=[],
-                 tradeIds=[booked['tradeId'], later['tradeId']])
-    catalog = mixed.call('portfolio/risk/catalog', scope)
-    assert [(x['tradeId'], x['reason']) for x in catalog['excludedPositions']] == [(booked['tradeId'], 'crude_delivery_lifecycle')]
-    mixed.select_inputs(catalog['context'])
-    indexed_run = dict(**scope, pricingPolicy=catalog['pricingPolicy'], numericalPolicy=catalog['numericalPolicy'],
-                       convention=catalog['convention'], stress=[], bumps=[dict(
-                           factor=next(f['factor'] for f in catalog['factors'] if 'synthetic_crude_forward' in f['curves']),
-                           size='1', convention=catalog['bumpConvention'])])
-    indexed_run['context'] = dict(scope['context'], knowledgeMode='retained', contextId=catalog['context']['contextId'])
-    before = mixed.call('portfolio/risk', indexed_run)
-    remaining, = before['factors'][0]['positions']
-    assert remaining['tradeId'] == later['tradeId']
-    assert Fraction(remaining['values']['base']) == 1000 * (80 - 2 - Fraction(14 * 74 + 17 * 80, 31))
-    pending = mixed.call('portfolio/risk/jobs', dict(requestId=str(uuid4()), request=indexed_run))
+    mixed.call("profile", {"profile": "trader"})
+    later = mixed.call(
+        "crude/book",
+        {**body, "operationId": str(uuid4()), "deliveryFrom": "2021-01-20T00:00:00Z"},
+    )
+    workspace = mixed.call("workspace")
+    (jan15,) = [
+        f
+        for f in workspace["frames"]
+        if f["id"] in workspace["initialFrameIds"]
+        and f["at"].startswith("2021-01-15T08:")
+    ]
+    mixed.call("profile", {"profile": "risk"})
+    scope = {
+        "context": {**shared, "snapshotId": jan15["id"]},
+        "bookIds": [body["bookId"]],
+        "portfolioIds": [],
+        "tradeIds": [booked["tradeId"], later["tradeId"]],
+    }
+    catalog = mixed.call("portfolio/risk/catalog", scope)
+    assert [(x["tradeId"], x["reason"]) for x in catalog["excludedPositions"]] == [
+        (booked["tradeId"], "crude_delivery_lifecycle")
+    ]
+    mixed.select_inputs(catalog["context"])
+    indexed_run = {
+        **scope,
+        "pricingPolicy": catalog["pricingPolicy"],
+        "numericalPolicy": catalog["numericalPolicy"],
+        "convention": catalog["convention"],
+        "stress": [],
+        "bumps": [
+            {
+                "factor": next(
+                    f["factor"]
+                    for f in catalog["factors"]
+                    if "synthetic_crude_forward" in f["curves"]
+                ),
+                "size": "1",
+                "convention": catalog["bumpConvention"],
+            }
+        ],
+    }
+    indexed_run["context"] = dict(
+        scope["context"],
+        knowledgeMode="retained",
+        contextId=catalog["context"]["contextId"],
+    )
+    before = mixed.call("portfolio/risk", indexed_run)
+    (remaining,) = before["factors"][0]["positions"]
+    assert remaining["tradeId"] == later["tradeId"]
+    assert Fraction(remaining["values"]["base"]) == 1000 * (
+        80 - 2 - Fraction(14 * 74 + 17 * 80, 31)
+    )
+    pending = mixed.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': indexed_run})
     stale_request = {**provisional_request, 'operationId': str(uuid4()), 'context': {**operating, 'effectiveOn': '2021-02-01'},
                      'expectedVersion': read()['state']['version'], 'businessKey': 'synthetic_stale_final', 'effectiveAt': '2021-02-01T15:00:00Z',
                      'stage': 'final', 'dueAt': '2021-02-05T00:00:00Z'}
