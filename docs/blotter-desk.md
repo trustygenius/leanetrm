@@ -140,6 +140,11 @@ unvaluable position failed the whole Blotter read, for example with
   instead of failing the read. Examples are an expired constituent without a
   supported transition (`source_expired`) or a missing observation
   (`missing_observation`).
+- Crude delivery and LNG loading end contractual PV at the start instant.
+  Keep the held binding, booked quantity and unit. The same row and reason
+  appear in the position detail and the streamed workspace. The
+  [risk check](risk-engine.md#crude-and-lng-base-valuation) applies to the
+  unshocked close only.
 - Such a position stays in the table with a **Not valued** chip and the reason
   in plain words (for example "Contract expired · awaiting settlement"). Its
   value cells are blank, never zero.

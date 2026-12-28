@@ -4,6 +4,17 @@ import {readFileSync} from 'node:fs';
 import {tradingInstrumentTypes} from '../dist/trading-instrument-types.js';
 import {valuationReason,valuationNote,excludedPositions,valuationMeasure} from '../dist/valuation-status.js';
 
+test('a started physical position names the correct cutoff and keeps missing prices distinct',()=>{
+ assert.match(valuationReason('crude_delivery_lifecycle','physical_crude'),/Delivery has started/);
+ assert.match(valuationReason('lng_delivery_lifecycle','physical_lng'),/Loading has started/);
+ for(const product of ['physical_crude','physical_lng']){
+  for(const code of ['index_fixing_missing','source_expired','missing_observation'])
+   assert.match(valuationReason(code,product),/fixing|cutoff|price/);
+  const other=product==='physical_crude'?'lng_delivery_lifecycle':'crude_delivery_lifecycle';
+  assert.throws(()=>valuationReason(other,product),/unknown valuation status/);
+ }
+});
+
 test('a month-to-date cash-out with a transfer has a product-specific refusal label',()=>{
  assert.equal(valuationReason('gas_imbalance_transfer','physical_gas'),'Month-to-date cash-out cannot include accepted transfers');
  assert.throws(()=>valuationReason('gas_imbalance_transfer','financial_swap'),/unknown valuation status/);

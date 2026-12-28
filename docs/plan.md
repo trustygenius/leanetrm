@@ -1,5 +1,10 @@
 # Delivery plan and acceptance criteria
 
+Implemented on this branch · [Mixed crude and LNG books](risk-engine.md#crude-and-lng-base-valuation).
+The Blotter preserves unavailable holdings. Interactive and queued risk
+identify the same exclusions. Valuing the remaining contract, titled stock,
+unfixed claims and cash after delivery or loading starts remains open.
+
 Implemented on this branch — [Blotter queries](blotter-workbench.md#scope-and-personal-sidebar-views).
 Opening the page reads the directory and saved views. Reading positions starts
 with a query or a chosen saved view, including an optional browser preference

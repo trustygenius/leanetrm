@@ -1128,7 +1128,10 @@ def main():
             check_booked_program_schema(query)
         if args.physical_crude_check or args.physical_assistant_check:
             from crude_fixture import prepare as prepare_crude
-            reference,market,manifest=prepare_crude(reference,market,manifest,indexed=args.indexed_crude_check)
+            # Keep the January 15 08:00 forward live, then require a missing fixing at the 09:00 close.
+            check_started_crude=args.physical_crude_check and not (args.indexed_crude_check or args.crude_setup_check)
+            reference,market,manifest=prepare_crude(reference,market,manifest,indexed=args.indexed_crude_check,
+                fixing_at='2021-01-15T08:30:00Z' if check_started_crude or args.indexed_crude_check else '2020-12-31T12:00:00Z')
             if args.crude_setup_check or args.indexed_crude_check:
                 from crude_fixture import prepare_delivery
                 market,manifest=prepare_delivery(market,manifest)
@@ -1825,6 +1828,8 @@ def main():
                 from check_lng_cash_assistant import run_checks as check_lng_cash_assistant
                 check_lng_certified_cash(url,query,manifest,lng_receipt,run_worker=lng_risk_worker,
                     run_assistant=lambda booking:check_lng_cash_assistant(url,query,manifest,fake_provider,booking))
+                from check_started_physical import run_checks as check_started
+                check_started(url,query,manifest,lng_receipt,'lng',lng_risk_worker)
                 from check_lng_retained import run_checks as check_lng_retained
                 check_lng_retained(url,query,manifest,lng_receipt)
             elif args.physical_crude_check:
@@ -1871,6 +1876,9 @@ def main():
                     # Full-page recovery scenarios repeatedly reload facts and valuation for the accumulated fixture.
                     # Keep each action bounded separately from the complete booking, corrections and sales suite.
                     subprocess.run(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--indexed-crude' if args.indexed_crude_check else '--crude-setup' if args.crude_setup_check else '--physical-crude'],cwd=ROOT,env={**env,'OPENETRM_BROWSER_ACTION_WAIT_MS':'30000'},check=True,timeout=900)
+                if check_started_crude:
+                    from check_started_physical import run_checks as check_started
+                    check_started(url,query,manifest,crude_receipt,'crude',crude_risk_worker)
             elif args.physical_assistant_check:
                 from check_physical_assistant import run_checks as check_physical_assistant
                 physical_assistant=check_physical_assistant(url,query,manifest,fake_provider,gas_demo_fixture,dotnet,app_env,temporary)

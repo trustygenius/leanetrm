@@ -440,6 +440,11 @@ linked guide defines the supported contract and limits.
 
 ### Crude, LNG and delivery workspaces
 
+- **Mixed books.** Once crude delivery or LNG loading starts, the Blotter keeps
+  the trade and explains why its contractual PV is unavailable. Valued positions
+  remain visible. [Portfolio risk](docs/risk-engine.md#crude-and-lng-base-valuation)
+  lists exclusions in setup, immediate reports and queued results.
+
 - **Physical crude:** fixed standard-volume booking, contractual pre-delivery PV
   and interactive/queued risk, plus bounded receipts, title transfer, inventory-lot
   allocation to sales, purchase invoices/payments, dispatch-backed sales

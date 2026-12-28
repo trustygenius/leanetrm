@@ -17,20 +17,21 @@ static class ValuationStatus
     // Qualifies actual base valuations in blocks; the caller owns their exact
     // market context and resolves a position-specific failure to a held binding.
     internal static async Task<ImmutableArray<(T Position,string Reason)>> Qualify<T>(ImmutableArray<T> positions,
-        Func<ImmutableArray<T>,Task> value,CancellationToken ct)
+        Func<ImmutableArray<T>,Task> value,CancellationToken ct,Func<string,bool>? excludable=null)
     {
         ct.ThrowIfCancellationRequested();
         if(positions.IsEmpty)return [];
+        excludable ??= PositionSpecific;
         MarketDataException original;
         try{await value(positions);return [];}
-        catch(MarketDataException error)when(PositionSpecific(error)){original=error;}
+        catch(MarketDataException error)when(excludable(error.Code)){original=error;}
         var excluded=ImmutableArray.CreateBuilder<(T Position,string Reason)>();
         var kept=ImmutableArray.CreateBuilder<T>();
         async Task Isolate(ImmutableArray<T> block)
         {
             ct.ThrowIfCancellationRequested();
             try{await value(block);kept.AddRange(block);}
-            catch(MarketDataException error)when(PositionSpecific(error))
+            catch(MarketDataException error)when(excludable(error.Code))
             {
                 if(block.Length==1){excluded.Add((block[0],error.Code));return;}
                 var half=block.Length/2;

@@ -8,18 +8,10 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
 
-internal sealed record LngPortfolioInput(PreviewData Data, InputFrame Frame, MarketSnapshot Snapshot,
-    ValuationPortfolio Portfolio, ImmutableArray<PortfolioPositionEvidence> Evidence)
-{
-    internal ImmutableArray<SchedulePriceTerm> ActivePrices => [..Portfolio.Instruments.SelectMany(i=>i switch{
-        RetainedLngInstrument legacy=>legacy.ActivePrices,RetainedCertifiedLngInstrument certified=>certified.ActivePrices,
-        _=>throw new MarketDataException("lng_membership","Retain an admitted LNG instrument.")}).Distinct()];
-}
-
 // Authorized retained programs enter the same portfolio/scenario engine as financial holdings.
 internal static class LngPortfolio
 {
-    internal static async Task<ImmutableArray<LngPortfolioInput>> Prepare(NpgsqlConnection connection,
+    internal static async Task<ImmutableArray<PhysicalPortfolioInput>> Prepare(NpgsqlConnection connection,
         PreviewDatabase database, InputFrame frame, ImmutableArray<LngPosition> positions,
         ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
     {
@@ -27,7 +19,7 @@ internal static class LngPortfolio
             throw Invalid("Select explicit positions and source frames under one certified calculation context.");
         if (positions.IsEmpty) return [];
         var context = PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection, contextId, ct)).Context);
-        var result = ImmutableArray.CreateBuilder<LngPortfolioInput>();
+        var result = ImmutableArray.CreateBuilder<PhysicalPortfolioInput>();
         var store = new PhysicalLngStore(database);
         var retained = new RetainedScheduleStore(database);
         foreach (var group in positions.GroupBy(p => p.Definition).OrderBy(g => g.Key))
@@ -74,29 +66,19 @@ internal static class LngPortfolio
             }
             var portfolio = ValuationPortfolio.FromTrades(trades.ToImmutable(), new(ValuationMeasure.PresentValue,
                 ImmutableDictionary<Guid, FuturesMarketBinding>.Empty, new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted)));
-            result.Add(new(source.Data, source.Frame, snapshot, portfolio, evidence.ToImmutable()));
+            result.Add(new(source.Data, source.Frame, snapshot, portfolio, evidence.ToImmutable(), context,
+                static i => i switch
+                {
+                    RetainedLngInstrument legacy => legacy.ActivePrices,
+                    RetainedCertifiedLngInstrument certified => certified.ActivePrices,
+                    _ => throw new MarketDataException("lng_membership", "Retain an admitted LNG instrument.")
+                }, Excludable));
         }
         return result.ToImmutable();
     }
 
-    internal static async Task<ImmutableDictionary<Guid, ExactMoney>> Values(NpgsqlConnection connection,
-        PreviewDatabase database, InputFrame frame, ImmutableArray<LngPosition> positions, CancellationToken ct)
-    {
-        var groups = await Prepare(connection, database, frame, positions, [], false, ct);
-        var values = ImmutableDictionary.CreateBuilder<Guid, ExactMoney>();
-        if (groups.IsEmpty) return values.ToImmutable();
-        var context = PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection, frame.ContextId!.Value, ct)).Context);
-        foreach (var group in groups)
-        {
-            var dependencies = group.Portfolio.Declare(group.Snapshot).SelectMany(c => c.Dependencies).Distinct().ToImmutableArray();
-            var market = await CustomCurves.PrepareMarket(connection, database, group.Data, group.Frame, group.Snapshot,
-                context, group.Portfolio.Instruments, dependencies, CustomCurves.MarketPreparation.ValuationDependencies, ct, activePrices: group.ActivePrices);
-            var prepared = RiskEngine.PrepareConnected(market.Valuation, market.Bindings, [group.Portfolio], market.Authority, ct);
-            var run = RiskEngine.CalculateExact(prepared, [], RiskEngine.ExactNumericalPolicy, ct, RiskDetail.Holdings);
-            foreach (var value in run.Groups.Single().BasePositions) values.Add(value.BindingId, value.Value);
-        }
-        return values.ToImmutable();
-    }
+    internal static bool Excludable(string reason) =>
+        reason == "lng_delivery_lifecycle" || PhysicalPortfolioInput.MissingPrice(reason);
 
     private static MarketDataException Invalid(string message) => new("lng_market_context", message);
 }
