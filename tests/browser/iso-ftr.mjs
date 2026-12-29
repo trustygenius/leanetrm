@@ -83,9 +83,69 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await closeNewTrade({click,evaluate,wait});
 
   // 3. Markets -> ISO LMPs & auctions -> Award intake & Account funding tabs (trader)
+  // Keep the live source and context, but return a one-row window of a two-interval series.
+  await evaluate(`(()=>{
+    const original=window.fetch;
+    window.restoreIntervals=()=>{window.fetch=original;};
+    window.intervalPages=[];
+    window.fetch=async(input,init)=>{
+      const url=new URL(String(input),location.href);
+      if(url.pathname!=='/api/iso/lmp/prices')return original(input,init);
+      const offset=Number(url.searchParams.get('offset'));
+      window.intervalPages.push([url.searchParams.get('sourceId'),url.searchParams.get('snapshotId'),offset,url.searchParams.get('fromUtc')]);
+      url.searchParams.delete('fromUtc');
+      url.searchParams.set('offset','0');
+      const response=await original(url.pathname+url.search,init);
+      if(!response.ok)return response;
+      const page=await response.json();
+      const first=page.rows[0];
+      if(!first)throw Error('Expected a fixture interval');
+      const rows=offset===0?[first]:[{...first,startsAtUtc:'2026-07-06T13:00:00Z',endsAtUtc:'2026-07-06T14:00:00Z',providerRevision:321}];
+      if(window.deferIntervals){
+        window.deferIntervals=false;
+        await new Promise(resolve=>{window.releaseIntervals=resolve;});
+      }
+      const total=window.longSeries?105120:2;
+      return Response.json({...page,offset,limit:1,rows,total,hasMore:offset+1<total});
+    };
+  })()`);
+
   await click('#nav-iso-auctions');
   await wait("!document.querySelector('#iso-auctions-page').hidden&&!!document.querySelector('[data-iso-tab=\"awards\"]')&&"+idle,20000);
 
+  await check('an interval series offers the next window with the first range visible',
+    "!!document.querySelector('#iso-lmp-next:not(:disabled)')&&document.querySelector('#iso-lmp-previous')?.disabled&&document.querySelector('#iso-auctions-page').innerText.includes('1–1 of 2')",
+    "window.intervalPages");
+  await click('#iso-lmp-next');
+  await wait("document.querySelector('[data-iso-table=lmp-rows]')?.innerText.includes('321')");
+  await check('the last interval keeps the source and close, and allows going back',
+    "document.querySelector('#iso-lmp-next').disabled&&!document.querySelector('#iso-lmp-previous').disabled&&window.intervalPages[1][2]===1&&window.intervalPages[0].slice(0,2).join()===window.intervalPages[1].slice(0,2).join()");
+  await click('#iso-lmp-previous');
+  await wait("window.intervalPages.length===3&&document.querySelector('#iso-lmp-previous')?.disabled");
+  await check('returning to the first interval discards the later rows',
+    "window.intervalPages[2][2]===0&&!document.querySelector('[data-iso-table=lmp-rows]').innerText.includes('321')");
+  await evaluate('window.longSeries=true');
+  await click('#iso-lmp-next');
+  await wait("document.querySelector('#iso-auctions-page').innerText.includes('of 105120')");
+  await check('long series offer a date boundary instead of an invalid last offset',
+    "document.querySelector('#iso-lmp-last').disabled&&!document.querySelector('#iso-lmp-from').disabled");
+  await set('#iso-lmp-from','2026-07-06');
+  await click('#iso-lmp-apply');
+  await wait("window.intervalPages.length===5&&document.querySelector('#iso-lmp-previous')?.disabled");
+  await click('#iso-lmp-next');
+  await wait("window.intervalPages.length===6&&!document.querySelector('#iso-lmp-previous')?.disabled");
+  await check('the UTC start resets the window and follows subsequent requests',
+    "window.intervalPages.slice(-2).every((p,i)=>p[2]===i&&p[3]==='2026-07-06T00:00:00Z')");
+  await evaluate('window.deferIntervals=true');
+  await click('#iso-lmp-next');
+  await wait("!!window.releaseIntervals");
+  await click('#nav-futures');await wait(idle);
+  await click('#nav-iso-auctions');
+  await wait("window.intervalPages.length===8&&document.querySelector('#iso-lmp-previous')?.disabled&&"+idle);
+  await evaluate('window.releaseIntervals();new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))');
+  await check('a late interval response cannot replace a reopened page',
+    "document.querySelector('#iso-auctions-page').innerText.includes('1–1 of 105120')");
+  await evaluate('window.restoreIntervals()');
   await click('[data-iso-tab="awards"]');
   await wait("document.querySelector('#iso-auctions-page').textContent.includes('PJM-ACCT-01')&&document.querySelector('#iso-auctions-page').textContent.includes('ERCOT-AWD-001')&&"+idle,20000);
   await check('Award intake tab renders ISO participant accounts, mappings, and staged auction awards in DataGrid',

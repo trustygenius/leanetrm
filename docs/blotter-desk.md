@@ -325,12 +325,20 @@ in the panel, as today.
 
 Decided by the owner:
 
+- A completed calculation opens **Full risk report and graphics** above the
+  dock, even when Summary is closed. A report requested from one position
+  opens for that trade only and leaves a wider position grid unchanged.
+  Collapse the report to give the panes
+  their space back. Redrawing the same result preserves that choice.
 - A **run bar** above the summary states what ran: preset, number of shocked
   factors, sizes and units, close, knowledge mode and time. It has **Edit
   shocks**, **Export** and **Clear**. A queued run shows its job state there.
 - The positions table gets a **Values | Risk** lens. Risk shows each position's
   shock (size and unit), up change, down change (with small diverging bars) and
-  delta with its unit. Gamma is in the panel.
+  delta with its unit. Gamma is in the panel. When a holding has separate
+  risk components, the desk offers Values and Ladder. The full report
+  shows the separate contributions. The desk keeps the position chart
+  and omits the single-position Risk lens and largest move for that run.
 - A position moved by more than one shocked factor shows **n shocks**, and the
   panel lists each factor's result. The table never sums across factors.
 - Changing the close, context or book scope clears the run with a note, as the

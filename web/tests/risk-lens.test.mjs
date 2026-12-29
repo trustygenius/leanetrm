@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {changeChart,changeScales,gapsText,largestMove,lensCells,madeHere,noMoveText,positionKey,positionMoves,runBar,runExclusions,runGaps,runSummary,shockCount,shocksText,tileWords,unmovedNote} from '../dist/risk-lens.js';
+import {changeChart,changeScales,componentParents,reportPlacement,gapsText,largestMove,lensCells,madeHere,noMoveText,positionKey,positionMoves,runBar,runExclusions,runGaps,runSummary,shockCount,shocksText,tileWords,unmovedNote} from '../dist/risk-lens.js';
 
 // Synthetic reports as a portfolio risk run states them: each factor lists every holding it was run over, an unaffected one with
 // unchanged values, and the run lists the positions its close cannot value.
@@ -163,6 +163,19 @@ test('a run is drawn only against a read of its own close, context and books: an
  const here={contextId:'x1',asOf:at,snapshotId:'s1',bookIds:['b2','b1'],portfolioIds:[]};
  const close=snapshotId=>({...report([]),snapshotId});
  const made=o=>run({scope:{bookIds:['b1','b2'],portfolioIds:[]},parts:[{report:close('s1'),unknown:false},{report:close('s1'),unknown:false}],...o});
+ const selected=made({scope:{bookIds:here.bookIds,portfolioIds:[],tradeIds:['t1']},parts:[{report:{...close('s1'),tradeIds:['t1']}}]}),rows=[{tradeId:'t1'},{tradeId:'t2'}];
+ assert.equal(madeHere(selected,here),false,'an individual report cannot fill a broader inline grid');
+ assert.equal(reportPlacement(made({}),here,undefined,rows),'grid');
+ assert.equal(reportPlacement(selected,here,'t1',rows),'selection');
+ assert.equal(reportPlacement(selected,{...here,tradeIds:['t1','t2']},'t1',rows),'selection');
+ assert.equal(reportPlacement(selected,here,'t1',[]),'elsewhere');
+ assert.equal(reportPlacement(selected,here,'t2',rows),'elsewhere');
+ assert.equal(reportPlacement(selected,here,undefined,rows),'elsewhere');
+ assert.equal(reportPlacement(selected,{...here,contextId:'changed'},'t1',rows),'elsewhere');
+ assert.equal(reportPlacement(made({}),here,'t1',rows),'elsewhere');
+ assert.equal(reportPlacement(made({retained:true}),here,'t1',rows),'grid','a setup edit cannot relabel a matching saved run');
+ assert.equal(madeHere(made({parts:[{report:{...close('s1'),tradeIds:['t1']}}]}),here),false,'a narrower part');
+ assert.equal(madeHere(made({parts:[{report:{...close('s1'),context:{contextId:'x2'}}}]}),here),false,'a part from a different context');
  assert.equal(madeHere(made({}),here),true,'the same books in another order are the same books');
  assert.equal(madeHere(made({parts:[{report:close('s1'),unknown:false},{report:close('s2'),unknown:false}]}),here),false,'a part made at another close of the date and context');
  assert.equal(madeHere(made({asOf:'2020-12-17T21:00:00Z'}),here),false,'another close time');
@@ -258,4 +271,39 @@ test('a risk run repeats the server settlement-basis label and refuses missing p
  assert.deepEqual(runBar(run({parts:[{report:part},{report:structuredClone(part)}]}),options).notes,[{kind:'note',text:'Curve risk with unmodelled basis to selected_index'}]);
  const incomplete={...part};delete incomplete.projectionPolicies;
  assert.throws(()=>runBar(run({parts:[{report:incomplete}]}),options),/projection policies/);
+});
+
+test('a holding can own several distinct pinned risk bindings, including unmoved ones, across every part',()=>{
+ const direct=holding(2,values('3','-3'),{revision:1,definitionRevisionId:'d',instrumentId:'i2'});
+ const child=bindingId=>holding(1,values('0','0'),{revision:2,definitionRevisionId:'d',bindingId,valuationId:'v'+bindingId,instrumentId:'b1',instrumentType:'service'});
+ const positions=[child('fee'),child('delivery'),direct];
+ const held=[{...positions[0],revision:'2',bindingId:'b1',currencyReference:usd},{...direct,revision:'1'}];
+ const part=id=>({...report([factor(id,gas,'1',structuredClone(positions))],[]),inputs:{positions:structuredClone(positions)}});
+ const verify=(parts,rows=held)=>componentParents(rows,parts,lensCells(parts));
+ const parts=[part('first'),part('second')];parts[1].inputs.positions.reverse();
+ const badCurrency=part('currency');badCurrency.factors[0].positions[0].values.currencyReference=eur;
+ assert.throws(()=>verify([badCurrency]),/match/);
+ const badMeasure=part('measure');badMeasure.inputs.positions[0].measure=badMeasure.factors[0].positions[0].measure='other';
+ assert.throws(()=>verify([badMeasure]),/match/);
+ const mixed=part('mixed'),input=mixed.inputs.positions[0],row=mixed.factors[0].positions[0];
+ input.bindingId=row.bindingId='b1';
+ assert.deepEqual(verify([mixed]),new Map([[positionKey(positions[1]),key(1)]]));
+ const missing=structuredClone(mixed);missing.factors[0].positions.splice(1,1);
+ assert.throws(()=>verify([missing]),/match/);
+ input.instrumentId='foreign';assert.throws(()=>verify([mixed]),/match/);
+ assert.deepEqual(verify(parts),new Map(positions.slice(0,2).map(p=>[positionKey(p),key(1)])));
+ assert.equal(verify([report([factor('one',gas,'1',[direct])],[])],[held[1]]).size,0);
+ for(const edit of [
+   r=>delete r.inputs,r=>r.inputs.positions.pop(),r=>r.inputs.positions.push(r.inputs.positions[0]),
+   r=>r.factors[0].positions.shift(),r=>r.factors[0].positions.push(r.factors[0].positions[0]),
+   r=>r.factors[0].positions[0].measure='other',r=>r.factors[0].positions[0].bookId='other',
+   r=>r.factors[0].positions[0].tradeId='other',r=>r.factors[0].positions[0].valuationId='other',
+   ...['revision','instrumentType','bookId','instrumentId','tradeId','definitionRevisionId'].map(k=>r=>r.inputs.positions[0][k]='other'),
+   r=>{r.inputs.positions.shift();r.factors[0].positions.shift();},
+   r=>{r.inputs.positions[0].bindingId='b1';r.factors[0].positions[0].bindingId='b1';}
+ ]){
+   const other=part('other');edit(other);assert.throws(()=>verify([part('first'),other]),/match/);
+ }
+ assert.throws(()=>verify(parts,[...held,held[0]]),/match/);
+ assert.throws(()=>verify(parts,[{...held[0],instrumentId:'different'},held[1]]),/match/);
 });

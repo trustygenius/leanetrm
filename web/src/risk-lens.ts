@@ -45,6 +45,57 @@ export function lensCells(reports:readonly RiskReport[]):Map<string,LensCell>{
   return cells;
 }
 
+/**
+ * One displayed instrument may have several independently priced bindings. Resolve only from the
+ * retained inputs, never by trade alone. A binding may itself use the parent instrument's key.
+ * Check each factor separately so one complete part cannot mask a missing row.
+ */
+export function componentParents(holdings:readonly import('./desk-model.js').Holding[],reports:readonly RiskReport[],cells:ReadonlyMap<string,LensCell>){
+  const held=new Map(holdings.map(h=>[positionKey(h),h])),parents=new Map<string,string>();
+  const mismatch=()=>Error('The risk bindings do not match this Blotter read. Check the captured positions and run again.');
+  if(held.size!==holdings.length)throw mismatch();
+  if([...cells.keys()].every(key=>held.has(key))&&reports.every(r=>!r.inputs?.positions.some(p=>!held.has(positionKey(p)))))return parents;
+  let membership:string|undefined;
+  for(const report of reports){
+    const inputs=report.inputs?.positions;
+    if(!inputs||inputs.length!==cells.size)throw mismatch();
+    const pinned=new Map(inputs.map(p=>[positionKey(p),p]));
+    if(pinned.size!==inputs.length)throw mismatch();
+    const ids=JSON.stringify(inputs.map(p=>JSON.stringify([p.tradeId,p.bindingId,p.instrumentId,p.revision,p.definitionRevisionId,
+      p.bookId,p.instrumentType,p.valuationId,p.measure,p.tradeReference,p.instrumentReference])).sort());
+    if(membership!==undefined&&membership!==ids)throw mismatch();
+    membership=ids;
+    const grouped=new Set<string>();
+    for(const [key,p] of pinned)if(!held.has(key)){
+      if(!p.instrumentId)throw mismatch();
+      const parent=positionKey({tradeId:p.tradeId,bindingId:p.instrumentId});
+      parents.set(key,parent);grouped.add(parent);
+    }
+    for(const [key,p] of pinned){
+      if(!cells.has(key))throw mismatch();
+      const direct=held.get(key);
+      if(direct&&!grouped.has(key)){if(direct.bookId!==p.bookId||direct.instrumentType!==p.instrumentType)throw mismatch();continue;}
+      if(!p.instrumentId||!p.bindingId||!p.valuationId||!p.definitionRevisionId||!Number.isInteger(p.revision))throw mismatch();
+      const h=held.get(parents.get(key)??key);
+      if(!h||h.bindingId!==p.instrumentId||h.instrumentId!==p.instrumentId||h.bookId!==p.bookId||h.instrumentType!==p.instrumentType||
+        h.revision!==String(p.revision)||h.definitionRevisionId!==p.definitionRevisionId||h.tradeReference!==p.tradeReference||
+        h.instrumentReference!==p.instrumentReference||!p.measure||h.measure!==undefined&&p.measure!==h.measure)throw mismatch();
+    }
+    for(const factor of sensitivityFactors(report)){
+      const remaining=new Set(pinned.keys());
+      for(const row of factor.positions){
+        const key=positionKey(row),p=pinned.get(key);
+        const parent=parents.get(key)??key;
+        if(grouped.has(parent)&&(!row.values.currencyReference||canonical(row.values.currencyReference)!==canonical(held.get(parent)?.currencyReference)))throw mismatch();
+        if(!p||!remaining.delete(key)||row.bookId!==p.bookId||row.measure!==p.measure||row.instrumentType!==p.instrumentType||
+          row.valuationId!==p.valuationId||row.tradeReference!==p.tradeReference||row.instrumentReference!==p.instrumentReference)throw mismatch();
+      }
+      if(remaining.size)throw mismatch();
+    }
+  }
+  return parents;
+}
+
 /** A move: one shock's change of a position, up or down, as the run states it. */
 export type Move={positionKey:string;tradeReference:string;change:string;direction:'up'|'down';shock:LensShock};
 const magnitude=(value:string)=>value.replace(/^-/,'');
@@ -89,7 +140,15 @@ const sameIds=(a:readonly string[],b:readonly string[])=>{const x=[...a].sort(by
  */
 export function madeHere(run:RunView,read:ReadPlace):boolean{
   return run.context?.contextId===read.contextId&&run.asOf===read.asOf&&run.scope!==undefined&&sameIds(run.scope.bookIds,read.bookIds)
-    &&sameIds(run.scope.portfolioIds,read.portfolioIds)&&sameTradeSelection(run.scope.tradeIds,read.tradeIds)&&run.parts.every(p=>!p.report||p.report.snapshotId===read.snapshotId);
+    &&sameIds(run.scope.portfolioIds,read.portfolioIds)&&sameTradeSelection(run.scope.tradeIds,read.tradeIds)&&run.parts.every(p=>!p.report||
+      p.report.snapshotId===read.snapshotId&&p.report.context?.contextId===read.contextId&&sameTradeSelection(p.report.tradeIds,read.tradeIds));
+}
+
+/** The full report can cover the one held trade explicitly chosen from a wider grid. */
+export function reportPlacement(run:RunView,read:ReadPlace,selected:string|undefined,rows:readonly {tradeId:string}[]){
+  if(run.retained||selected===undefined)return madeHere(run,read)?'grid':'elsewhere';
+  if(!rows.some(h=>h.tradeId===selected)||read.tradeIds&&!read.tradeIds.includes(selected)||!madeHere(run,{...read,tradeIds:[selected]}))return 'elsewhere';
+  return madeHere(run,read)?'grid':'selection';
 }
 
 /** A part of a run that returned no results, once none of its parts is under way, and why, in the words the desk states it with. */

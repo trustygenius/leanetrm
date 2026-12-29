@@ -44,6 +44,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('returning to the validated Blotter cache restarts display without waiting for the stale response',"!!document.querySelector('#desk-risk-full-results .parametric-stat')&&!document.querySelector('#desk-risk-full-results').textContent.includes('Preparing risk report display')");
  const native=await evaluate("document.querySelector('#desk-risk-full-results select[aria-label=\"Monte Carlo native measure\"]').options.length>1?'1':'0'");
  await set('#desk-risk-full-results select[aria-label="Monte Carlo native measure"]',native);await wait(idle);
+ await check('each native measure retains its own visible VaR and ES when selecting detail',`(()=>{
+  const root=document.querySelector('#desk-risk-full-results'),picker=root.querySelector('select[aria-label="Monte Carlo native measure"]');
+  const rows=[...root.querySelectorAll('.native-risk-totals tbody tr')];
+  if(picker.options.length===1)return !rows.length;
+  return rows.length===picker.options.length&&rows.every((row,i)=>row.checkVisibility()&&row.cells[0].textContent+' · '+row.cells[1].textContent===picker.options[i].textContent)
+   &&[...root.querySelectorAll('.parametric-stat strong')].slice(0,2).every((el,i)=>rows[picker.selectedIndex].cells[i+2].querySelector('span').title===el.title);
+ })()`);
  await check('Blotter shares PCA qualification widgets and backend-formatted monetary diagnostics',"(()=>{const host=document.querySelector('#desk-risk-full-results'),t=host.textContent,table=[...host.querySelectorAll('table')].find(t=>[...t.querySelectorAll('th')].some(h=>h.textContent==='Maximum path error')),cells=[...table.querySelectorAll('tbody span[title]')];return cells.length>0&&t.includes('PCA and hybrid qualification')&&t.includes('Simulation path')&&cells.every(n=>/^-?[0-9][0-9,]*\\.[0-9]{3}$/.test(n.textContent));})()", "[...document.querySelectorAll('#desk-risk-full-results table')].filter(t=>t.textContent.includes('Maximum path error')).map(t=>[...t.querySelectorAll('span[title]')].map(n=>({raw:n.title.slice(0,60),text:n.textContent.slice(0,60)})))");
 
 

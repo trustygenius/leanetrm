@@ -2622,6 +2622,13 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .risk-report-paging{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0;font-size:12px;color:var(--text-3)}
 .risk-report-library>summary,.risk-full-report>summary,#risk-workspace-editor>summary{font-weight:600;cursor:pointer;padding:4px 0}
 .risk-report-library .card-heading{margin-top:12px}.risk-full-report{margin:10px 0}
+/* Keep results reachable independently of the dock, with the collapse control always in view. */
+#desk-risk-full{max-height:76dvh;overflow:auto;overscroll-behavior:contain;margin:0 0 8px;padding:0 16px;border-color:var(--accent)}
+#desk-risk-full>summary{position:sticky;top:0;z-index:3;padding:10px 0;background:var(--surface);color:var(--accent)}
+#desk-risk-full[open]>summary{border-bottom:1px solid var(--border);margin-bottom:12px}
+#desk-risk-full-results{padding-bottom:12px;overflow-wrap:anywhere}
+#futures-page[data-entry] #desk-risk-full{display:none}
+@media(min-width:481px){#desk-risk-full{max-height:74%}}
 .risk-report-link{display:inline-block;margin:8px 0;font-size:13px}
 @media(max-width:700px){.risk-workspace-scope{grid-template-columns:1fr}.risk-workspace-heading .card-heading{display:block}.risk-workspace-heading .actions{justify-content:flex-start;margin-top:12px}.risk-result-controls label{flex-wrap:wrap;width:100%}.risk-result-controls select{width:100%}.risk-results{padding:14px}}
 .risk-result-chart .chart-toolbar>span{display:grid;gap:4px}

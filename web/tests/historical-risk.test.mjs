@@ -4,6 +4,27 @@ import {validateHistorical,historicalCharts} from '../dist/historical-risk.js';
 import {chartOptions} from '../dist/chart-view.js';
 import {historicalReport} from './historical-fixture.mjs';
 const currency={revision:{catalogId:'reference',revisionId:'version'},code:'usd'};
+test('every measure and currency has a separate VaR and ES even if the initial result is zero',async()=>{
+ const {nativeRiskRows}=await import('../dist/native-risk-totals.js');
+ const other={...currency,code:'eur'};
+ const results=[{measure:'a',currency,valueAtRisk:'0',expectedShortfall:'0'},
+  {measure:'b',currency,valueAtRisk:'1/3',expectedShortfall:'4.25'},
+  {measure:'b',currency:other,valueAtRisk:'-2',expectedShortfall:'-1'}];
+ const labels=[{measure:'b',measureLabel:'Second',currency:'EUR',currencyReference:other},
+  {measure:'a',measureLabel:'First',currency:'USD',currencyReference:currency},
+  {measure:'b',measureLabel:'Second',currency:'USD',currencyReference:currency}];
+ const rows=nativeRiskRows(results,labels);
+ assert.deepEqual(rows.map(r=>[r.measureLabel,r.currency,r.valueAtRisk,r.expectedShortfall]),
+  [['First','USD','0','0'],['Second','USD','1/3','4.25'],['Second','EUR','-2','-1']]);
+ const revised={code:currency.code,revision:{...currency.revision,revisionId:'new'}};
+ const reordered={code:currency.code,revision:currency.revision};
+ const distinct=nativeRiskRows([...results,{...results[0],currency:revised}],
+  [labels[0],{...labels[1],currencyReference:reordered},labels[2],{...labels[1],currencyReference:revised}]);
+ assert.notEqual(distinct[0].currency,distinct.at(-1).currency);
+ assert.equal(distinct[0].currency,distinct[1].currency);
+ assert.throws(()=>nativeRiskRows(results,labels.slice(1)),/measure/);
+ assert.throws(()=>nativeRiskRows(results,[...labels,labels[0]]),/measure/);
+});
 test('historical graphics preserve backend histogram, loss, VaR/ES and allocation values',()=>{
  const r=historicalReport(),view=validateHistorical(r,r.historical.request),charts=historicalCharts(view,0,'valueAtRisk');
  assert.ok(charts.some(c=>c.title.includes('distribution')));assert.ok(charts.some(c=>c.title.includes('allocation')));

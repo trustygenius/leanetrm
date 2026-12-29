@@ -289,7 +289,10 @@ A saved code with no current matches stays selected until removed.
 
 The server applies these criteria to the booking preview, valuation, totals,
 pivots and charts. Search and column filters narrow the displayed rows only.
-**Run risk** on a filtered query uses its matching trade IDs. The existing
+**Run risk** on a filtered query uses its matching trade IDs. Before you
+submit, the report setup shows the trade reference when available for a
+single trade, or the number of chosen trades. This also applies to reports
+set up from the Risk workspace. The existing
 limit of 1–256 explicitly selected trades applies. To save the criteria and pane layout, open
 **Save view** from the results, give the view a name and save. Select a
 saved view to run it at the current close.

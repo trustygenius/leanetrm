@@ -53,6 +53,18 @@ hidden. Search and column filters work on the ladder; the trade rows' filters,
 saved layout and selection are left untouched. Clearing or replacing the run
 returns the desk to Values.
 
+### Holdings with separate risk components
+
+The report opens above the desk. Where risk uses separate component bindings,
+the desk opens Ladder and offers Values alongside it. A component's retained
+input must name the holding's trade and instrument, with that same instrument
+as the holding binding. Book, instrument type, references and revisions must
+agree, along with the currency and any stated measure. All parts must identify the same inputs, and each price factor must contain
+each binding exactly once. The usual holding and exclusion checks still apply.
+A mismatch prevents inline display. Selecting a component opens its holding.
+Only the server's book totals appear in the ladder. The desk never adds
+component values to make a position result.
+
 ### Rows
 
 - One row per shocked factor, grouped by the factor's curve (named from the

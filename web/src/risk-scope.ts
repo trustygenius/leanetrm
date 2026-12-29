@@ -30,9 +30,10 @@ export function blotterRiskScope(context:Record<string,unknown>,view:{bookIds:re
 /** Whether a run's scope names trades and this one is not among them: such a position is not in the run, which is not the same as unvalued. */
 export const outsideRunScope=(scope:Pick<RiskScope,'tradeIds'>|undefined,tradeId:string):boolean=>scope?.tradeIds!=null&&!scope.tradeIds.includes(tradeId);
 /** What a run that names trades says it covers; nothing for a run of whole books. `reference` names a trade the page can name. */
-export function tradeScopeNote(scope:Pick<RiskScope,'tradeIds'>|undefined,reference:(tradeId:string)=>string|undefined):string|null{
+export function tradeScopeNote(scope:Pick<RiskScope,'tradeIds'>|undefined,reference?:(tradeId:string)=>string|undefined):string|null{
  if(scope?.tradeIds==null)return null;
- const named=scope.tradeIds.length===1?reference(scope.tradeIds[0]):undefined;
+ if(!scope.tradeIds.length)return 'No trades chosen.';
+ const named=scope.tradeIds.length===1?reference?.(scope.tradeIds[0]):undefined;
  return `This run covers ${named?`trade ${named}`:scope.tradeIds.length===1?'one chosen trade':`${scope.tradeIds.length} chosen trades`} only; no other position is in it.`;
 }
 /** What the page says when what risk is set up for changes and that takes a run off the desk; nothing when the desk held none. */

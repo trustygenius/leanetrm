@@ -28,7 +28,9 @@ D292 adds **Portfolio → Book → Trades** selection. A portfolio groups books;
 a book holds trades. The trade list follows the chosen parents and retained
 context, grouped by book with trade reference and product labels. Choose
 **All trades in these books** or **Choose individual trades** (up to 256).
-The list pages at 100; selected trades remain visible across pages. An individual
+The list shows 100 trades per page and keeps selections across pages.
+Before submitting a report, check the selected trade reference or count
+in the setup panel. An individual
 selection includes every held instrument binding of each trade, including an
 option's separate premium. Empty individual selection disables Run; it never
 means all trades. Changing a parent clears the individual choices and requires
@@ -70,7 +72,10 @@ whole-book report; its caption states its captured selection independently of
 the current filters. Multipart display and export also require matching subsets.
 
 The shared report widget appears in Risk and in the Blotter's **Full risk report
-and graphics** section. It presents backend delta, diagonal gamma and up/down
+and graphics** section. The Blotter opens a newly calculated report once
+above the panes for the active read. The control stays available when
+Summary is closed. Reviewing an older job does not trigger automatic opening.
+The widget presents backend delta, diagonal gamma and up/down
 P&L as sensitivity ladders or heatmaps, with accessible exact report data and
 factor-to-position/side-binding drill-through. A report that values options
 states in its heading the option valuation policy its run selected, in plain
@@ -179,6 +184,11 @@ reports. Unavailable scope/history or unstable deltas retain diagnostics without
 risk estimates. [Hybrid Monte Carlo valuation](pca-hybrid-risk.md#hybrid-monte-carlo-valuation-d311)
 adds a separately selected approximate distribution and observed full-PV panel.
 EVT and rolling backtests remain subsequent increments. No production throughput is claimed.
+
+When a statistical report has multiple native measures or currencies, the
+overview lists each pair's VaR and expected shortfall separately. The selector
+changes the detailed charts and allocations. The overview stays visible and
+does not add across measures or currencies.
 
 ## Guided parametric setup (D301)
 

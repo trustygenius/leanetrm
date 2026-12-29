@@ -195,6 +195,8 @@ async function tradeSelection({command,evaluate,wait,click,set,check,shot,idle,u
  const trade=await evaluate("[...document.querySelector('#risk-workspace-trades').options].find(o=>!o.disabled).value");
  await set('#risk-workspace-trades',trade);await wait(idle);
  await click('#risk-jobs-new');await wait("!document.querySelector('#workspace-risk-fields').disabled&&"+idle);
+ await check('the report setup names the chosen trade before submission',
+  `document.querySelector('#workspace-risk-scope').textContent.includes('trade '+${scopePage}.trades.find(t=>t.tradeId===${JSON.stringify(trade)}).tradeReference+' only')`);
  const target=await evaluate("window.__workspaceRiskReads.findLast(r=>r.path==='/api/portfolio/risk/catalog').data.scenarioTargets.find(t=>t.kind==='contract').id");
  await click('#workspace-risk-form input[value=custom]');await set('#workspace-risk-factor',target);await set('#workspace-risk-bump','0.05');await click('#workspace-risk-run');
  // A shock that moves none of the selected trade's measures draws no chart; the report's coverage line shows it is drawn.

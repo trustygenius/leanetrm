@@ -553,12 +553,14 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  let clearingPrices:IsoAuctionClearingPricesResponse|null=null;
  let normalizedResult:IsoNormalizeMarkResponse|null=null;
  let pending=false;
+ let readVersion=0;
+ let fromDate='';
  const pendingLmpImport=createPendingRequest();
  const pendingClearingImport=createPendingRequest();
  const pendingAuctionSave=createPendingRequest();
  const tables=new Map<string,GridHandle>();
  const layouts=new Map<string,GridLayout>();
- let zoneRedrawers:(()=>void)[]=[];
+ const zoneRedrawers=new Map<string,()=>void>();
 
  const intro=el('p','Inspect multi-component nodal LMPs, compute signed ISO path spreads, normalize auction clearing prices, stage bid portfolios and awards, manage ARRs and self-schedule conversions, record ERCOT §7.9.1.2 determinants, track participant-hour funding, and book or settle operating-day ISO virtuals and Up-to-Congestion strips.','exchange-intake-intro');
  const tiles=el('div',undefined,'exchange-intake-tiles');
@@ -609,7 +611,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    grid.destroy();
   }
   tables.clear();
-  zoneRedrawers=[];
+  zoneRedrawers.clear();
  }
 
  function drawTable(
@@ -635,7 +637,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    }));
   };
   mount();
-  if(hasZoneTimestamps)zoneRedrawers.push(mount);
+  if(hasZoneTimestamps)zoneRedrawers.set(name,mount);
  }
 
  const ftrOps=createIsoFtrOpsTabs({
@@ -668,40 +670,44 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   drawTable,
  });
 
- async function loadSourcePrices(sourceId:string){
-  const sid=o.snapshotId();
-  const q=new URLSearchParams({sourceId,limit:'200',offset:'0'});
+ async function readSourcePrices(sourceId:string,sid:string,offset=0,from=''){
+  const q=new URLSearchParams({sourceId,limit:'200',offset:String(offset)});
+  if(from)q.set('fromUtc',from+'T00:00:00Z');
   if(sid)q.set('snapshotId',sid);
-  lmpPrices=await o.api<IsoComponentPricesResponse>(`iso/lmp/prices?${q.toString()}`);
+  return o.api<IsoComponentPricesResponse>(`iso/lmp/prices?${q.toString()}`);
  }
 
- async function loadAuctionMarks(auctionId:string){
-  const sid=o.snapshotId();
+ async function readAuctionMarks(auctionId:string,sid:string){
   const q=new URLSearchParams({auctionId,limit:'200',offset:'0'});
   if(sid)q.set('snapshotId',sid);
-  clearingPrices=await o.api<IsoAuctionClearingPricesResponse>(`iso/auctions/clearing-prices?${q.toString()}`);
+  return o.api<IsoAuctionClearingPricesResponse>(`iso/auctions/clearing-prices?${q.toString()}`);
  }
 
  // A notice from the action that asked for this reload stays visible unless the reload fails.
  async function load(notice=''){
+  const version=++readVersion;
   active=true;pending=true;message.textContent=notice;
   try{
    const sid=o.snapshotId();
-   topology=await o.api<IsoTopologyResponse>(buildTopologyQuery({limit:200,offset:0,snapshotId:sid||undefined}));
-   if(selectedSourceId&&!topology.componentSources.some(s=>s.id===selectedSourceId)){selectedSourceId=null;lmpPrices=null;}
-   if(!selectedSourceId&&topology.componentSources.length)selectedSourceId=topology.componentSources[0].id;
-   if(selectedSourceId)await loadSourcePrices(selectedSourceId);
-   if(selectedAuctionId&&!topology.auctions.some(a=>a.id===selectedAuctionId)){selectedAuctionId=null;clearingPrices=null;}
-   if(!selectedAuctionId&&topology.auctions.length)selectedAuctionId=topology.auctions[0].id;
-   if(selectedAuctionId)await loadAuctionMarks(selectedAuctionId);
+   const next=await o.api<IsoTopologyResponse>(buildTopologyQuery({limit:200,offset:0,snapshotId:sid||undefined}));
+   if(version!==readVersion||sid!==o.snapshotId())return;
+   const source=next.componentSources.find(s=>s.id===selectedSourceId)??next.componentSources[0];
+   const auction=next.auctions.find(a=>a.id===selectedAuctionId)??next.auctions[0];
+   const from=source?.id===selectedSourceId?fromDate:'';
+   const prices=source?await readSourcePrices(source.id,sid,0,from):null;
+   if(version!==readVersion||sid!==o.snapshotId())return;
+   const marks=auction?await readAuctionMarks(auction.id,sid):null;
+   if(version!==readVersion||sid!==o.snapshotId())return;
+   topology=next;selectedSourceId=source?.id??null;fromDate=from;lmpPrices=prices;
+   selectedAuctionId=auction?.id??null;clearingPrices=marks;
    if(activeTab==='generation'){await generation.load();return;}
    if(opsTabs.has(activeTab))await ftrOps.load();
    else if(virtualTabs.has(activeTab))await virtualOps.load();
-   if(active)render();
+   if(version===readVersion&&sid===o.snapshotId())render();
   }catch(e){
-   message.textContent=errMsg(e);
+   if(version===readVersion)message.textContent=errMsg(e);
   }finally{
-   pending=false;
+   if(version===readVersion)pending=false;
   }
  }
 
@@ -719,6 +725,95 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  function touClassLabel(isoCode:string,touClassCode:string):string{
   const match=topology?.touClasses.find(tc=>tc.isoMarketCode===isoCode&&tc.touClassCode===touClassCode);
   return match?displayName(match.displayName):friendly(touClassCode);
+ }
+
+ // Page within the chosen source without rebuilding the other forms on this tab.
+ async function showPrices(sourceId:string,offset:number,host?:HTMLElement,from=''){
+  if(!active||isDisabled())return;
+  const version=++readVersion;
+  pending=true;
+  message.textContent='Loading intervals…';
+  try{
+   const snapshot=o.snapshotId();
+   const page=await readSourcePrices(sourceId,snapshot,offset,from);
+   if(version!==readVersion)return;
+   if(snapshot!==o.snapshotId()||activeTab!=='lmp'||host&&!body.contains(host)){
+    message.textContent='The view changed. Reload the intervals.';
+    return;
+   }
+   if(page.source.id!==sourceId||page.offset!==offset)throw Error('The returned intervals do not match the requested page.');
+   selectedSourceId=sourceId;fromDate=from;
+   lmpPrices=page;
+   message.textContent='';
+   if(host){renderIntervals(host,page);renderSummary();}
+   else render();
+  }catch(e){
+   if(version===readVersion)message.textContent=errMsg(e);
+  }finally{if(version===readVersion)pending=false;}
+ }
+
+ function renderIntervals(host:HTMLElement,page:IsoComponentPricesResponse){
+  if(!topology)return;
+  host.replaceChildren();
+  const s=page.source;
+  const source=topology.componentSources.find(row=>row.id===s.id);
+  const title=source?[source.isoMarketCode,source.nodeCode,marketSessionLabel(source.market),friendly(s.dataset)].join(' · '):friendly(s.dataset);
+  if(page.offset||page.hasMore||fromDate){
+   const pager=el('div',undefined,'exchange-intake-action-box');
+   const date=el('input');date.id='iso-lmp-from';date.type='date';date.value=fromDate;
+   const label=el('label','From date (UTC)');label.append(date);
+   const apply=el('button','Apply start date','secondary');apply.type='button';apply.id='iso-lmp-apply';
+   apply.onclick=()=>{if(date.reportValidity())void showPrices(s.id,0,host,date.value);};
+   pager.append(label,apply);
+   const end=page.offset+page.rows.length;
+   const last=Math.max(0,Math.floor((page.total-1)/page.limit)*page.limit);
+   const maxOffset=100000; // iso_read_component_prices server offset limit
+   if(page.rows.length)pager.append(el('span',`Intervals ${page.offset+1}–${end} of ${page.total}. Table filters apply to these intervals.`));
+   if(last>maxOffset)pager.append(el('span','Choose a later start date to reach intervals beyond the server offset limit.'));
+   const move=(key:string,label:string,offset:number,enabled:boolean)=>{
+    const button=el('button',label,'secondary');
+    button.id='iso-lmp-'+key;button.type='button';button.disabled=!enabled||offset>maxOffset;
+    button.onclick=()=>{void showPrices(s.id,offset,host,fromDate);};
+    pager.append(button);
+   };
+   move('first','First intervals',0,page.offset>0);
+   move('previous','Previous intervals',Math.max(0,page.offset-page.limit),page.offset>0);
+   move('next','Next intervals',end,page.hasMore&&page.rows.length>0);
+   move('last','Last intervals',last,last!==page.offset);
+   host.append(pager);
+  }
+  const isSpp=topology.markets.find(m=>m.code===s.isoMarketCode)?.lmpStructure==='single_spp';
+  if(page.rows.length){
+   const headers=isSpp
+    ?['Interval start','Interval end','Settlement point price','Revision','Provenance']
+    :['Interval start','Interval end','Total LMP','Energy','Congestion','Marginal loss','Revision','Provenance'];
+   const keys=isSpp
+    ?['start','end','spp','rev','prov']
+    :['start','end','total','energy','cong','loss','rev','prov'];
+   const numeric=isSpp?[2,3]:[2,3,4,5,6];
+   const rowsRef=page.rows;
+   drawTable('lmp-rows',host,`Intervals for ${title} (${page.total} total)`,headers,keys,
+    z=>rowsRef.map(r=>isSpp
+     ?[displayExactInstant(r.startsAtUtc,z),displayExactInstant(r.endsAtUtc,z),r.settlementPointPrice??'—',String(r.providerRevision),isoProvenanceLabel(r.provenanceKind)]
+     :[displayExactInstant(r.startsAtUtc,z),displayExactInstant(r.endsAtUtc,z),r.totalLmp??'—',r.energyComponent??'—',r.congestionComponent??'—',r.lossComponent??'—',String(r.providerRevision),isoProvenanceLabel(r.provenanceKind)]),
+    rowsRef.map(r=>r.startsAtUtc),numeric,undefined,true);
+  }else{
+   tables.get('lmp-rows')?.destroy();
+   tables.delete('lmp-rows');zoneRedrawers.delete('lmp-rows');
+   host.append(el('p',page.total?'This window is empty. Return to the first intervals.':`No intervals found for ${title} in this range.`,'exchange-intake-empty'));
+  }
+  if(page.batches.length){
+   const b=page.batches[0];
+   host.append(auditDetails('Audit & technical details (latest LMP batch)',[
+    ['Dataset code',s.dataset],
+    ['Batch ID',b.id],
+    ['Provenance',isoProvenanceLabel(b.provenanceKind)],
+    ['Document SHA-256',b.documentSha256],
+    ['Request ID',b.requestId],
+    ['Rows in batch',String(b.rowCount)],
+    ['Publication order',String(b.publicationOrder)],
+   ]));
+  }
  }
 
  function renderLmpTab(){
@@ -740,8 +835,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
     topology.componentSources.map(s=>s.id),[],
     idx=>{
      const picked:IsoComponentSourceRow=topology!.componentSources[idx];
-     selectedSourceId=picked.id;
-     void (async()=>{pending=true;try{await loadSourcePrices(picked.id);if(active)render();}catch(e){message.textContent=errMsg(e);}finally{pending=false;}})();
+     void showPrices(picked.id,0);
      return true;
     }
    );
@@ -750,37 +844,9 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   }
 
   if(lmpPrices){
-   const s=lmpPrices.source;
-   const isSpp=topology.markets.find(m=>m.code===s.isoMarketCode)?.lmpStructure==='single_spp';
-   if(lmpPrices.rows.length){
-    const headers=isSpp
-     ?['Interval start','Interval end','Settlement point price','Revision','Provenance']
-     :['Interval start','Interval end','Total LMP','Energy','Congestion','Marginal loss','Revision','Provenance'];
-    const keys=isSpp
-     ?['start','end','spp','rev','prov']
-     :['start','end','total','energy','cong','loss','rev','prov'];
-    const numeric=isSpp?[2,3]:[2,3,4,5,6];
-    const rowsRef=lmpPrices.rows;
-    drawTable('lmp-rows',body,`Intervals for ${friendly(s.dataset)} (${lmpPrices.total} total)`,headers,keys,
-     z=>rowsRef.map(r=>isSpp
-      ?[displayExactInstant(r.startsAtUtc,z),displayExactInstant(r.endsAtUtc,z),r.settlementPointPrice??'—',String(r.providerRevision),isoProvenanceLabel(r.provenanceKind)]
-      :[displayExactInstant(r.startsAtUtc,z),displayExactInstant(r.endsAtUtc,z),r.totalLmp??'—',r.energyComponent??'—',r.congestionComponent??'—',r.lossComponent??'—',String(r.providerRevision),isoProvenanceLabel(r.provenanceKind)]),
-     rowsRef.map(r=>r.startsAtUtc),numeric,undefined,true);
-   }else{
-    body.append(el('p','No intervals have been recorded for this LMP source yet.','exchange-intake-empty'));
-   }
-   if(lmpPrices.batches.length){
-    const b=lmpPrices.batches[0];
-    body.append(auditDetails('Audit & technical details (latest LMP batch)',[
-     ['Dataset code',s.dataset],
-     ['Batch ID',b.id],
-     ['Provenance',isoProvenanceLabel(b.provenanceKind)],
-     ['Document SHA-256',b.documentSha256],
-     ['Request ID',b.requestId],
-     ['Rows in batch',String(b.rowCount)],
-     ['Publication order',String(b.publicationOrder)],
-    ]));
-   }
+   const intervals=el('section');
+   body.append(intervals);
+   renderIntervals(intervals,lmpPrices);
   }
 
   // Hosted-safe CSV/JSON LMP file importer
@@ -814,6 +880,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    impForm.append(fields,wrap('File contents',textArea),actBox);
    impForm.onsubmit=async ev=>{
     ev.preventDefault();if(isDisabled())return;
+    const version=++readVersion;
     pending=true;message.textContent='';
     try{
      const fieldsBody={
@@ -824,10 +891,13 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
      const res=await o.api<{insertedMeasures:number;duplicateMeasures:number;intervalCount:number}>('iso/lmp/import',{
       requestId,...fieldsBody,
      });
+     if(version!==readVersion)return;
      pendingLmpImport.clear();
-     selectedSourceId=srcSel.value;
+     if(selectedSourceId!==fieldsBody.sourceId)fromDate='';
+     selectedSourceId=fieldsBody.sourceId;
      await load(`Imported ${res.intervalCount} intervals (${res.insertedMeasures} new measures, ${res.duplicateMeasures} unchanged).`);
-    }catch(e){message.textContent=errMsg(e);}finally{pending=false;}
+    }catch(e){if(version===readVersion)message.textContent=errMsg(e);}
+    finally{if(version===readVersion)pending=false;}
    };
    body.append(impForm);
   }
@@ -912,8 +982,18 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
     auctionRows.map(a=>a.id),[3],
     idx=>{
      const picked:IsoAuctionRow=topology!.auctions[idx];
-     selectedAuctionId=picked.id;normalizedResult=null;
-     void (async()=>{pending=true;try{await loadAuctionMarks(picked.id);if(active)render();}catch(e){message.textContent=errMsg(e);}finally{pending=false;}})();
+     const version=++readVersion;
+     void (async()=>{
+      pending=true;
+      try{
+       const sid=o.snapshotId();
+       const marks=await readAuctionMarks(picked.id,sid);
+       if(version!==readVersion||sid!==o.snapshotId())return;
+       selectedAuctionId=picked.id;normalizedResult=null;clearingPrices=marks;
+       render();
+      }catch(e){if(version===readVersion)message.textContent=errMsg(e);}
+      finally{if(version===readVersion)pending=false;}
+     })();
      return true;
     },
     true
@@ -1157,10 +1237,10 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   refresh:()=>{
    if(!active||!topology)return;
    refreshUserTimes(root,o.zone());
-   for(const redraw of zoneRedrawers)redraw();
+   for(const redraw of zoneRedrawers.values())redraw();
   },
   reset:()=>{
-   active=false;clearTables();
+   readVersion++;active=false;pending=false;fromDate='';clearTables();
    pendingLmpImport.clear();pendingClearingImport.clear();pendingAuctionSave.clear();
    ftrOps.reset();
    virtualOps.reset();
@@ -1168,6 +1248,6 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    topology=null;selectedSourceId=null;lmpPrices=null;spreadResult=null;selectedAuctionId=null;clearingPrices=null;normalizedResult=null;
    message.textContent='';tiles.replaceChildren();body.replaceChildren();
   },
-  leave:()=>{active=false;clearTables();},
+  leave:()=>{readVersion++;active=false;pending=false;clearTables();},
  };
 }

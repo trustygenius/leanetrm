@@ -31,7 +31,7 @@ import {setupRiskResults} from './risk-results-view.js';
 import {validateHistorical} from './historical-risk.js';
 import {validateParametric} from './parametric-risk.js';
 import {validateJoint} from './joint-risk.js';
-import {changeChart,changeScales,gapsText,lensCells,madeHere,noMoveText,positionKey,positionMoves,runBar,runExclusions,runGaps,runSummary,shockCount,shocksText,tileWords,unmovedNote,
+import {changeChart,changeScales,componentParents,gapsText,lensCells,reportPlacement,noMoveText,positionKey,positionMoves,runBar,runExclusions,runGaps,runSummary,shockCount,shocksText,tileWords,unmovedNote,
   type LensCell,type ReadPlace,type RunGap} from './risk-lens.js';
 import {sensitivityFactors,type ExcludedPosition,type RiskReport} from './risk-report.js';
 import {setupFuturesBooking} from './futures-booking.js';
@@ -107,9 +107,9 @@ const tileReports={held:'every held contract',parallel:'every held curve',custom
  * the read on screen, refused with why, or shown, with each position's cell, what the run leaves out, its summary and the parts that have
  * no results.
  */
-type Inline={key:string;state:'elsewhere'}|{key:string;state:'failed';reason:string}
+type Inline={key:string;state:'elsewhere'|'selection'}|{key:string;state:'failed';reason:string}
   |{key:string;state:'joint'|'statistical';excluded:ExcludedPosition[]}
-  |{key:string;state:'shown';run:number;cells:Map<string,LensCell>;excluded:ExcludedPosition[];summary:ReturnType<typeof runSummary>;scales:Map<string,string>;gaps:RunGap[]};
+  |{key:string;state:'shown';run:number;cells:Map<string,LensCell>;parents:Map<string,string>;excluded:ExcludedPosition[];summary:ReturnType<typeof runSummary>;scales:Map<string,string>;gaps:RunGap[]};
 // How the Group by control names each row grouping; a view without one is a flat list.
 const rowGroupLabels:Readonly<Record<NonNullable<RowGroup>,string>>={book:'Book',market:'Market',instrumentType:'Instrument type'};
 const rowGroupLabel=(group:RowGroup)=>group===null?'None':rowGroupLabels[group];
@@ -379,7 +379,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // other modes, so its results stay while a position is looked at; a new read of the Blotter clears it. Asked for from a position's
   // details, it is for that one trade of those books, until the toolbar's Run risk asks for the books again: the desk holds one run.
   let riskTrade:{tradeId:string;reference:string}|null=null;
-  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>tradeScopeNote({tradeIds:riskTrade?[riskTrade.tradeId]:readPlace?.tradeIds},tradeReference),scope:()=>{
+  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,tradeReference:id=>tradeReference(id),scope:()=>{
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;
@@ -387,10 +387,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     catch(error){riskTrade=null;throw error;}
   }});
   const fullReport=setupRiskResults(get('desk-risk-full-results'),options.zone,options.riskReportUrl),fullReportPanel=get<HTMLDetailsElement>('desk-risk-full');
-  let fullReportKey='',preparingFullReport='',fullReportVersion=0;
+  let fullReportKey='',preparingFullReport='',fullReportVersion=0,presentedRun:number|undefined,panelRun:number|undefined;
   function pauseFullReport(){fullReportVersion++;preparingFullReport='';}
   function resetFullReport(){pauseFullReport();fullReportKey='';fullReport.reset();}
-  fullReportPanel.ontoggle=()=>{fullReportKey='';if(fullReportPanel.open)showRunBar();else resetFullReport();};
+  fullReportPanel.ontoggle=()=>{if(fullReportPanel.open)showRunBar();else resetFullReport();};
   get('blotter-risk').onclick=()=>void openRiskReport(null);
   // The run bar's Edit shocks opens the risk report with the run's choices, Export downloads its results and inputs, and Clear takes it off the desk.
   get('desk-run-edit').onclick=()=>void openRiskReport(riskTrade);
@@ -405,7 +405,11 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // Shows the lens, with the one chosen, where it applies: the trade rows of a read whose run's results are on screen.
   function syncLens(){
     const control=get('desk-lens');control.hidden=!(inline?.state==='shown'&&view.mode==='trades'&&holdings);
-    for(const button of control.querySelectorAll<HTMLButtonElement>('[data-lens]')){button.setAttribute('aria-pressed',String(button.dataset.lens===lens));button.disabled=busy();}
+    for(const button of control.querySelectorAll<HTMLButtonElement>('[data-lens]')){
+      button.setAttribute('aria-pressed',String(button.dataset.lens===lens));
+      button.hidden=button.dataset.lens==='risk'&&inline?.state==='shown'&&inline.parents.size>0;
+      button.disabled=busy()||button.hidden;
+    }
     const values=get('desk-ladder-value');values.hidden=lens!=='ladder';
     for(const button of values.querySelectorAll<HTMLButtonElement>('[data-ladder-value]')){button.setAttribute('aria-pressed',String(button.dataset.ladderValue===ladderValue));button.disabled=busy();}
   }
@@ -1058,10 +1062,12 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // any; before a run, whether its report is open or a queued run is under way, or what running one does, or why this account cannot.
   function stripRisk():StripRisk{
     const run=risk.current();
+    if(inline?.state==='shown'&&inline.parents.size)return {state:'unavailable',value:'Component risk',reason:'See Ladder for book totals and Full risk report and graphics for separate components.'};
     if(inline?.state==='shown')return riskResults(inline);
     if(inline?.state==='statistical')return {state:'unavailable',value:'VaR / ES report',reason:'Open Full risk report and graphics for the statistical distribution, native allocations and captured history.'};
     if(inline?.state==='joint')return {state:'unavailable',value:'Joint risk report',reason:'Open Full risk report and graphics for named scenario contributions and mixed Greeks.'};
     if(inline?.state==='failed')return {state:'unavailable',value:'Results not shown',reason:inline.reason};
+    if(inline?.state==='selection')return {state:'unavailable',value:'Trade risk',reason:'See Full risk report and graphics for the selected trade.'};
     if(inline?.state==='elsewhere')return {state:'unavailable',value:'Results made elsewhere',reason:'The run on screen was made at another close, context or books than the Blotter read on screen. Export downloads its results.'};
     if(run&&!run.running&&!run.parts.some(p=>p.report))return {state:'unavailable',value:'No results',reason:gapsText(runGaps(run))};
     if(risk.running())return {state:'pending',value:'Running',reason:'A queued risk run is under way. Its results will show here and in the positions.'};
@@ -1081,7 +1087,15 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function showRunBar(){
     const run=risk.current();
     fullReportPanel.hidden=!run||!holdings;
-    if(!run||!holdings){resetFullReport();renderRunBar(get('desk-run'),null,busy());return;}
+    if(!run||!holdings){fullReportPanel.open=false;resetFullReport();renderRunBar(get('desk-run'),null,busy());return;}
+    // Present a newly completed report once. Polls and redraws must respect a later collapse.
+    const page=get('futures-page');
+    if(panelRun!==run.key){panelRun=run.key;fullReportPanel.open=false;resetFullReport();}
+    if(!run.retained&&run.key!==presentedRun&&inline&&inline.key===resultsKey(run)&&!page.hidden&&!unchecked()&&!page.hasAttribute('data-entry')&&
+      !page.hasAttribute('data-retained-only')&&get('blotter-query').hidden&&owner===options.profile()&&readPlace&&inline.state!=='elsewhere'){
+      presentedRun=run.key;fullReportPanel.open=true;fullReportPanel.scrollTop=0;
+      fullReportPanel.scrollIntoView({block:'nearest'});
+    }
     const reportKey=(r:RunView)=>resultsKey(r)+':'+r.key+':'+r.running+':'+options.zone()+':'+options.profile();
     const fullKey=reportKey(run);
     if(fullReportPanel.open&&!get('futures-page').classList.contains('checking-cache')&&fullReportKey!==fullKey&&preparingFullReport!==fullKey){
@@ -1095,7 +1109,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         if(!current())throw Error('The risk report selection changed.');return api<string[]>('amounts/display',body);
       }).catch(()=>undefined).then(()=>{if(current()){fullReport.show(run);fullReportKey=fullKey;}if(ticket===fullReportVersion)preparingFullReport='';});
     }
-    const results=inline===undefined||inline.key!==resultsKey(run)?{state:'none' as const}:inline.state==='shown'?{state:view.mode==='pivot'?'pivot' as const:'shown' as const,excluded:inline.excluded}
+    const results=inline===undefined||inline.state==='selection'||inline.key!==resultsKey(run)?{state:'none' as const}:inline.state==='shown'?{state:view.mode==='pivot'?'pivot' as const:'shown' as const,excluded:inline.excluded}
       :inline.state==='failed'?{state:'failed' as const,reason:inline.reason}:(inline.state==='joint'||inline.state==='statistical')?{state:inline.state,excluded:inline.excluded}:{state:'elsewhere' as const};
     const bar=runBar(run,{zone:options.zone(),knowledge:knowledgeWords[options.knowledge()],results}),covers=tradeScopeNote(run.scope,tradeReference);
     renderRunBar(get('desk-run'),{...bar,notes:covers?[{kind:'note',text:covers},...bar.notes]:bar.notes,setup:run.setupText},busy());
@@ -1113,9 +1127,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
    * part says which positions it leaves out, the same ones, and the positions it values and leaves out are those of the read on screen.
    * Their display text is the backend's, in each position's own deal format, prepared before they are shown.
    */
-  async function inlineResults(run:RunView,key:string):Promise<Inline>{
+  async function inlineResults(run:RunView,key:string,current:()=>boolean):Promise<Inline>{
     const read=holdings!,parts=run.parts.flatMap(p=>p.report?[p.report]:[]);
-    if(!readPlace||!madeHere(run,readPlace))return {key,state:'elsewhere'};
+    const placement=readPlace?reportPlacement(run,readPlace,riskTrade?.tradeId,read.holdings):'elsewhere';
+    if(placement!=='grid')return {key,state:placement};
     try{
       if(parts.some(p=>p.joint||p.parametric||p.historical||p.monteCarlo)){
         if(parts.length!==1)throw Error('A scenario or statistical report is one complete job.');
@@ -1125,15 +1140,21 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         if(read.holdings.some(h=>covered.has(positionKey(h))===(h.unavailableReason!==null)||left.has(positionKey(h))!==(h.unavailableReason!==null))||[...covered,...left].some(k=>!held.has(k)))throw Error('The joint report bindings do not match this retained Blotter read.');
         return {key,state:report.monteCarlo||report.historical||report.parametric?'statistical':'joint',excluded};
       }
-      const excluded=runExclusions(parts),cells=lensCells(parts),held=new Set(read.holdings.map(positionKey)),left=new Set(excluded.map(positionKey));
-      if(read.holdings.some(h=>cells.has(positionKey(h))===(h.unavailableReason!==null)||left.has(positionKey(h))!==(h.unavailableReason!==null))
-        ||[...cells.keys(),...left].some(k=>!held.has(k)))
+      const excluded=runExclusions(parts),cells=lensCells(parts),parents=componentParents(read.holdings,parts,cells);
+      const covered=new Set(Array.from(cells.keys(),key=>parents.get(key)??key));
+      const held=new Set(read.holdings.map(positionKey)),left=new Set(excluded.map(positionKey));
+      if(read.holdings.some(h=>covered.has(positionKey(h))===(h.unavailableReason!==null)||left.has(positionKey(h))!==(h.unavailableReason!==null))
+        ||[...covered,...left].some(k=>!held.has(k)))
         throw Error('The results of this run do not match the positions of the Blotter on screen. Run it again.');
-      await prepareAmountDisplay({rows:read.holdings.flatMap(h=>(cells.get(positionKey(h))?.shocks??[]).map(shock=>({amountFormat:h.amountFormat,
+      const formats=new Map(read.holdings.map(h=>[positionKey(h),h.amountFormat]));
+      await prepareAmountDisplay({rows:[...cells].flatMap(([key,cell])=>cell.shocks.map(shock=>({amountFormat:formats.get(parents.get(key)??key),
         upPnl:shock.up,downPnl:shock.down,basePv:shock.base,upPv:shock.upValue,downPv:shock.downValue,delta:shock.delta,gamma:shock.gamma}))),
         // The delta ladder's totals by book and measure (D230), in the desk's own precision: a total has no position's format.
-        totals:parts.flatMap(r=>sensitivityFactors(r).flatMap(f=>f.totals.map(t=>({upPnl:t.values.upPnl,downPnl:t.values.downPnl,delta:t.values.delta}))))},body=>api<string[]>('amounts/display',body));
-      return {key,state:'shown',run:run.key,cells,excluded,summary:runSummary(parts,excluded),scales:changeScales(cells),gaps:runGaps(run)};
+        totals:parts.flatMap(r=>sensitivityFactors(r).flatMap(f=>f.totals.map(t=>({upPnl:t.values.upPnl,downPnl:t.values.downPnl,delta:t.values.delta}))))},body=>{
+          if(!current())throw Error('The risk report selection changed.');
+          return api<string[]>('amounts/display',body);
+        });
+      return {key,state:'shown',run:run.key,cells,parents,excluded,summary:runSummary(parts,excluded),scales:changeScales(cells),gaps:runGaps(run)};
     }catch(error){
       if((error as {code?:string}).code==='access_denied')throw error;
       return {key,state:'failed',reason:error instanceof Error&&error.message?error.message:'The results of this run could not be shown.'};
@@ -1141,16 +1162,18 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   }
   // The report's run changed: a run with new results has them prepared and shown, and the first results of a run turn the lens to Risk.
   function riskChanged(){
+    if(get('futures-page').hidden||unchecked())return;
     const run=risk.current(),key=resultsKey(run);
     if(key===''){if(inline!==undefined||preparing!==undefined){inline=undefined;preparing=undefined;showInline();}else renderRisk();return;}
     if(key===inline?.key||key===preparing){renderRisk();return;}
-    const started=generation,scope=whereAmI();
-    const current=()=>preparing===key&&started===generation&&scope!==undefined&&scope===whereAmI()&&!get('futures-page').hidden;
+    const started=generation,scope=whereAmI(),profile=options.profile(),capturedRead=readPlace;
+    const current=()=>preparing===key&&started===generation&&scope!==undefined&&scope===whereAmI()&&capturedRead===readPlace&&
+      profile===options.profile()&&owner===profile&&!get('futures-page').hidden&&!unchecked();
     preparing=key;renderRisk();
-    inlineResults(run!,key).then(next=>{
+    inlineResults(run!,key,current).then(next=>{
       if(!current())return;
       preparing=undefined;inline=next;
-      if(next.state==='shown'&&lensFor!==next.run){lensFor=next.run;lens='risk';}
+      if(next.state==='shown'&&lensFor!==next.run){lensFor=next.run;lens=next.parents.size?'ladder':'risk';}
       showInline();
     },()=>{if(current()){preparing=undefined;clear();}});
   }
@@ -1194,10 +1217,16 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function positionRisk(h:Holding,row:DeskRow):PositionRisk{
     if(inline?.state==='statistical')return {state:'empty',reason:'Open Full risk report and graphics for portfolio quantile/tail allocations and scenario trade detail.'};
     if(inline?.state==='joint')return {state:'empty',reason:'Open Full risk report and graphics for this trade’s joint scenario contributions or selected derivatives.'};
+    if(inline?.state==='selection'){
+      const scope=risk.current()?.scope;
+      return outsideRunScope(scope,h.tradeId)?{state:'outside',covers:tradeScopeNote(scope,tradeReference)!}
+        :{state:'empty',reason:'See Full risk report and graphics for this trade.'};
+    }
     if(inline?.state==='elsewhere')return {state:'elsewhere'};
     if(inline?.state==='failed')return {state:'failed',reason:inline.reason};
     const run=risk.current();
     if(inline?.state!=='shown')return risk.running()?{state:'running'}:run&&!run.parts.some(p=>p.report)?{state:'empty',reason:gapsText(runGaps(run))}:{state:'none'};
+    if(inline.parents.size)return {state:'empty',reason:'See Full risk report and graphics for the separate risk bindings in this run.'};
     const cell=inline.cells.get(positionKey(h));
     if(!cell&&outsideRunScope(run?.scope,h.tradeId))return {state:'outside',covers:tradeScopeNote(run?.scope,tradeReference)!};
     if(!cell)return {state:'left',reason:row.unavailable??'Not valued at this close'};
@@ -1241,7 +1270,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // Rows on screen while no valued read is, kept stale from the previous one, are not offered: opening them only says why.
     const grid=get('desk-positions').querySelector('[role=grid]');if(holdings)grid?.removeAttribute('aria-disabled');else grid?.setAttribute('aria-disabled','true');syncLens();booking.sync();risk.sync();editor.sync();swapEditor.sync();options.tickets.sync();syncProductPending();position.sync();entry.sync();panel.place();syncRiskReport();if(busy())workspace.busy(true);syncNewTrade();retained.hidden=!pending.command;if(pending.command)text('futures-pending-text',retainedText(pending.command));get<HTMLButtonElement>('blotter-export').disabled=busy()||!holdings||!table?.ready();get('blotter-export').title=!holdings&&booked?'Export is offered once the positions are valued.':'';get<HTMLButtonElement>('futures-retry').disabled=busy()||!pending.command||!retryAllowed(pending.command.path,catalog);get<HTMLButtonElement>('futures-reconcile').disabled=busy();if(view.mode==='pivot')get('blotter-column-choices').querySelectorAll<HTMLInputElement>('input').forEach(n=>{if(['instrumentType','unit','currency','priceUnit'].includes(n.value))n.disabled=true;});}
   function clearDesk(){get('desk').hidden=true;get('desk-charts').hidden=true;get('blotter-strip').replaceChildren();clearDeskCharts(get('desk-chart-pv'));clearDeskCharts(get('desk-chart-position'));for(const id of ['desk-chart-books','desk-chart-mix'])get(id).replaceChildren(get(id).querySelector('h3')!);}
-  function cancelRead(){stopUpdates();stopUpdates=()=>{};stopShapeReads();requestShape=undefined;shapesRead=Promise.resolve();generation++;pricingController?.abort();pricingController=undefined;}
+  function cancelRead(){preparing=undefined;stopUpdates();stopUpdates=()=>{};stopShapeReads();requestShape=undefined;shapesRead=Promise.resolve();generation++;pricingController?.abort();pricingController=undefined;}
   function clear(){clearRead(false);}
   // A read again keeps on screen what the read before drew, its rows and the summary strip, charts and summary line, all marked stale
   // with the reason until the new values land.
@@ -1364,7 +1393,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     else drawTrades(scope,held,colors,{rows,fields:plan.fields,groups,formats},shown);
     renderDeskCharts(get('desk-chart-pv'),plan.pvPanels,'No swaps in the selected books');
     // After a run, the long and short chart becomes the change if each contract moves up; it leaves out what the run leaves out (D220).
-    const charted=shown??(ladderOn()?inline as Extract<Inline,{state:'shown'}>:undefined);
+    const charted=shown??(ladderOn()&&inline?.state==='shown'&&!inline.parents.size?inline:undefined);
     text('desk-chart-position-title',charted?'Change if each contract moves up':'Long and short by market');
     if(charted){
       const change=changeChart(rows.map((row,i)=>({key:positionKey(held[i]),reference:row.reference,market:row.market,commodity:row.commodity})),charted.cells,colors,(i,value)=>formats[i].money(value));
@@ -1458,20 +1487,22 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     panel.element('head').replaceChildren(title,node('p','side-panel-sub',`${row.coordinate} · shocked ${row.shock}`));
     panel.element('tabs').replaceChildren();
     const body=panel.element('body');body.setAttribute('role','group');body.setAttribute('aria-label','Contract');
+    const noun=inline?.state==='shown'&&inline.parents.size?'risk binding':'position';
     const listed=contractPositions(factor,ladderValue),words={delta:'Delta',upPnl:'Up P&L',downPnl:'Down P&L'}[ladderValue];
     const list=document.createElement('ul');list.className='contract-positions';
     for(const position of listed.positions){
       const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='secondary';
-      const held=holdings?.holdings.find(h=>positionKey(h)===position.key),format=held?holdingFormats(held):undefined;
+      const key=inline?.state==='shown'?inline.parents.get(position.key)??position.key:position.key;
+      const held=holdings?.holdings.find(h=>positionKey(h)===key),format=held?holdingFormats(held):undefined;
       button.append(node('span','',`${position.tradeReference} · ${position.label}`),node('span','',`${format?(ladderValue==='delta'?format.factor:format.money)(position.exact):position.exact} ${position.unit}`));
       button.title=publicText(`${position.exact} ${position.unit}`);
-      button.onclick=()=>{const held=holdings?.holdings.find(h=>positionKey(h)===position.key);if(held)void perform({kind:'selectPosition',key:rowKey(held)});else options.notice(`${position.tradeReference} is not in this Blotter read.`);};
+      button.onclick=()=>{const held=holdings?.holdings.find(h=>positionKey(h)===key);if(held)void perform({kind:'selectPosition',key:rowKey(held)});else options.notice(`${position.tradeReference} is not in this Blotter read.`);};
       item.append(button);list.append(item);
     }
     panel.element('view').replaceChildren(
-      node('p','field-help',listed.positions.length?`${words} of each position this shock moves, as the server values it, largest first. Open one to see the position.`:'This shock moves no position in the books on screen.'),
+      node('p','field-help',listed.positions.length?`${words} of each ${noun} this shock moves, as the server values it, largest first. Open one to see the position.`:'This shock moves no position in the books on screen.'),
       ...(listed.positions.length?[list]:[]),
-      ...(listed.unmoved?[node('p','field-help',`${listed.unmoved} other held ${listed.unmoved===1?'position is':'positions are'} not moved by this shock.`)]:[]));
+      ...(listed.unmoved?[node('p','field-help',`${listed.unmoved} other held ${noun}${listed.unmoved===1?' is':'s are'} not moved by this shock.`)]:[]));
   }
   // The curve shape a position's market has at this read: its shape, why it has none, or nothing yet while the shapes are read.
   function shapeOf(h:Holding):CurveShape|string|undefined{

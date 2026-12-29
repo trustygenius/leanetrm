@@ -21,7 +21,7 @@ import type {ShockOwner} from './shock-defaults.js';
 import {valuationReason} from './valuation-status.js';
 import {trackEdits} from './edit-tracking.js';
 import type {SidePanel} from './side-panel.js';
-import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
+import {sameRiskScope,sameTradeSelection,tradeScopeNote,type RiskScope} from './risk-scope.js';
 import {setupJointEditor,type JointChoices} from './joint-risk-editor.js';
 import {validateHistorical,type HistoricalRequest,type HistoricalContainer} from './historical-risk.js';
 import {validateParametric,type ParametricRequest,type ParametricContainer} from './parametric-risk.js';
@@ -137,7 +137,7 @@ function setupText(setup:RunSetup|undefined):string{
  */
 export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;canRun:()=>boolean;
   /** Whether this session may record curve default shocks; the server decides each request (D506). */canRecordShockDefaults:()=>boolean;profile:()=>string;
-  scope:()=>Scope;/** What the scope asked for covers when it is narrower than the books on screen, said in place of the report's own line. */scopeNote?:()=>string|null;onDenied:()=>void;onChange:()=>void;failed?:(error:unknown)=>void;failureCleared?:()=>void;ranNow?:()=>void;edited?:()=>void;prefix?:string;
+  scope:()=>Scope;tradeReference?:(id:string)=>string|undefined;onDenied:()=>void;onChange:()=>void;failed?:(error:unknown)=>void;failureCleared?:()=>void;ranNow?:()=>void;edited?:()=>void;prefix?:string;
   /** The header's reporting currency for a sensitivity run: the selection to send, or null for native currencies. It reads the
    *  scope when called, before it first waits, and refuses a choice that cannot be used in the run's view. */
   reportingFx?:()=>Promise<unknown|null>;
@@ -184,7 +184,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
   function clearWork(){get('risk-work').replaceChildren();}
   function clearJob(){
     get('risk-job').hidden=true;for(const id of ['risk-job-context','risk-job-scenario','risk-job-status'])get(id).textContent='';get('risk-job-parts').replaceChildren();
-    get('risk-job-return').hidden=true;get<HTMLSelectElement>('risk-job-history').value='';get('risk-scope').textContent=currentScopeText;
+    get('risk-job-return').hidden=true;get<HTMLSelectElement>('risk-job-history').value='';
   }
   /** Forgets the run on screen, its results and its jobs: the setup stays. */
   function forgetRun(){calculationController?.abort();calculationController=undefined;stopPolling();run=undefined;reviewing=false;clearWork();clearJob();get('risk-progress').textContent='';}
@@ -1153,8 +1153,6 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     get('risk-job-cancel').textContent=total>1?'Cancel jobs':'Cancel job';get('risk-job-refresh').textContent=total>1?'Refresh jobs':'Refresh job';
     get('risk-job-retry').hidden=get('risk-job-discard').hidden=!unknown.length;
     get('risk-job-return').hidden=!reviewing||unknown.length>0;
-    get('risk-scope').textContent=unknown.length?'An unconfirmed risk submission uses its original captured financial context below.'
-      :reviewing?'Retained portfolio risk, separated by valuation measure and currency. This job uses its captured financial context below.':options.scopeNote?.()??currentScopeText;
   }
   get('risk-job-retry').onclick=()=>void options.act(async()=>{const current=submissions.get(options.profile());if(!current)throw Error('There is no retained submission to reconcile.');await submit(current,generation);});
   get('risk-job-discard').onclick=()=>void options.act(async()=>{submissions.delete(options.profile());forgetRun();await open();});
@@ -1244,6 +1242,12 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
   function sync(){
     describeStatus();
     const retained=uncertain(run).length>0,locked=options.busy()||preparing||!!run?.making||running()||retained||reviewing||reading||!catalog;
+    const note=retained?'An unconfirmed risk submission uses its original captured financial context below.'
+      :reviewing?'Retained portfolio risk, separated by valuation measure and currency. This job uses its captured financial context below.'
+      :!scope&&!run?'Confirm the scope once the risk catalog is available.'
+      :tradeScopeNote(run?.scope??scope,options.tradeReference)??currentScopeText;
+    const label=get('risk-scope');
+    if(label.textContent!==note)label.textContent=note;
     root.setAttribute('aria-busy',String(!!calculationController));
     form.hidden=reviewing||retained||statisticalRun();get<HTMLFieldSetElement>('risk-fields').disabled=locked;
     const runnable=options.canRun(),reason=get('risk-run-note');
@@ -1281,7 +1285,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     mount(shell:Pick<SidePanel,'element'>){
       const title=document.createElement('h2'),sub=document.createElement('p');
       title.id='side-panel-title';title.className='side-panel-title';title.textContent='Risk report';
-      sub.className='side-panel-sub';sub.textContent='The books on screen under shared market shocks, run now or queued as jobs.';
+      sub.className='side-panel-sub';sub.textContent='Revalue the selection under shared market shocks. Run now or queue as jobs.';
       shell.element('head').replaceChildren(title,sub);
       const body=shell.element('body');body.setAttribute('role','group');body.setAttribute('aria-label','Risk report');
       shell.element('view').replaceChildren(root);root.hidden=false;

@@ -24,6 +24,7 @@ test('a run that names trades says what it covers, by the trade\'s reference whe
   assert.equal(tradeScopeNote({tradeIds:['t1']},reference),'This run covers trade TRD-7 only; no other position is in it.');
   assert.equal(tradeScopeNote({tradeIds:['t9']},reference),'This run covers one chosen trade only; no other position is in it.');
   assert.equal(tradeScopeNote({tradeIds:['t1','t2']},reference),'This run covers 2 chosen trades only; no other position is in it.');
+  assert.equal(tradeScopeNote({tradeIds:[]}),'No trades chosen.');
   for(const whole of [undefined,{},{tradeIds:null}])assert.equal(tradeScopeNote(whole,reference),null);
 });
 

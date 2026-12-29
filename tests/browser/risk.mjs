@@ -47,6 +47,17 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   const refresh=async()=>{const reads=await evaluate(workspaceReads);await click('#futures-refresh');await wait(`${workspaceReads}>${reads}&&${idle}`);};
   const openReport=async()=>{await click('#blotter-risk');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled");};
   await persona('risk');
+  await click('#nav-futures');
+  await wait("document.querySelector('#blotter-query-run').checkVisibility()&&!document.querySelector('#blotter-query-run').disabled");
+  await click('#blotter-query-run');
+  await wait("document.querySelector('#futures-page').dataset.pricingState==='complete'&&!document.querySelector('#blotter-risk').disabled&&"+idle);
+  await openReport();
+  await check('before submission the risk panel names the active trade subset and does not describe all books',
+    `(()=>{const ids=new Set(window.__tradingReports(window.__riskReads).at(-1).data.holdings.map(p=>p.tradeId));
+      const scope=document.querySelector('#risk-scope').textContent;
+      return ids.size>1&&scope.includes(ids.size+' chosen trades only')&&!document.querySelector('#position-details').innerText.includes('The books on screen');})()`,
+    "({scope:document.querySelector('#risk-scope').textContent,count:new Set(window.__tradingReports(window.__riskReads).at(-1).data.holdings.map(p=>p.tradeId)).size})");
+  await click('#blotter-new-query');await wait(idle);
   // The date's own close, never a close another check registered from it at the same instant.
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
   await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
@@ -56,6 +67,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // The tile opens the risk report in the details, which reads the risk catalog of the Blotter read on screen.
   await click('#blotter-risk');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled");
+  await check('a new unfiltered query restores the whole-book description',
+    "document.querySelector('#risk-scope').textContent.includes('Selected books and portfolios')");
   await check('the risk tile opens the side panel in its Risk report mode, named so for assistive technology, with the catalog of the read on screen',
     `${panelRisk}&&document.querySelector('#position-details').getAttribute('aria-label')==='Risk report'&&document.querySelector('#side-panel-title').textContent==='Risk report'&&${catalog}.context.contextId===window.__tradingReports(window.__riskReads).at(-1).data.context.contextId&&${tileSays('Set up in the panel')}`);
   await check('no report is chosen for the person: the form asks for one before it can run',"[...document.querySelectorAll('input[name=risk-choice]')].every(c=>!c.checked)&&!document.querySelector('#risk-form').checkValidity()&&document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden");
@@ -117,9 +130,16 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `(()=>{const targets=${heldTargets};return !document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden&&targets.length>0&&targets.every(t=>t.shockDefault?.status==='configured'&&!!t.shockDefault.size);})()`);
   await shot('risk-held-desktop');
   const requestsBefore=await evaluate('window.__riskRequests.length');
+  await click('#blotter-dock [aria-label="Close Summary"]');
   // The person asks to switch user, then runs the report instead of answering the question about the setup's edits.
   await click('#profile-open');await set('#profile','viewer');await click('#open');await wait(asksToLeave);
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
+  const reportPanel="document.querySelector('#desk-risk-full')";
+  await check('a new report opens above the desk even with Summary closed',
+    `(()=>{const panel=${reportPanel},box=panel.getBoundingClientRect();return panel.open&&box.height>0&&box.top>=0&&box.top<innerHeight&&panel.checkVisibility()&&!panel.closest('#blotter-pane-summary');})()`);
+  await wait("document.querySelector('#desk-risk-full-results .risk-result-chart')&&document.querySelector('#desk-risk-full-results .risk-result-table [data-risk-factor]')");
+  await shot('risk-open-results');
+
   await check('a run takes the setup\'s edits, so the panel withdraws its unanswered question about them, and the page says that the user was not switched',
     `!(${asksToLeave})&&${panelRisk}&&document.querySelector('#profile-label').textContent==='Risk Analyst'&&(${notice})==='The user was not switched, because you stayed in the Blotter.'`,
     `[document.querySelector('#position-details-prompt').textContent,document.querySelector('#position-details').dataset.mode,document.querySelector('#profile-label').textContent,${notice}]`);
@@ -131,6 +151,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('the results say which report was run with configured curve defaults and which held prices it did not shock, if any',
     `(()=>{const n=${heldTargets}.length,left=${catalog}.heldContractsWithoutTarget;return document.querySelector('#risk-run-setup')?.textContent==='Shock every held contract · '+n+' held contracts by their curves\\' default shocks · '+(left.length?'not shocked, as no whole-contract target covers '+(left.length===1?'it':'them')+': '+left.join('; '):'every held price shocked');})()`,
     "document.querySelector('#risk-run-setup')?.textContent");
+  await click('#desk-risk-full > summary');await click('#blotter-reset-layout');await wait(idle);
+  await check('a layout change respects the reader closing a completed report',`!${reportPanel}.open`);
   await check('the Risk lens shows each position\'s shock, up and down changes and delta, signed, and how many shocks move one that several move, never a sum',
     `(()=>{const reports=${runReports(`Math.ceil(${heldTargets}.length/16)`)},rows=[...document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)')],columns=[...document.querySelectorAll('#desk-positions .tabulator-col')].map(c=>({title:c.querySelector('.tabulator-col-title').textContent.trim(),shown:c.style.display!=='none'})),titles=columns.map(c=>c.title),shownTitles=columns.filter(c=>c.shown).map(c=>c.title);
       // The lens's columns are in the grid, a docked panel taking the shock's first when they do not fit; the values' are not shown.
@@ -269,6 +291,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     await new Promise(resolve=>setTimeout(resolve,11000));window.__slowRiskAdmission=performance.now()-started;return response;
   };})()`);
   // Each part's job is read as under way for a few polls, so that polling can be seen to leave the panes and the grid as they are.
+  await evaluate(`${reportPanel}.open=false`);
   await evaluate('window.__holdRiskJobs=true;window.__heldPolls=0');await click('#risk-queue',60000);
   await check('queued multi-part batch admission waits for a slow real accepted reply',"window.__slowRiskAdmission>10000");
   await evaluate(`(()=>{const h=document.querySelector('#desk-positions .tabulator-tableholder');window.__polling={redraws:0,widths:new Set([h.clientWidth])};
@@ -279,6 +302,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     'window.__polling.redraws===0&&window.__polling.widths.size===1','({redraws:window.__polling.redraws,widths:[...window.__polling.widths]})');
   await evaluate('window.__pollingObserver.disconnect();clearInterval(window.__pollingWidths)');
   await evaluate('window.__holdRiskJobs=false');await wait(inline+'&&'+idle,60000);
+  await check('a queued run opens its full report on completion',`${reportPanel}.open&&${reportPanel}.checkVisibility()`);
   await check('a queued configured batch admits one job for each part under one retained context',
     `(()=>{const c=${catalog},jobs=window.__riskJobs.slice(${jobsBefore});return jobs.length===${parts}&&new Set(jobs.map(j=>j.id)).size===jobs.length&&jobs.every(j=>j.context.contextId===c.context.contextId&&j.run&&j.run.id===jobs[0].run.id&&j.run.parts===jobs.length);})()`);
   await check('the queued parts complete as one run whose results come back inline',
@@ -360,6 +384,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await click('#position-details-prompt button:not(.secondary)');await wait("document.querySelector('#position-details').hidden&&"+idle);
   await evaluate("window.__catalogEdit=({excludedPositions,...rest})=>rest");
   await click('#blotter-risk');await wait("document.querySelector('#position-details').dataset.mode==='risk'&&"+idle);
+  await check('an unavailable catalog does not imply a whole-book report',
+    "!document.querySelector('#risk-scope').textContent.includes('Selected books and portfolios')");
   await check('a catalog that does not say which positions a run leaves out is refused, and the report offers nothing to run',
     "document.querySelector('#error').textContent.includes('The risk catalog is inconsistent. Reload it.')&&document.querySelector('#risk-fields').disabled&&!document.querySelector('#risk-status').hidden&&!document.querySelector('#risk-reload').hidden",
     "[document.querySelector('#error').textContent,document.querySelector('#risk-status').textContent]");
@@ -443,7 +469,11 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('results prepared late for a run no longer on screen are not drawn while the run on screen is being prepared',
     "document.querySelector('#desk-lens').hidden&&![...document.querySelectorAll('#blotter-strip .strip-item')].filter(i=>i.querySelector('.strip-label').textContent.startsWith('Risk')).find(i=>i.dataset.currency)&&!document.querySelector('#desk-run').hidden",
     "[document.querySelector('#desk-lens').hidden,[...document.querySelectorAll('#blotter-strip .strip-item')].filter(i=>i.querySelector('.strip-label').textContent.startsWith('Risk')).map(i=>i.textContent).join(' ')]");
-  await evaluate('window.__holdDisplay=false;for(const release of window.__heldDisplay.slice(1))release()');await wait(inline+'&&'+idle);
+  // Return to the same validated read with its original formatter still waiting.
+  await evaluate('window.__holdDisplay=false');await click('#nav-risk');await wait(idle);await openPositions(click,wait);
+  await wait(inline+'&&'+idle,60000);
+  await check('returning to an unchanged read restarts a pending report display without the late response',`${reportPanel}.open&&${reportPanel}.checkVisibility()`);
+  await evaluate('for(const release of window.__heldDisplay.slice(1))release()');await wait(idle);
   await check('and the run on screen draws its own results once they are prepared',
     "[...document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group) [tabulator-field=c7]')].some(cell=>cell.textContent.startsWith('±0.41'))&&![...document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group) [tabulator-field=c7]')].some(cell=>cell.textContent.startsWith('±0.37'))",
     "[...document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group) [tabulator-field=c7]')].map(cell=>cell.textContent)");

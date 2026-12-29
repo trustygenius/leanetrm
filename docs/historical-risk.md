@@ -27,7 +27,9 @@ there is no product allowlist or Greek-based factor pruning.
    and reused while its captured inputs remain the same. **Preview price coverage**
    is optional. Insufficient common history or excluded holdings produces an
    unavailable report with coverage evidence, never a partial successful estimate.
-4. Read the empirical distribution, full-PV loss series with VaR/ES, and signed book
+4. Check the overview for results by measure and currency when there is more
+   than one. Choose a measure for its detailed report. Read the empirical
+   distribution, full-PV loss series with VaR/ES, and signed book
    allocations. Inspect book/trade allocation tables, then select a historical
    sample to see its business-session dates, factor moves and every retained
    trade/Side binding's base PV, scenario PV and loss. Each native currency and
