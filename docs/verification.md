@@ -16925,6 +16925,7 @@ hourly LMP sources made the whole workspace read answer
 - An ISO credit assessment used to fail on such a node. It now lists the
   position in `excludedPositions` with the reason, as it does for a missing
   auction mark, and leaves its exposure out of the requirement.
+  The credit record of 2026-12-29 below reverses this.
 - `tools/run_preview.py --check` passed with `--iso-topology-check` and
   `--iso-virtuals-check`. `tools/check_iso_topology.py`, `check_iso_ftr.py`,
   `check_iso_ftr_slice3.py`, `check_iso_virtuals.py` and
@@ -16991,3 +16992,28 @@ Not run: hosted CI on this revision, the other `tools/check_all.py` groups, the
 web tests and `tools/check_all.py` itself, which refuses the local Node version.
 No durable risk job was run on such a node, and no path virtual whose sink is
 the node with two sources was booked.
+
+### ISO credit over a node with two day-ahead sources — 2026-12-29
+
+An ISO credit assessment refuses again when a position in its scope is on a
+pricing node with two visible day-ahead sources. Leaving the position out, as
+recorded on 2026-12-25, understated the requirement. Checked on Linux, 4 CPUs,
+PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and Chrome for Testing 159,
+over `master` `690b418`, synthetic data and owned disposable databases only.
+
+- **Before** the correction, the changed checks in `tools/run_preview.py --check`
+  with `--iso-ftr-check` and `--iso-ftr-slice3-check` failed: the assessment
+  answered `200`.
+- **After** it, both passed with `--browser-check` (16 and 14 browser checks).
+  `margin/evaluate` and `iso/ftr/credit/evaluate` refuse an obligation and an
+  option on that node with `422 iso_ftr_da_source_ambiguous`, and the Margin
+  page shows the reason and no requirement.
+- PJM credit over a book without such a position and ERCOT credit over every
+  book still answer. A missing auction mark still only excludes its position.
+- `tools/check_iso_ftr.py`, `check_iso_ftr_slice3.py`,
+  `check_module_boundaries.py` and `check_standalone.py`, `OpenEtrm.Api.Checks`
+  with `--iso-ftr` and `--product-modules`, and the repository's decision,
+  documentation and module tests passed; ruff and ty pass on the two changed
+  Python checks.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and the web tests.

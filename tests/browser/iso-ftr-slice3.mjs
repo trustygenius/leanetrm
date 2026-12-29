@@ -177,11 +177,21 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await set('[data-margin="param-iso-floor"]','0.10');
   await set('[data-margin="param-iso-adder"]','0.25');
   await click('[data-margin="evaluate-submit"]');
+  await wait("document.querySelector('[data-margin=\"message\"]').textContent.startsWith('Multiple visible day-ahead')&&"+idle,25000);
+  await check('Risk -> Margin refuses ISO PJM FTR Credit over a node with two day-ahead sources, says why and shows no requirement',
+    "document.querySelector('[data-margin=\"message\"]').textContent==='Multiple visible day-ahead hourly LMP sources match this pricing node.'&&!document.querySelector('[data-margin-kpi=\"portfolio-im\"]')");
+
+  // Book A holds no position on that node
+  const bookA=await evaluate("Array.from(document.querySelector('[data-margin=\"scope\"]').options).find(o=>o.value.startsWith('book:')&&o.textContent.startsWith('Book A ·'))?.value||''");
+  if(!bookA)throw Error('Expected Book A margin scope');
+  await set('[data-margin="scope"]',bookA);
+  await click('[data-margin="evaluate-submit"]');
   await wait("document.querySelector('[data-margin=\"audit\"]')?.textContent.includes('pjm_ftr_credit_v1')&&!!document.querySelector('[data-margin-kpi=\"portfolio-im\"] strong')&&"+idle,25000);
   await check('Risk -> Margin evaluates ISO PJM FTR Credit as Internal Estimate with plain component labels and SHA-256 audit details',
     "(()=>{const t=document.querySelector('#margin-page').textContent||'';return document.querySelector('[data-margin-kpi=\"portfolio-im\"] strong').textContent.includes('USD')&&t.includes('PJM path exposure')&&!t.includes('pjm_path_exposure')&&!t.includes('SPAN Down vs Up')&&document.querySelector('[data-margin=\"audit\"]').textContent.includes('pjm_ftr_credit_v1')&&document.querySelector('[data-margin=\"audit\"]').textContent.includes('Official clearing call: No')&&document.querySelector('#error').hidden;})()");
   await shot('iso-ftr-margin-pjm');
 
+  await set('[data-margin="scope"]','all');
   await set('[data-margin="methodology"]','IsoErcotCrrCredit');
   await wait("!!document.querySelector('[data-margin=\"param-iso-fwd-mult\"]')&&"+idle,10000);
   await set('[data-margin="param-iso-rule"]','ercot_proto_2026_r1');

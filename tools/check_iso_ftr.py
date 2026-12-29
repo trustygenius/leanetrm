@@ -1908,8 +1908,26 @@ def run_checks(
             "bookIds": [book2_id],
         }
 
+    pjm_credit = {
+        "context": {
+            "snapshotId": snap_id,
+            "convention": manifest["futuresConvention"],
+            "knowledgeMode": "current",
+        },
+        "methodology": "IsoPjmFtrCredit",
+        "bookIds": [book2_id],
+        "isoMarketCode": "pjm",
+        "parameterSetVersion": "pjm_tariff_2026_r1",
+        "minimumPerMwhFloor": "0.10",
+        "undiversifiedAdderPerMwh": "0.25",
+        "postedCreditLimit": "50000",
+    }
     one_source_risk = _book2_risk()
     risk_client.call("portfolio/risk", one_source_risk)
+    assessed = risk_client.call("margin/evaluate", pjm_credit)
+    assert two_source["tradeId"] not in {
+        e["tradeId"] for e in assessed["excludedPositions"]
+    }, assessed["excludedPositions"]
     editor.call(
         "iso/lmp/sources/save",
         {
@@ -1963,9 +1981,11 @@ def run_checks(
             "portfolio/risk/jobs",
             {"requestId": str(uuid4()), "request": two_source_risk},
         ),
+        ("margin/evaluate", pjm_credit),
+        ("iso/ftr/credit/evaluate", pjm_credit),
     ):
         refused = risk_client.call(path, body, expected=422)
-        assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
+        assert refused["code"] == "iso_ftr_da_source_ambiguous", (path, refused)
     refused = trader.call(
         "iso/ftr/funding/determine",
         {**det_req, "requestId": str(uuid4())},
@@ -1973,7 +1993,7 @@ def run_checks(
     )
     assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
     print(
-        "PASS ISO FTR two DA sources on one node: only its position is unvalued, and trade valuation, risk and funding refuse to choose a source",
+        "PASS ISO FTR two DA sources on one node: only its position is unvalued, and trade valuation, risk, credit and funding refuse to choose a source",
         flush=True,
     )
 

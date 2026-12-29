@@ -985,7 +985,7 @@ internal sealed class IsoFtrSlice3Store(PreviewDatabase database)
                         var d = await IsoFtrPortfolio.EvaluateDetails(connection, database, frame, [ob], ct);
                         obDetails[(ob.Trade, ob.Binding)] = d[(ob.Trade, ob.Binding)];
                     }
-                    catch (MarketDataException ex)
+                    catch (MarketDataException ex) when (CreditExcludable(ex))
                     {
                         obErrors[(ob.Trade, ob.Binding)] = ex.Message;
                     }
@@ -1060,7 +1060,7 @@ internal sealed class IsoFtrSlice3Store(PreviewDatabase database)
                         var d = await IsoFtrSlice3Portfolio.EvaluateOptionDetails(connection, database, frame, [opt], ct);
                         optDetails[(opt.Trade, opt.Binding)] = d[(opt.Trade, opt.Binding)];
                     }
-                    catch (MarketDataException ex)
+                    catch (MarketDataException ex) when (CreditExcludable(ex))
                     {
                         optErrors[(opt.Trade, opt.Binding)] = ex.Message;
                     }
@@ -1203,6 +1203,10 @@ internal sealed class IsoFtrSlice3Store(PreviewDatabase database)
             compLines,
             excluded.ToImmutable());
     }
+
+    // Leaving a position out understates the requirement. Two day-ahead sources on its node are a conflict to resolve,
+    // not an input that is still missing, so they refuse the whole assessment.
+    private static bool CreditExcludable(MarketDataException error) => error.Code != "iso_ftr_da_source_ambiguous";
 
     private static readonly AmountFormat CreditRateFormat = new(6, CashTieRule.ToEven, false, true);
     private static readonly AmountFormat CreditCashFormat = new(6, CashTieRule.ToEven, false, true);
