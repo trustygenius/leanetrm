@@ -1,3 +1,23 @@
+## Two tenants in one database stay apart (`claude/elegant-gates-rjnjea` branch)
+
+Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on Linux
+against disposable PostgreSQL 19.0 clusters (the conda-forge build, not the
+Debian packages the workflow installs) holding all 576 migrations and synthetic
+rows only. The branch changes no migration and no application code.
+
+| Check | Result |
+| --- | --- |
+| `tools/check_client_separation.py --pg-bin PATH` | Passed in about one minute. Each tenant sees its own row in 179 tables, may add its own row in 101, and reaches a lookup with its own identifiers in 682 of 995 routines; none of these returned, changed or added another tenant's record. |
+| The same check with one deliberate hole at a time | 24 of 24 caught: missing, always-true and permission-only policies, row-level security off on a table and a partition, writes that read no column, a policy that fails, a private table or truncation granted, a view and routines that bypass the policies, another tenant's identifier beside the caller's own catalog, unchecked worker and scheduler routines, a member list of every tenant, and a catalog check that ignores the catalog. |
+| `python3 -m unittest tests.test_check_all` | 99 tests passed. |
+| Two sessions of different tenants, one holding its transaction for two seconds | A write waited for the other tenant's write, an access change waited for the other tenant's open read, and a read waited for the other tenant's access change. A page that selects current knowledge waited for the other tenant's write; a plain read did not. |
+| Independent adversarial review | Found no record that crosses tenants. It found eight kinds of hole the first version of the check missed and three wrong statements in the documentation; the check now catches each, and the statements are corrected. |
+| Pinned ruff and ty (`uv run --locked`) | The new check passes `ruff check`, `ruff format --check` and `ty check` in full. |
+
+Not verified: the API, the risk worker, collector and scheduler roles acting for
+two tenants, and routines that refuse the check's generic arguments. The limits
+are in [security.md](security.md#several-tenants-in-one-database).
+
 ## The merge queue does not repeat passed checks (D405, `ci/faster-merge-queue` branch)
 
 Verified on 28 December 2026 on branch `ci/faster-merge-queue`, on `master` at

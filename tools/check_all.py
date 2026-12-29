@@ -810,6 +810,11 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "tenant separation across the complete schema",
+        [sys.executable, "tools/check_client_separation.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
