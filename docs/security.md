@@ -416,6 +416,54 @@ and context expiry. Historical market selectors cannot restore old authority.
 Runtime has no direct state-column update permission. The permission-checked
 market sealing routine still validates exact references and bundle completeness.
 
+### Several tenants in one database
+
+`tools/check_client_separation.py --pg-bin PATH` runs in the database group. It
+applies every migration to a disposable cluster, places one synthetic row per
+table for each of two tenants, and acts as each tenant in turn:
+
+- Every table an application role can touch forces row-level security, except the
+  fixed list `lifecycle.action_kinds`. A policy that checks no more than a
+  permission is paired with a restrictive one, readable views apply the caller's
+  policies, and no application role can truncate a table.
+- The runtime role reads, updates and deletes no other tenant's row, including by
+  a write that reads no column, and cannot add one for it.
+- Each routine the runtime role can call as the security owner is called with the
+  caller's own identifiers, the other tenant's and unknown ones, alone and beside
+  the caller's own catalog. The other tenant's must behave as unknown ones do.
+  The check names the reviewed exceptions: two catalog reads answer denied
+  instead of missing, and role definitions, model vendor mappings and page names
+  are shared by the installation.
+- Each routine any application role can call as the security owner reaches a check
+  of its caller, or is reviewed and listed.
+
+It does not prove the absence of a leak. The rows are not valid business records.
+A tenant sees its own row in 179 tables; the policies of the other readable tables
+are checked by structure only. Of the 995 routines, 313 refuse the generic
+arguments before looking anything up, and a new routine that does so is not
+reported. Reaching a check does not show that the check is the right one. The
+service roles other than the runtime role are checked by structure only, and the
+API is not exercised.
+
+Separate records are not separate capacity. Tenants in one database share:
+
+- **Writes.** Most business writes take one database-wide advisory lock, so one
+  tenant's open write delays the others' writes. It also delays a page that
+  selects current knowledge, because certifying the knowledge clock takes the
+  same lock. Other reads are not delayed.
+- **Access changes.** A change to any tenant's members or grants waits for every
+  open request, and new requests wait for it.
+- **The assistant and power collection.** One process per database holds the agent
+  worker lock, and one collector at a time holds the power collection lock.
+- **Sign-in names.** An issuer and subject belong to one principal in the
+  installation, so two tenants cannot both register the same login name. The
+  refusal tells an administrator that the name is in use elsewhere.
+- **Operators.** An installation operator with `ManageAllJobs` sees and controls
+  every tenant's jobs.
+
+One API process also serves one configured tenant and workspace. These limits
+need their own changes before many tenants share a database.
+
 ## Requests the API cannot read
 
 The API reads a request body of at most 32 KiB. Binding reads the query values and the

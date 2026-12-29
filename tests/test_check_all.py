@@ -2401,6 +2401,26 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_client_separation_check_runs_in_database_group(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            expected = [
+                sys.executable,
+                "tools/check_client_separation.py",
+                "--pg-bin",
+                "/pg",
+            ]
+            self.assertEqual(
+                commands.count(expected), int(group in ("all", "database")), group
+            )
+
     def test_iso_virtual_evidence_reads_check_runs_in_database_group(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands: list[list[str]] = []
