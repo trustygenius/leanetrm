@@ -488,6 +488,15 @@ Close-out:
   (D214) keeps its per-period quantities. The browser never derives these. Missing or ambiguous terms (for example a
   partly settled swap) return a structured error shown in the form, never a
   guessed draft.
+- A draft is refused when the position is known to change after the selected
+  close (D650): a later revision of the future or swap, or a period of one of the
+  swap's sides settled later. The refusal says when, in the display time zone, and
+  asks for a close at or after that time. "Known" is what the read's knowledge
+  cutoff admits, so a draft under an earlier cutoff is still of the position as it
+  was known then. A later payment, daily margin or settlement correction does not
+  refuse: it leaves what is open as it was. An adjustment is refused in the same
+  way. Known gap: a future finally settled after the selected close is still
+  drafted.
 - The draft opens in the existing booking or swap form for review. The trader
   may edit it; booking uses the existing booking operations, retained
   requests and idempotency. Nothing books from the menu.

@@ -83,6 +83,13 @@ internal static class CloseOutDraftChecks
             catch(MarketDataException error){Check(name,error.Code=="close_out"&&reasons.All(r=>error.Message.Contains(r,StringComparison.Ordinal)),new{error.Code,error.Message});}
             catch(Exception error){Check(name,false,error.GetType().Name+": "+error.Message);}
         }
+        // And one for a later change states when the latest took effect.
+        async Task Stale(string name,Func<Task<JsonElement>> read,string reason,string latest)
+        {
+            try{var draft=await read();Check(name,false,draft);}
+            catch(LaterPositionChangeException error){Check(name,error.Code=="close_out"&&error.Message.Contains(reason,StringComparison.Ordinal)&&error.ChangedAt==Frame(latest).At,new{error.Code,error.Message,error.ChangedAt});}
+            catch(Exception error){Check(name,false,error.GetType().Name+": "+error.Message);}
+        }
         static string[] Strings(JsonElement array,string field)=>array.EnumerateArray().Select(e=>e.Text(field)).ToArray();
 
         // A long future closes with a sale of the same lots of the same contract in the same book, at the Blotter's mark.
@@ -163,6 +170,29 @@ internal static class CloseOutDraftChecks
         await Refused("under a cutoff before the settlements, the settled swap's January is fixed but not settled",
             ()=>Draft("february",settled,earlier:unsettled),"2021-01-01","fixed but not settled");
         await Refused("a contract-total swap with settled periods is refused",()=>Draft("february",Position("contractTotal")),"contract-total quantity");
+
+        // A draft at a close is refused once the position is known to change, or to settle, after that close: it would offset what the
+        // position no longer is. The bookings were for 100 and 8 lots on 16 December, changed on the 17th to 60 and 3. The
+        // future was changed again, to 2, at the booking close.
+        var unchanged=fixture.GetProperty("unchangedContext").Deserialize<ScheduleContext>(Json)!;
+        var staleSwap=Position("swapBeforeChange");var staleFuture=Position("futureBeforeChange");var settledLater=Position("swapBeforeSettlement");
+        await Stale("a swap changed after the close is refused, saying when it changed",()=>Draft("before",staleSwap),"changed after the selected close","between");
+        await Stale("a future changed twice after the close is refused, saying when it last changed",()=>Draft("before",staleFuture),"changed after the selected close","booking");
+        await Stale("a swap settled in part after the close is refused, saying when",()=>Draft("before",settledLater),"settled after the selected close","between");
+        await Stale("an increase of a swap changed after the close is refused",()=>Adjust("before",staleSwap,"increase","10"),"changed after the selected close","between");
+        await Stale("a reduction of a future changed after the close is refused",()=>Adjust("before",staleFuture,"reduce","1"),"changed after the selected close","booking");
+        await Refused("an increase of a scheduled swap settled after the close is refused for what no close would allow",()=>Adjust("before",settledLater,"increase","10"),"Book the change as a swap of its own");
+        foreach(var close in new[]{"between","booking"})
+            Check($"at the {close} close, the changed swap drafts what it holds then",(await Draft(close,Position("changedSwap"))).GetProperty("terms").Text("quantity")=="60");
+        Check("from its last change on, the changed future drafts what it holds",(await Draft("booking",Position("changedFuture"))).GetProperty("terms").Text("lots")=="-2");
+        await Refused("from the settlement on, the settled swap says what is ambiguous",()=>Draft("between",settledLater),"settled on one side only");
+        // What was recorded after a knowledge cutoff does not enter the view under it.
+        Check("under a cutoff before the change, the swap drafts what it was known to hold",
+            (await Draft("before",staleSwap,earlier:unchanged)).GetProperty("terms").Text("quantity")=="100");
+        Check("under a cutoff before the change, the future drafts what it was known to hold",
+            (await Draft("before",staleFuture,earlier:unchanged)).GetProperty("terms").Text("lots")=="-8");
+        Check("under a cutoff before the settlement, the swap drafts every period",
+            (await Draft("before",settledLater,earlier:unchanged)).GetProperty("periods").GetArrayLength()==4);
 
         // An adjustment (D424) trades a stated quantity on the position's own side to increase it and on the other to reduce it.
         // The expected lots follow from the bookings (long 40, short 15), never from the draft read.

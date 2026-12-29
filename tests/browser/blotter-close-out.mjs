@@ -306,3 +306,28 @@ export async function adjustments(page){
   await adjust('increase','1e3');
   await check('a quantity that is not a plain positive decimal is refused beside it',refusedBeside('Buy more','1e3'),beside);
 }
+
+// At a close before a swap's quantity changed, the Blotter shows what it held then. A close-out of that would offset what it no longer is,
+// so the backend refuses it, and the details say when it changed, in the person's time zone, in place of a form.
+export async function laterChange(page){
+  const {evaluate,wait,check,set,idle,fixture}=page;
+  await openBlotter(page,fixture.frames.before.at.slice(0,19));
+  const {tradeId}=fixture.positions.swapBeforeChange;
+  const reference=await evaluate(`window.__closeOut.holdings.find(h=>h.tradeId===${JSON.stringify(tradeId)}).tradeReference`);
+  const key=await onlyRow(page,reference);
+  await rightClick(page,key);await wait(`!!${menu}`);
+  await chooseItem(page,'Close out…');
+  const said="document.querySelector('#position-details-view #close-out-refusal')";
+  const observed=`({said:${said}?.textContent,drafts:window.__closeOut.drafts,banner:document.querySelector('#error').hidden?'':document.querySelector('#error').textContent})`;
+  await check('a close-out at a close before the swap changed is refused in the details, saying when it changed, with no form and no banner',
+    `(()=>{const said=${said};return !!said&&said.textContent.startsWith(${JSON.stringify(`Close-out of ${reference} was not drafted. This trade was changed after the selected close. Select a close at or after that change. It took effect at Dec 17, 2020, `)})&&
+      Date.parse(said.querySelector('time').dateTime)===Date.parse(${JSON.stringify(fixture.frames.between.at)})&&
+      document.querySelector('#position-details-form').hidden&&window.__closeOut.drafts.at(-1).status===422&&window.__closeOut.sent.length===0&&document.querySelector('#error').hidden;})()`,observed);
+  const chosen=await evaluate("document.querySelector('#zone').value");
+  const showIn=async zone=>{await set('#zone',zone);await evaluate("document.querySelector('#preferences-form').requestSubmit()");await wait(idle,30000);};
+  for(const [zone,short] of [['UTC','UTC'],['America/Chicago','CST']]){
+    await showIn(zone);
+    await check(`the time of the change is shown in ${zone} once that is the person's zone`,`${said}?.textContent.endsWith(' ${short}.')`,observed);
+  }
+  await showIn(chosen);
+}

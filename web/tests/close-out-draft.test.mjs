@@ -41,6 +41,9 @@ test('only the backend’s close-out refusal is said in the details; it still re
   assert.equal(said.code,'close_out');assert.equal(said.shown,true);
   for(const other of [Object.assign(Error('The app could not complete that request.'),{code:'request_failed'}),Error('The close-out draft is of another instrument than the position it closes.'),'text'])
     assert.equal(closeOutRefusal(other,'PPA-1'),undefined);
+  assert.equal('changedAt' in said,false);
+  const later=closeOutRefusal(Object.assign(Error('This trade was changed after the selected close.'),{code:'close_out',details:{changedAt:'2020-12-17T16:00:00+00:00'}}),'TRD-7');
+  assert.equal(later.changedAt,'2020-12-17T16:00:00+00:00');
   // A caller of the Blotter's operations hears the refusal as a rejection.
   const handlers={draftCloseOut:async()=>{throw said;}};
   await assert.rejects(createBlotterOperations(handlers,{busy:()=>false})({kind:'draftCloseOut',key:'71000000-0000-4000-8000-000000000009:72000000-0000-4000-8000-000000000008'},{placed:false}),error=>error===said);

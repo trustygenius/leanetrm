@@ -1,7 +1,8 @@
 import {retainedKnowledge} from './read-references.js';
 // A close-out draft (blotter-workbench.md, Row context menu): the backend's offsetting trade of one position revision, which the booking
 // and swap forms open for review. Every term, side, quantity and price is the backend's; the browser only reads, labels and shows them.
-import {displayInstant} from './market-view.js';
+import {displayInstant,publicText} from './market-view.js';
+import {userTime} from './user-time-display.js';
 import type {AdjustDirection} from './position-actions.js';
 
 /** The close the drafted price was read at, as the backend states it: its instant, and a UTC label of its own. */
@@ -57,14 +58,22 @@ export function readCloseOutDraft(value:unknown,kind:'future'|'financial_swap',a
   return draft as unknown as CloseOutDraft;
 }
 
+/** A refused draft, and when the change it was refused for took effect, where the backend says. */
+export type DraftRefusal=Error&{code:'close_out';shown:true;changedAt?:string};
 /**
  * A failed draft read as the details say it: the backend's own close-out refusal, which the details show in place of a form, marked
  * `shown` so that no banner repeats it, though the operation still rejects with it. Any other failure is not a refusal to show there.
  */
-export function closeOutRefusal(error:unknown,reference:string,adjustment?:string):(Error&{code:'close_out';shown:true})|undefined{
+export function closeOutRefusal(error:unknown,reference:string,adjustment?:string):DraftRefusal|undefined{
   if(!(error instanceof Error)||(error as {code?:unknown}).code!=='close_out')return undefined;
+  const changedAt=(error as {details?:{changedAt?:unknown}}).details?.changedAt;
   const what=adjustment===undefined?`Close-out of ${reference} was not drafted.`:`${actionName(adjustment)} was not drafted for ${reference}.`;
-  return Object.assign(Error(`${what} ${error.message}`),{code:'close_out' as const,shown:true as const});
+  return Object.assign(Error(`${what} ${error.message}`),{code:'close_out' as const,shown:true as const,...(text(changedAt)?{changedAt:changedAt as string}:{})});
+}
+/** Writes why a draft was refused in `said`. The time of the change is written in the person's zone, and again when that changes. */
+export function sayDraftRefusal(said:HTMLElement,refused:Pick<DraftRefusal,'message'|'changedAt'>,zone:string){
+  said.textContent=publicText(refused.message);
+  if(refused.changedAt!==undefined)said.append(userTime(refused.changedAt,zone,' It took effect at ','.'));
 }
 
 /** What a form shows of the draft it was opened with: whose it is, and for an adjustment which, under the name its button has. */

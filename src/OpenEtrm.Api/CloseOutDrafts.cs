@@ -60,10 +60,18 @@ internal sealed record PositionAdjustment(bool Increase,ExactDecimal Quantity,st
 internal sealed record FutureDraft(string Kind,JsonObject Terms,object Price,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] object? Adjustment);
 internal sealed record SwapDraft(string Kind,JsonObject Terms,object Periods,int SettledPeriodsExcluded,object Price,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] object? Adjustment);
 
+// The refusal of a draft at a close before the position's latest change, with when that took effect: a page shows it in the person's zone.
+public sealed class LaterPositionChangeException(string message,DateTimeOffset changedAt):MarketDataException("close_out",message)
+{
+    public DateTimeOffset ChangedAt{get;}=changedAt;
+}
+
 // A close-out draft (owner, 2026-10-30) is the offsetting trade of one position revision in the pinned context: the same
 // instrument, contract or delivery, book and parties, the opposite side, the open quantity and, as the price, the position's
 // curve price at the selected close. It books nothing; the trader reviews it in the booking form, which assigns the booking's
 // own identity and server facts. Every term comes from the revision or the context; anything ambiguous refuses the whole draft.
+// So does a change or a settlement that the read's cutoff knows and that takes effect after the close (D650): the draft would
+// offset what the position no longer is.
 internal static class CloseOutTerms
 {
     internal const string PriceSource="curve_price";
@@ -83,6 +91,16 @@ internal static class CloseOutTerms
     // A booked price is an exact decimal; a curve price that is only an exact fraction would need a rounding policy first.
     internal static string Exact(string mark)=>!mark.Contains('/')?mark:
         throw Refused("The curve price at this close is not an exact decimal, so it cannot be drafted as a price without a rounding policy.");
+    internal static async Task RequireLatest(NpgsqlConnection connection,Guid catalog,Guid trade,CancellationToken ct)
+    {
+        await using var command=ScheduleStore.Command(connection,"SELECT kind,effective_at FROM security.later_position_change($1,$2)",catalog,trade);
+        await using var reader=await command.ExecuteReaderAsync(ct);
+        if(!await reader.ReadAsync(ct))return;
+        throw new LaterPositionChangeException(reader.GetString(0)=="terms"
+            ?"This trade was changed after the selected close. Select a close at or after that change."
+            :"At least one period of this swap was settled after the selected close. Select a close at or after that settlement.",
+            reader.GetFieldValue<DateTimeOffset>(1));
+    }
     internal static MarketDataException NoMark(string code)=>Refused($"The selected close has no curve price for this position ({code}).");
 }
 
@@ -125,6 +143,7 @@ public sealed partial class FuturesStore
     internal async Task<object> DraftCloseOut(NpgsqlConnection connection,PreviewData data,InputFrame frame,TradePositionSelection selected,FuturesReadRequest context,PositionAdjustment? adjustment,CancellationToken ct)
     {
         var resolved=await ReadTrades(connection,data,await Books(connection,ct),[],[],ct,selected);
+        await CloseOutTerms.RequireLatest(connection,manifest.CatalogId,selected.TradeId,ct);
         var trade=resolved.Trades.Single();var row=resolved.Rows.Single(r=>r.Id("binding_id")==selected.BindingId);
         var position=trade.Instruments.Single(p=>p.Id==selected.BindingId);
         var execution=FuturesExecution.Require(position);var side=execution.MarketBinding;
@@ -174,6 +193,7 @@ public sealed partial class SwapStore
         var terms=Terms(data,row,frame.Id);var scheduled=terms.Scheduled;
         if(adjustment is not null&&scheduled is not null)
             throw CloseOutTerms.Refused("A scheduled swap holds a quantity for each period, so one stated quantity cannot increase or reduce it. Book the change as a swap of its own.");
+        await CloseOutTerms.RequireLatest(connection,manifest.CatalogId,selected.TradeId,ct);
         // The first side states the fixed price the draft sets, the second the floating curve price it is set to; each is
         // checked on its own, so no side's terms are read before its kind is known.
         if(scheduled is null?terms.FirstFloating is not null:scheduled.First.Periods.All(p=>p.Floating is not null)&&scheduled.Second.Periods.All(p=>p.Floating is not null))

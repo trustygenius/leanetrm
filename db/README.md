@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (577 contiguous migrations on this branch):
+Recent schema groups and their contracts (578 contiguous migrations on this branch):
 
+- [0578](migrations/0578_later_position_change.sql) adds
+  `security.later_position_change(catalog, trade)`, which states the latest
+  revision of a future or swap, or first settlement of a period of a swap's Side,
+  that takes effect after the read's As of and that its knowledge cutoff knows.
+  The close-out and adjustment drafts refuse on it. It changes no table or row
+  (D650, `-- module: core`).
 - [0577](migrations/0577_workspace_save_lock.sql) adds
   `security.lock_workspace(lock, catalog)`, which locks one workspace's saves
   instead of the whole database's, and has every routine that took the
