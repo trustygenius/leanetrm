@@ -18432,3 +18432,71 @@ revision is a draft that no market revision references, so the database may hide
 it whatever the lookup does; the check shows such a code is refused but does not
 on its own prove the per-revision filter. The Trading P&L and Portfolio Risk FX selections are
 validated by their own stores and are not changed here.
+
+## D649 — A save holds up its own workspace only
+
+Requested by the owner on 2026-12-29; implemented on branch
+`claude/elegant-gates-rjnjea`, pending review and merge. It narrows the
+publication gate of D134 from the database to the workspace, and D420's account
+of who waits for it.
+
+**Problem.** Every publication took advisory lock `730849102`, one number for
+the whole database, and held it until commit. So did every read that resolves
+current knowledge, because it certifies what has been published. With two
+workspaces in one database, an open save in one delayed the other's saves and
+current pages for as long as it stayed open. Saving a date schedule, a TOU
+product, a curve or contract-date definition or a volatility surface definition
+took a further database-wide number with the same effect.
+
+**Decision.** The lock covers what it protects. Publications are numbered,
+certified and read per catalog, and a catalog belongs to exactly one workspace
+(`security.market_catalog_scopes`), so each workspace has its own lock.
+
+- `security.lock_workspace(lock, catalog)` takes it. The workspace is the bound
+  request's, whatever catalog the caller names, so a request can neither take
+  nor wait for another workspace's lock.
+- A worker without a request, such as the risk worker finishing a job or the
+  price collector, locks the workspace of the catalog it names.
+- With neither, the lock covers the whole database. An unforeseen caller can
+  delay others but cannot publish out of order. A transaction that needs both
+  takes the whole database first; the other order can deadlock with a waiting
+  save. The regional seed resolves current knowledge before it takes the lock,
+  so it now asks for its workspace's.
+- Work on the whole database takes the number alone, as before: migrations, the
+  server upgrade (`security.prepare_postgresql_upgrade` and
+  `security.admit_postgresql_upgrade`) and operators' scripts. A workspace's
+  lock shares that number, so each waits for the other.
+- A save of a date schedule (`730849103`) or a TOU product (`730849104`, which
+  now covers both saving and publishing one) uses the same function. The further
+  numbers for curve and contract-date definitions, custom curves and volatility
+  surface definitions were only ever taken inside the publication lock and are
+  removed.
+
+Creating shared partitions, the single price collector and the single agent
+worker keep their database-wide locks, because what they protect is shared.
+
+**Transition (D541).** Migration `0577` adds the function and rewrites the
+installed text of the 244 routines that took these locks, keeping any local
+change, owner, grant and setting. No row changes, so there is no populated
+upgrade check. Any starting release is supported, with no intermediate stop. The
+API of this release needs the migration, and an earlier API must not run beside
+it. An earlier API left serving on the migrated database keeps its saves in
+order, but booking a swap with a retained schedule there takes its workspace's
+lock and then the whole database's, so it can deadlock with another save or
+current read. PostgreSQL cancels one of the two, which stores nothing. See the
+[pilot operations guide](hosted-pilot.md#a-save-holds-up-its-own-workspace-only-d649-migration-0577).
+
+**Rejected alternatives.** Locking the catalog a caller names would let one
+workspace's request hold another's lock until its access is refused. Refusing a
+caller without a workspace would break operators' scripts and seeds. A separate
+number per workspace, without the shared one, would let a migration or a server
+upgrade run beside an open save.
+
+**Remaining.** Two workspaces whose identifiers hash to the same 32-bit number
+share a lock and delay each other, never more. Work on the whole database waits
+for the longest open save, and new saves queue behind it. When it ends, the
+saves it held up in one workspace are no longer served in the order they
+arrived. The runtime role can still take the database-wide number directly, as
+before: the lock orders the application's saves and is not a permission. A
+change to any workspace's members or grants still waits for every open request
+([security.md](security.md#several-tenants-in-one-database)).

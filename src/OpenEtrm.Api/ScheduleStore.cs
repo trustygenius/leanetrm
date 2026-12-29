@@ -61,7 +61,7 @@ WHERE(v.catalog_id,v.schedule_id,v.version)=($1,$2,$3) AND v.state='published'
         reader.IsDBNull(8)?null:reader.GetInt32(8),reader.IsDBNull(9)?null:reader.GetFieldValue<DateTimeOffset>(9),reader.GetString(10),temporal,CalendarAt(reader,calendarColumn));
     public async Task<int> Capture(NpgsqlConnection connection,CancellationToken ct)
     {
-        await using(var gate=Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
+        await using(var gate=Command(connection,"SELECT security.lock_workspace(730849102)"))await gate.ExecuteNonQueryAsync(ct);
         await using var command=Command(connection,"SELECT coalesce(max(publication_order),0) FROM market_data.date_schedule_versions WHERE catalog_id=$1",catalog);
         return (int)(await command.ExecuteScalarAsync(ct))!;
     }
@@ -72,7 +72,7 @@ WHERE(v.catalog_id,v.schedule_id,v.version)=($1,$2,$3) AND v.state='published'
         var calendar=body.Calendar is null&&engine!="date_schedule_v2"?null:await Calendar(connection,body.Calendar,ct);
         PublishedSchedules.Validate(body,engine,calendar);
         // One catalog lock serializes create/fork and quota admission across sessions.
-        await using(var gate=Command(connection,"SELECT pg_advisory_xact_lock(730849103)"))await gate.ExecuteNonQueryAsync(ct);
+        await using(var gate=Command(connection,"SELECT security.lock_workspace(730849103)"))await gate.ExecuteNonQueryAsync(ct);
         var all=await Read(connection,ct);Guid id;int version,generation;
         bool Same(ScheduleVersion value)=>value.Definition.Symbol==body.Definition.Symbol&&
             JsonSerializer.Serialize(value.Definition,Json)==JsonSerializer.Serialize(body.Definition,Json)&&value.Selection==body.Selection&&

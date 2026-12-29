@@ -900,6 +900,39 @@ stop. Any starting release is supported.
   upgrade depends on the new functions except jobs queued after it, which
   replay from their pins.
 
+### A save holds up its own workspace only (D649, migration 0577)
+
+Implemented on branch `claude/elegant-gates-rjnjea`, pending review and merge.
+No stored business-data change. Any starting release is supported, with no
+intermediate stop.
+
+- **Migration.** `0577_workspace_save_lock.sql` adds `security.lock_workspace`
+  and rewrites the installed text of the routines that took the publication lock
+  (`730849102`), the TOU publication lock (`730849104`) or the volatility surface
+  lock (`730849154`). It changes no row, owner, grant or setting. It takes the
+  write epoch and the database-wide publication lock, with a five-second lock
+  timeout, and refuses to commit (`workspace_save_lock_upgrade`) if a routine
+  still takes one of those numbers with a plain `pg_advisory_xact_lock` call.
+- **Prerequisite.** Stop the earlier API, apply the migration, then start this
+  release's API, which calls the new function. Do not run the two side by side.
+- **Affected interfaces.** None: no request, response or stored value changes.
+- **Behavior.** A save, or a read that resolves current knowledge, waits only
+  for others of its workspace.
+- **Operators' scripts.** `SELECT pg_advisory_xact_lock(730849102)` still stops
+  every save, and now waits for the open saves of every workspace; saves that
+  start meanwhile queue behind it, so set a lock timeout. Take it first: after a
+  save or a read of current knowledge in the same transaction it can deadlock.
+  Call `security.lock_workspace(730849102, catalog)` there instead. In `pg_locks`, a
+  workspace's lock is the `ExclusiveLock` with `classid=730849102` and
+  `objsubid=2`; each holder also has a `ShareLock` with `objid=730849102` and
+  `objsubid=1`.
+- **Recovery.** Returning to an earlier release requires restoring the backup
+  taken before the upgrade. If the earlier API is left serving on the migrated
+  database, as when a release is quarantined after its migrations, its saves stay
+  in order, but booking a swap with a retained schedule can deadlock with another
+  save or a read of current knowledge. PostgreSQL cancels one of the two with
+  `40P01`; that one stores nothing and can be repeated.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

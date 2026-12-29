@@ -710,7 +710,7 @@ Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`) creates
 closed, RLS-enforced, owner-immutable append-only tables
 `trading.battery_valuation_policies` and
 `trading.battery_valuation_policy_requests` (including `effective_at` for D238
-conflict checks and shared `pg_advisory_xact_lock(730849102)`), scope guard
+conflict checks and the publication lock, since D649 the workspace's own), scope guard
 `trading.battery_require_scope`, and six `SECURITY DEFINER`
 (`search_path=pg_catalog`) functions: `record_battery_valuation_policy`,
 `battery_valuation_policy_replay`, `battery_valuation_policy_status`,

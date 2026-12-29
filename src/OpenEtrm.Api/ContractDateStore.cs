@@ -146,7 +146,7 @@ SELECT h.definition_id,h.version,h.generation,h.state,h.code,h.name,h.effective_
     }
     async Task Lock(NpgsqlConnection connection,CancellationToken ct)
     {
-        await using var command=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102);SELECT pg_advisory_xact_lock(730849150)");
+        await using var command=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849102)");
         await command.ExecuteNonQueryAsync(ct);
     }
     async Task<ContractDateCommandReceipt?> Replay(NpgsqlConnection connection,Guid requestId,string operation,string payload,string permission,CancellationToken ct)

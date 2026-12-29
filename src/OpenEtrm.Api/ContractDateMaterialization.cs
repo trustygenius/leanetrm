@@ -35,7 +35,7 @@ public sealed class ContractDateMaterialization(Guid catalog,ContractDateStore m
             body.Contracts is null||body.Contracts.Length is <1 or >120||body.Contracts.Any(r=>r is null||r.ContractId==Guid.Empty||r.Ordinal<0||
                 string.IsNullOrWhiteSpace(r.Label)||r.Kind is not ("future" or "forward")||(r.Kind=="future")!=!string.IsNullOrWhiteSpace(r.FuturesSeriesCode))||
             body.Contracts.Select(r=>r.ContractId).Distinct().Count()!=body.Contracts.Length)throw Invalid();
-        await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))
+        await using(var gate=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849102)"))
             await gate.ExecuteNonQueryAsync(ct);
         await using(var authority=ScheduleStore.Command(connection,"SELECT security.current_write_context() AND security.market_access($1,'WriteMarketDefinitions') AND security.market_access($1,'ReadMarketData')",catalog))
             if(!Equals(await authority.ExecuteScalarAsync(ct),true))throw new PreviewDeniedException();

@@ -18,6 +18,9 @@ PPA_GENERATION_GUARD = '''
    JOIN trading.iso_generation_instruments g ON(g.catalog_id,g.reference_catalog_id,g.resource)=(a.catalog_id,a.reference_catalog_id,a.location_code)
    WHERE(x.catalog_id,x.instrument_id)=(catalog,instrument))
   THEN RAISE EXCEPTION 'iso_generation_ppa';END IF;'''
+# 0577 later has the booking paths lock their own workspace instead of the whole database.
+DATABASE_LOCK = 'pg_advisory_xact_lock(730849102)'
+WORKSPACE_LOCK = 'security.lock_workspace(730849102,catalog)'
 baseline = {}
 audit_tested = False
 
@@ -80,6 +83,7 @@ def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
     for signature, prior in baseline.items():
         assert prior["definition"].count(OLD) == 1
         definition = prior["definition"].replace(OLD, NEW)
+        definition = definition.replace(DATABASE_LOCK, WORKSPACE_LOCK)
         if signature == PPA:
             assert definition.count(PPA_RETAINED) == 1
             definition = definition.replace(
@@ -92,7 +96,7 @@ def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
     assert inventory(query, "strpos(p.prosrc,'" + OLD + "')>0") == {}
     print(
         "PASS workspace ceiling changes only the stated bound in every installed booking function, preserving authority and metadata; "
-        "only the PPA path differs further, by its generation guard (0562)",
+        "they differ further only by the workspace lock (0577) and, on the PPA path, its generation guard (0562)",
         flush=True,
     )
 

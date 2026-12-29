@@ -72,7 +72,7 @@ public sealed class TouProductStore(Guid catalog,Guid referenceCatalog,Guid refe
         if(body.HolidayTreatment!=PublishedTouBinding.HolidayConvention)throw new MarketDataException("tou_calendar_contract","Select the supported explicit weekly-mask holiday convention.");
         await using(var calendar=ScheduleStore.Command(connection,"SELECT security.read_side_calendar($1,$2,$3)",
             body.Calendar.Revision.CatalogId,body.Calendar.Revision.RevisionId,body.Calendar.Code))await calendar.ExecuteScalarAsync(ct);
-        await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849105)"))await gate.ExecuteNonQueryAsync(ct);
+        await using(var gate=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849104)"))await gate.ExecuteNonQueryAsync(ct);
         var all=await Read(connection,ct);Guid id;int version,generation;
         if(body.Id is null)
         {

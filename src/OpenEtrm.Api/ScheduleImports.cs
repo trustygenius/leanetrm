@@ -18,7 +18,7 @@ public static class ScheduleImports
     public static async Task<ScheduleVersion> Import(NpgsqlConnection connection,ScheduleStore store,ScheduleImportRequest body,CancellationToken ct)
     {
         if(body.Dates is null||body.Dates.Length is <1 or >2000)throw new TemporalException("schedule_definition","Import 1–2,000 date entries at a time.");
-        await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849103)"))await gate.ExecuteNonQueryAsync(ct);
+        await using(var gate=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849103)"))await gate.ExecuteNonQueryAsync(ct);
         var versions=await store.Read(connection,ct);
         var old=versions.Where(v=>v.Definition.Symbol==body.Symbol).OrderByDescending(v=>v.Version).FirstOrDefault();
         if(old is not null&&(old.Definition.Name!=body.Name||old.Selection!=body.Selection||old.Calendar!=body.Calendar||

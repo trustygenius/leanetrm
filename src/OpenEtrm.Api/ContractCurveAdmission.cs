@@ -28,7 +28,7 @@ public sealed class ContractCurveAdmission(Guid catalog,CurveDefinitionStore def
     {
         if(body.RequestId==Guid.Empty||body.RevisionId==Guid.Empty||body.DefinitionId==Guid.Empty||body.Version<1)
             throw Invalid("Choose an exact draft definition revision, published contract-curve definition version and close.");
-        await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
+        await using(var gate=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849102)"))await gate.ExecuteNonQueryAsync(ct);
         await using(var authority=ScheduleStore.Command(connection,"SELECT security.current_write_context() AND security.market_access($1,'WriteMarketDefinitions') AND security.market_access($1,'ReadMarketData')",catalog))
             if(!Equals(await authority.ExecuteScalarAsync(ct),true))throw new PreviewDeniedException();
         var payload=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body,Json))));
