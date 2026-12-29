@@ -6,7 +6,8 @@ identify the same exclusions. Valuing the remaining contract, titled stock,
 unfixed claims and cash after delivery or loading starts remains open.
 
 Implemented on this branch · Completed [Blotter risk reports](blotter-desk.md#risk-report-inline)
-open above the dock. For holdings with multiple pinned components, the
+open above the dock. Statistical reports show VaR and ES for every measure
+and currency alongside the selected detail. For holdings with multiple pinned components, the
 [ladder](delta-ladder.md) keeps server totals and separate binding detail.
 
 Implemented on this branch · Risk setup shows the selected trade or trade

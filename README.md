@@ -744,7 +744,8 @@ statement reconciliation and financial-accounting work for each.
   [joint scenario risk](docs/joint-scenario-risk.md) and
   [gas exercise risk](docs/physical-gas-side.md#exercise-rights-d448).
 - **VaR / expected shortfall:** guided portfolio/book/trade setup,
-  visible editable defaults, automatic end-of-day history alignment, official-close
+  separate VaR and ES totals for each measure and currency, visible editable
+  defaults, automatic end-of-day history alignment, official-close
   priority with explicit approved price-type alternatives, aligned-factor coverage
   grids and correlation/covariance graphics; see [how to run VaR](docs/risk-factor-history.md#guided-var-setup-d301)
   and [the parametric model](docs/parametric-risk.md). Full-PV

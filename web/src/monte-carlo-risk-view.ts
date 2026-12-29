@@ -1,3 +1,4 @@
+import {nativeRiskKey as key,showNativeRisk} from './native-risk-totals.js';
 import {renderHybridMonteCarlo} from './hybrid-monte-carlo-view.js';
 import {hybridMode} from './hybrid-monte-carlo-risk.js';
 import {renderPcaHybrid} from './pca-hybrid-risk-view.js';
@@ -12,7 +13,6 @@ import {auditDetails} from './display-labels.js';
 
 export const newMonteCarloView=()=>({partition:0,sample:0,validationSample:0,book:'',rows:0,columns:0,matrix:'correlation' as 'correlation'|'covariance',history:historyGridState()});
 const money=(value:string)=>{const cell=node('span',amountText(value,'money'));cell.title=value;return cell;};
-const key=(measure:string,currency:unknown)=>JSON.stringify([measure,currency]);
 /** All shocks, loss amounts, tail weights, diagnostics and matrix cells are backend results. */
 export function renderMonteCarlo(host:HTMLElement,v:MonteCarloView,state:ReturnType<typeof newMonteCarloView>,redraw:()=>void,plots:HTMLElement[],zone='UTC'){
  const hybrid=v.request.policy.convention===hybridMode,approximate=hybrid&&v.hybrid?.appliedMethod==='pca_delta_gamma';
@@ -24,10 +24,11 @@ export function renderMonteCarlo(host:HTMLElement,v:MonteCarloView,state:ReturnT
  host.append(node('p',`${c.samples} calibration changes · ${c.columns.length} factor${c.columns.length===1?'':'s'} · covariance rank ${c.rank}${c.conditioning?' · '+friendly(c.conditioning):''}.`));
  if(!v.result.available){host.append(node('p','Monte Carlo risk unavailable: '+v.result.unavailableReasons.map(x=>friendly(x)).join('; ')));grid();return;}
  if(state.partition>=v.result.partitions.length)state.partition=0;
- const p=v.result.partitions[state.partition],label=v.partitions.find(x=>key(x.measure,x.currencyReference)===key(p.measure,p.currency))!;
+ const nativeRows=showNativeRisk(host,v.result.partitions,v.partitions);
+ const p=v.result.partitions[state.partition],label=nativeRows[state.partition];
  const controls=node('div');controls.className='risk-result-controls';host.append(controls);
  const choose=node('select');choose.setAttribute('aria-label','Monte Carlo native measure');
- choose.append(...v.result.partitions.map((p,i)=>new Option(v.partitions.find(x=>key(x.measure,x.currencyReference)===key(p.measure,p.currency))!.measureLabel+' · '+v.partitions.find(x=>key(x.measure,x.currencyReference)===key(p.measure,p.currency))!.currency,String(i))));choose.value=String(state.partition);choose.onchange=()=>{state.partition=Number(choose.value);state.book='';redraw();};controls.append(choose);
+ choose.append(...nativeRows.map((row,i)=>new Option(`${row.measureLabel} · ${row.currency}`,String(i))));choose.value=String(state.partition);choose.onchange=()=>{state.partition=Number(choose.value);state.book='';redraw();};controls.append(choose);
  const cards=node('div');cards.className='parametric-cards';
  for(const [field,title] of [['valueAtRisk','Value at risk'],['expectedShortfall','Expected shortfall'],['mean','Mean simulated loss']] as const){const card=node('div');card.className='parametric-stat';const amount=node('strong',amountText(p[field],'money')+' '+label.currency);amount.title=p[field];card.append(node('span',title),amount);cards.append(card);}host.append(cards);
  const interval=v.result.diagnostics.find(x=>key(x.measure,x.currency)===key(p.measure,p.currency))!.valueAtRiskInterval;

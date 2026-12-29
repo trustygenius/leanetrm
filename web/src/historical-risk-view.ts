@@ -1,3 +1,4 @@
+import {nativeRiskKey,showNativeRisk} from './native-risk-totals.js';
 import {historyGridState,renderHistoryGrid} from './risk-history-grid.js';
 import {node,table} from './risk-report-elements.js';
 import {renderChart} from './chart-view.js';
@@ -17,9 +18,10 @@ export function renderHistorical(host:HTMLElement,v:HistoricalView,state:ReturnT
   node('p','Signed loss tails retain gains, zero changes and repeated outcomes. Quantile/tail allocations reconcile to the portfolio and are not marginal risk or Euler contributions.'));host.append(assumptions);
  if(!v.result.available){host.append(node('p','Historical risk unavailable: '+v.result.unavailableReasons.map(s=>friendly(s)).join('; ')));grid();return;}
  if(state.partition>=v.result.partitions.length)state.partition=0;
- const p=v.result.partitions[state.partition],label=v.partitions.find(l=>l.measure===p.measure&&JSON.stringify(l.currencyReference)===JSON.stringify(p.currency))!;
+ const nativeRows=showNativeRisk(host,v.result.partitions,v.partitions);
+ const p=v.result.partitions[state.partition],label=nativeRows[state.partition];
  const controls=node('div');controls.className='risk-result-controls';host.append(controls);
- const select=node('select');select.setAttribute('aria-label','Historical native measure');select.append(...v.result.partitions.map((p,i)=>new Option(`${v.partitions.find(l=>l.measure===p.measure&&JSON.stringify(l.currencyReference)===JSON.stringify(p.currency))!.measureLabel} · ${v.partitions.find(l=>l.measure===p.measure&&JSON.stringify(l.currencyReference)===JSON.stringify(p.currency))!.currency}`,String(i))));select.value=String(state.partition);select.onchange=()=>{state.partition=Number(select.value);state.sample='';state.book='';redraw();};const wrap=node('label','Native measure and currency ');wrap.append(select);controls.append(wrap);
+ const select=node('select');select.setAttribute('aria-label','Historical native measure');select.append(...nativeRows.map((row,i)=>new Option(`${row.measureLabel} · ${row.currency}`,String(i))));select.value=String(state.partition);select.onchange=()=>{state.partition=Number(select.value);state.sample='';state.book='';redraw();};const wrap=node('label','Native measure and currency ');wrap.append(select);controls.append(wrap);
  for(const [metric,text] of [['valueAtRisk','VaR allocation'],['expectedShortfall','ES allocation']] as const){const button=node('button',text);button.type='button';button.className='secondary';button.setAttribute('aria-pressed',String(state.metric===metric));button.onclick=()=>{state.metric=metric;redraw();};controls.append(button);}
  const cards=node('div');cards.className='parametric-cards';
  for(const [key,text] of [['valueAtRisk','Value at risk'],['expectedShortfall','Expected shortfall'],['mean','Mean historical loss']] as const){const card=node('div');card.className='parametric-stat';const amount=node('strong',amountText(p[key],'money')+' '+label.currency);amount.title=p[key];card.append(node('span',text),amount);cards.append(card);}host.append(cards,
@@ -38,7 +40,7 @@ export function renderHistorical(host:HTMLElement,v:HistoricalView,state:ReturnT
  const source=v.history.samples.find(s=>s.id===state.sample)!,loss=p.samples.find(s=>s.id===state.sample)!,row=v.matrix.rows.find(r=>r.id===state.sample)!;
  samples.append(node('p',`Portfolio loss ${amountText(loss.loss,'money')} ${label.currency} · quantile allocation weight ${loss.varWeight} · ES allocation weight ${loss.esWeight}.`),
   table(['Factor','Absolute move','Native unit'],v.factors.map((f,i)=>[f.factor.label,source.changes[i],f.factor.unit])),
-  table(['Book','Trade','Instrument','Base PV','Scenario PV','Loss','Currency'],v.exposures.filter(e=>e.measure===p.measure&&JSON.stringify(e.currency)===JSON.stringify(p.currency)&&(!state.book||e.bookId===state.book)).map(e=>{const i=v.matrix.columns.indexOf(e.id),instrument=node('span',e.instrumentReference);instrument.title='Binding '+e.bindingId;return [v.books.find(b=>b.id===e.bookId)!.name,e.tradeReference,instrument,money(e.baseValue),money(row.scenarioValues[i]),money(row.losses[i]),label.currency];})));
+  table(['Book','Trade','Instrument','Base PV','Scenario PV','Loss','Currency'],v.exposures.filter(e=>nativeRiskKey(e.measure,e.currency)===nativeRiskKey(p.measure,p.currency)&&(!state.book||e.bookId===state.book)).map(e=>{const i=v.matrix.columns.indexOf(e.id),instrument=node('span',e.instrumentReference);instrument.title='Binding '+e.bindingId;return [v.books.find(b=>b.id===e.bookId)!.name,e.tradeReference,instrument,money(e.baseValue),money(row.scenarioValues[i]),money(row.losses[i]),label.currency];})));
  samples.append(table(['Interval','Portfolio loss','VaR weight','ES weight'],v.history.samples.map(s=>{const l=p.samples.find(l=>l.id===s.id)!;return [`${historicalSampleLabel(v.history,s.id)}`,money(l.loss),l.varWeight,l.esWeight];})));host.append(samples);
  grid();
  if(v.comparison){const comparison=node('details');comparison.append(node('summary','Matching parametric comparison'),node('p','Same captured history, quantities, pricing inputs, confidence and frozen horizon. The normal approximation uses sample-mean drift.'));

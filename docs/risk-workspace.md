@@ -185,6 +185,11 @@ risk estimates. [Hybrid Monte Carlo valuation](pca-hybrid-risk.md#hybrid-monte-c
 adds a separately selected approximate distribution and observed full-PV panel.
 EVT and rolling backtests remain subsequent increments. No production throughput is claimed.
 
+When a statistical report has multiple native measures or currencies, the
+overview lists each pair's VaR and expected shortfall separately. The selector
+changes the detailed charts and allocations. The overview stays visible and
+does not add across measures or currencies.
+
 ## Guided parametric setup (D301)
 
 The primary **VaR / ES** action opens the shared selected scope with visible

@@ -173,6 +173,7 @@ test('a run is drawn only against a read of its own close, context and books: an
  assert.equal(reportPlacement(selected,here,undefined,rows),'elsewhere');
  assert.equal(reportPlacement(selected,{...here,contextId:'changed'},'t1',rows),'elsewhere');
  assert.equal(reportPlacement(made({}),here,'t1',rows),'elsewhere');
+ assert.equal(reportPlacement(made({retained:true}),here,'t1',rows),'grid','a setup edit cannot relabel a matching saved run');
  assert.equal(madeHere(made({parts:[{report:{...close('s1'),tradeIds:['t1']}}]}),here),false,'a narrower part');
  assert.equal(madeHere(made({parts:[{report:{...close('s1'),context:{contextId:'x2'}}}]}),here),false,'a part from a different context');
  assert.equal(madeHere(made({}),here),true,'the same books in another order are the same books');

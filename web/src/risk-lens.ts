@@ -146,7 +146,7 @@ export function madeHere(run:RunView,read:ReadPlace):boolean{
 
 /** The full report can cover the one held trade explicitly chosen from a wider grid. */
 export function reportPlacement(run:RunView,read:ReadPlace,selected:string|undefined,rows:readonly {tradeId:string}[]){
-  if(selected===undefined)return madeHere(run,read)?'grid':'elsewhere';
+  if(run.retained||selected===undefined)return madeHere(run,read)?'grid':'elsewhere';
   if(!rows.some(h=>h.tradeId===selected)||read.tradeIds&&!read.tradeIds.includes(selected)||!madeHere(run,{...read,tradeIds:[selected]}))return 'elsewhere';
   return madeHere(run,read)?'grid':'selection';
 }

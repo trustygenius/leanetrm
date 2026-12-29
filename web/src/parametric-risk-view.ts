@@ -1,3 +1,4 @@
+import {showNativeRisk} from './native-risk-totals.js';
 import {historyGridState,renderHistoryGrid} from './risk-history-grid.js';
 import {node,table} from './risk-report-elements.js';
 import {renderChart} from './chart-view.js';
@@ -14,9 +15,10 @@ export function renderParametric(host:HTMLElement,view:ParametricView,state:Retu
   node('p',`${c.samples} common changes · ${c.columns.length} dated factors · covariance rank ${c.rank} · ${friendly(c.conditioning)}${c.correlationCondition===null?'':` · correlation condition ${c.correlationCondition}`}.`));
  if(!result.available){host.append(node('p','Parametric risk unavailable: '+result.unavailableReasons.map(v=>friendly(v)).join('; ')));alignedGrid();diagnostics();return;}
  if(state.partition>=result.partitions.length)state.partition=0;
- const p=result.partitions[state.partition],label=view.partitions.find(v=>v.measure===p.measure&&JSON.stringify(v.currencyReference)===JSON.stringify(p.currency))!;
+ const nativeRows=showNativeRisk(host,result.partitions,view.partitions);
+ const p=result.partitions[state.partition],label=nativeRows[state.partition];
  const controls=node('div');controls.className='risk-result-controls';
- const choose=node('select');choose.setAttribute('aria-label','Parametric native measure');choose.append(...view.partitions.map((v,i)=>new Option(`${v.measureLabel} · ${v.currency}`,String(i))));choose.value=String(state.partition);
+ const choose=node('select');choose.setAttribute('aria-label','Parametric native measure');choose.append(...nativeRows.map((row,i)=>new Option(`${row.measureLabel} · ${row.currency}`,String(i))));choose.value=String(state.partition);
  choose.onchange=()=>{state.partition=Number(choose.value);redraw();};const measure=node('label','Native measure and currency ');measure.append(choose);controls.append(measure);
  for(const [metric,text] of [['valueAtRisk','VaR contributions'],['expectedShortfall','ES contributions']] as const){const button=node('button',text);button.type='button';button.className='secondary';button.setAttribute('aria-pressed',String(metric===state.metric));button.onclick=()=>{state.metric=metric;redraw();};controls.append(button);}
  host.append(controls);
