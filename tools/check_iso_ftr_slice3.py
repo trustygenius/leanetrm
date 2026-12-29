@@ -1292,20 +1292,18 @@ def run_checks(
     )
     assert pjm_direct["currencySummaries"][0]["inputSha256"] == pjm_sum["inputSha256"]
 
-    ercot_credit = risk_client.call(
-        "margin/evaluate",
-        {
-            "context": margin_ctx,
-            "methodology": "IsoErcotCrrCredit",
-            "bookIds": [book1_id],
-            "isoMarketCode": "ercot",
-            "parameterSetVersion": "ercot_proto_2026_r1",
-            "minimumPerMwhFloor": "0.15",
-            "forwardAuctionExposureMultiplier": "1.10",
-            "negativeObligationBufferMultiplier": "1.25",
-            "postedCreditLimit": "25000",
-        },
-    )
+    ercot_credit_req = {
+        "context": margin_ctx,
+        "methodology": "IsoErcotCrrCredit",
+        "bookIds": [book1_id],
+        "isoMarketCode": "ercot",
+        "parameterSetVersion": "ercot_proto_2026_r1",
+        "minimumPerMwhFloor": "0.15",
+        "forwardAuctionExposureMultiplier": "1.10",
+        "negativeObligationBufferMultiplier": "1.25",
+        "postedCreditLimit": "25000",
+    }
+    ercot_credit = risk_client.call("margin/evaluate", ercot_credit_req)
     assert ercot_credit["resultKind"] == "InternalEstimate", ercot_credit
     assert ercot_credit["methodFamily"] == "IsoErcotCrrCredit", ercot_credit
     assert ercot_credit["methodVersion"] == "ercot_crr_credit_v1", ercot_credit
@@ -1504,19 +1502,28 @@ def run_checks(
         f"iso/ftr/options/trades/{two_source['tradeId']}?snapshotId={snap_id}"
     )
     assert (detail["valuation"], detail["valuationError"]) == (None, message), detail
-    refused = risk_client.call("portfolio/risk", _book2_risk(), expected=422)
-    assert refused["code"] == "iso_ftr_da_source_ambiguous", refused
-    # Credit names the position it could not value instead of failing the account's assessment
-    credit = risk_client.call(
-        "margin/evaluate", {**pjm_credit_req, "bookIds": [book2_id]}
+    pjm_book2_credit = {**pjm_credit_req, "bookIds": [book2_id]}
+    for path, body in (
+        ("portfolio/risk", _book2_risk()),
+        ("margin/evaluate", pjm_book2_credit),
+        ("iso/ftr/credit/evaluate", pjm_book2_credit),
+    ):
+        refused = risk_client.call(path, body, expected=422)
+        assert refused["code"] == "iso_ftr_da_source_ambiguous", (path, refused)
+    # The refusal stays narrow: ERCOT credit over the same books answers, and still excludes an option without a mark
+    ercot_after = risk_client.call(
+        "margin/evaluate", {**ercot_credit_req, "bookIds": [book1_id, book2_id]}
     )
-    assert [
-        e["reason"]
-        for e in credit["excludedPositions"]
-        if e["tradeId"] == two_source["tradeId"]
-    ] == [message], credit["excludedPositions"]
+    assert (
+        ercot_after["currencySummaries"][0]["portfolioInitialMargin"]
+        == ercot_sum["portfolioInitialMargin"]
+    ), ercot_after["currencySummaries"]
+    excluded = {e["tradeId"]: e["reason"] for e in ercot_after["excludedPositions"]}
+    assert "MTA clearing mark is missing" in excluded[unmarked_option["tradeId"]], (
+        excluded
+    )
     print(
-        "PASS Slice 3 two DA sources on one node: only its option is unvalued, credit names it, and trade valuation and risk refuse to choose a source",
+        "PASS Slice 3 two DA sources on one node: only its option is unvalued, and trade valuation, risk and credit refuse to choose a source",
         flush=True,
     )
 
