@@ -20,7 +20,7 @@ export type RiskFactor={id:string;label:string;coordinate:string;kind:string;uni
 /** A position a run leaves out because its base close cannot value it (D220), with the book it is held in. */
 export type ExcludedPosition={tradeId:string;bindingId:string;bookId:string;tradeReference:string;instrumentType:string;reason:ValuationReason};
 /** A holding's results under one factor: a position is named by its trade and binding. */
-export type RiskPosition={tradeId:string;bindingId:string;bookId:string;book:string;tradeReference:string;instrumentReference:string;instrumentType:string;
+export type RiskPosition={valuationId?:string;tradeId:string;bindingId:string;bookId:string;book:string;tradeReference:string;instrumentReference:string;instrumentType:string;
   measure:string;measureLabel:string;values:RiskValues;swingRights?:Record<'base'|'up'|'down',SwingRiskSample[]>};
 
 /** The option valuation a run's request selected, as the run states it among its inputs. */
@@ -48,7 +48,8 @@ export type RiskWorkReport={heldInstruments:number;work:PricerCallWork&{position
  * result can lack its list of those positions, which is refused when it is shown, never read as leaving out none.
  */
 type ReportBase=RiskWorkReport&{priceSettings?:{factors:import('./risk-settings-receipts.js').PriceRiskReceipt[]};volatilitySettings?:{factors:import('./risk-settings-receipts.js').VolatilityRiskReceipt[]};unassessedDays?:number;incomplete?:boolean;projectionPolicies:ProjectionPolicyReceipt[];displayPolicy:unknown;scenario:{depth:number;isBase:boolean};context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;
-  detail?:string;inputs?:{positions:{tradeId:string;bindingId:string;bookId:string;measure:string}[];markets:{definitions:{revisionId:string}}[];pricingPolicy?:{futuresOptions?:Partial<OptionValuationPolicy>|null}};
+  detail?:string;inputs?:{positions:{tradeId:string;bindingId:string;bookId:string;measure:string;instrumentId?:string;revision?:number;
+    definitionRevisionId?:string;instrumentType?:string;valuationId?:string;tradeReference?:string;instrumentReference?:string}[];markets:{definitions:{revisionId:string}}[];pricingPolicy?:{futuresOptions?:Partial<OptionValuationPolicy>|null}};
   excludedPositions?:ExcludedPosition[];scenarioPolicy?:string|null;volatilityDynamics?:string|null;deltaMeasure?:string|null;gammaMeasure?:string|null;mixedGammaMeasure?:string|null;optionCalibrations?:unknown[]};
 export function volatilityDynamicsLabel(dynamics:string):string{
  if(dynamics==='sticky_moneyness_model_v1')return 'Sticky moneyness (model v1)';

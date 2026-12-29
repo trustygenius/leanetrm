@@ -716,7 +716,9 @@ statement reconciliation and financial-accounting work for each.
   jobs retain mixed futures-and-swaps reports. Interactive and queued portfolio
   risk also cover supported PPA, gas, crude, LNG, ISO FTR/option/ARR and FX
   hedge bindings; generated gas, crude and LNG closes refuse.
-  A delta ladder shows each shocked contract's totals by book and measure, see
+  A completed Blotter run opens its full report above the panes, even when
+  Summary is closed. The ladder displays the server's contract totals by book
+  and measure, including holdings priced in separate components. See
   [the delta ladder](docs/delta-ladder.md). P&L explain currently attributes price
   delta/gamma, supported volatility and mixed effects, and explicit parallel-rate
   rho, with time diagnostics. Unsupported smile, correlation, nonparallel-rate and
