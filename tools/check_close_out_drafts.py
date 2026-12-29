@@ -1,8 +1,10 @@
 """Qualify Blotter close-out drafts against real isolated bookings and recorded settlement."""
 from synthetic_side_calendars import all_dates_policy
+from datetime import datetime
 import json
 from pathlib import Path
 import subprocess
+from typing import Any
 from uuid import uuid4
 from preview_client import PreviewClient
 from lifecycle_swap_client import LifecycleSwapClient,SYNTHETIC_SWAP_REVIEW
@@ -142,6 +144,89 @@ def run_checks(url,query,dotnet,owned_root,environment):
     assert client.call('swaps/amend',amendment)['revision']==2
     for period in (0,1):determine(amended_settled,1,period,revision=2)
 
+    # Positions changed or settled only after an earlier close: at that close each still shows what it held then.
+    before = next(f for f in frames if f["at"].startswith("2020-12-16"))
+    between = next(f for f in frames if f["at"].startswith("2020-12-17"))
+    at_before = {"snapshotId": before["id"]}
+    later_swap_terms = {
+        **common,
+        **at_before,
+        "quantity": "100",
+        "fixedCoefficient": "-1",
+        "fixed": fixed("2021-03-01", "2021-04-01"),
+        "floating": floating("2021-03-01", "2021-04-01"),
+    }
+    changed_swap = client.call(
+        "swaps/book", {**later_swap_terms, "operationId": str(uuid4())}
+    )["tradeId"]
+    later_future_terms = {
+        **futures_context,
+        **at_before,
+        **trade_booking(),
+        **futures_brokers(trade_booking()),
+        "bookId": book,
+        "curve": contract["curve"],
+        "contractId": contract["id"],
+        "definitionRevisionId": contract["definitionRevisionId"],
+        "executionPrice": "2.9",
+    }
+    changed_future = client.call(
+        "futures/book",
+        {**later_future_terms, "operationId": str(uuid4()), "lots": "8"},
+    )["tradeId"]
+    settled_later = client.call("swaps/book", {**scheduled_terms(), **at_before})[
+        "tradeId"
+    ]
+    # What was known before any of the three was changed or settled.
+    unchanged = client.call(
+        "swaps/editor",
+        {
+            "context": {**swap_context, **at_before},
+            "tradeId": changed_swap,
+            "revision": None,
+        },
+    )["context"]
+    change = {
+        "operationId": str(uuid4()),
+        "snapshotId": between["id"],
+        "expectedRevision": 1,
+        "effectiveAt": between["at"],
+        "reason": "Synthetic later change",
+    }
+    client.call(
+        "swaps/amend",
+        {**later_swap_terms, **change, "tradeId": changed_swap, "quantity": "60"},
+    )
+    client.call(
+        "futures/amend",
+        {
+            **later_future_terms,
+            **change,
+            "operationId": str(uuid4()),
+            "tradeId": changed_future,
+            "lots": "3",
+            "amendmentConvention": "unprocessed_futures_booking_amendment_v1",
+        },
+    )
+    # The future changes a second time, at the booking close.
+    client.call(
+        "futures/amend",
+        {
+            **later_future_terms,
+            **change,
+            "snapshotId": booking["id"],
+            "effectiveAt": booking["at"],
+            "expectedRevision": 2,
+            "operationId": str(uuid4()),
+            "tradeId": changed_future,
+            "lots": "2",
+            "amendmentConvention": "unprocessed_futures_booking_amendment_v1",
+        },
+    )
+    determine(
+        settled_later, 0, 0, context={**swap_context, "snapshotId": between["id"]}
+    )
+
     # The oracle marks: each period's one projected reset price in the swap editor's own valuation of the unsettled swap.
     def marks(frame):
         value=client.call('swaps/editor',{'context':{**swap_context,'snapshotId':frame['id']},'tradeId':scheduled,'revision':None})['valuation']
@@ -151,6 +236,19 @@ def run_checks(url,query,dotnet,owned_root,environment):
     def position(trade,**extra):
         row=rows[trade]
         return {'tradeId':trade,'bindingId':row['bindingId'],'revision':int(row['revision']),'instrumentType':row['instrumentType'],'bookId':row['bookId'],**extra}
+
+    earlier_rows = blotter(before)
+
+    def earlier_position(trade: str) -> dict[str, Any]:
+        row = earlier_rows[trade]
+        return {
+            "tradeId": trade,
+            "bindingId": row["bindingId"],
+            "revision": int(row["revision"]),
+            "instrumentType": row["instrumentType"],
+            "bookId": row["bookId"],
+        }
+
     future_row=rows[future]
     pins=",".join(f"'{oid}'" for oid in booking['observationIds'])
     def without(contracts,what):
@@ -162,15 +260,18 @@ def run_checks(url,query,dotnet,owned_root,environment):
     # March of the forward curve and of each curve it is built from.
     march=(f"SELECT m.contract_id FROM market_data.curve_members m JOIN market_data.contracts k ON(k.catalog_id,k.revision_id,k.id)=(m.catalog_id,m.revision_id,m.contract_id) "
            f"WHERE m.curve_code IN ('base_forward','future','bridge_basis') AND k.delivery_from='2021-03-01'")
-    fixture={'workingOrigins':{'unpriced':'booking','swapUnpriced':'booking'},'frames':{'booking':booking,'february':february,'unpriced':without(f"'{contract['id']}'",'the future contract'),'swapUnpriced':without(march,'the March forward')},
-             'earlierContext':earlier,'unsettledContext':unsettled,
+    fixture={'workingOrigins':{'unpriced':'booking','swapUnpriced':'booking'},'frames':{'before':before,'between':between,'booking':booking,'february':february,'unpriced':without(f"'{contract['id']}'",'the future contract'),'swapUnpriced':without(march,'the March forward')},
+             'earlierContext':earlier,'unsettledContext':unsettled,'unchangedContext':unchanged,
              'positions':{'future':position(future,definitionRevisionId=contract['definitionRevisionId'],contractId=contract['id'],curve=contract['curve'],mark=future_row['mark'],
                                           priceUnit=f"{contract['currency']}/{contract['unit']}"+('' if contract['quoteMultiplier']=='1' else ' × '+contract['quoteMultiplier']),
                                           legalEntityId=trade_booking()['legalEntityId'],counterpartyId=trade_booking()['counterpartyId']),
                           'amendedFuture':position(amended),'swap':position(swap,quantity='100',mark=rows[swap]['mark']),
                           'scheduled':position(scheduled,periods=[{'from':start,'quantity':amount,'bookingMark':booking_marks[start],'februaryMark':february_marks.get(start)} for (start,_),amount in zip(PERIODS,amounts)]),
                           'settled':position(settled),'partlySettled':position(partly),'contractTotal':position(contract_total),'amendedSettled':position(amended_settled),
-                          'shortFuture':position(short),'floatFloat':position(float_float),'averaged':position(averaged)}}
+                          'shortFuture':position(short),'floatFloat':position(float_float),'averaged':position(averaged),
+                          'swapBeforeChange':earlier_position(changed_swap),'changedSwap':position(changed_swap),
+                          'futureBeforeChange':earlier_position(changed_future),'changedFuture':position(changed_future),
+                          'swapBeforeSettlement':earlier_position(settled_later)}}
     path=Path(owned_root)/'close-out-drafts.json';path.write_text(json.dumps(fixture))
     repository=Path(__file__).resolve().parents[1]
     subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.Api.Checks','--','--close-out-drafts',str(path)],cwd=repository,env=environment,check=True,timeout=180)
@@ -187,6 +288,26 @@ def run_checks(url,query,dotnet,owned_root,environment):
     more=client.call('trading/position-adjustment-draft',{**request,'direction':'increase','quantity':'10'})
     assert more['terms']['lots']=='10' and more['adjustment']=={'direction':'increase','quantity':'10'} and more['canBook'] and more['price']==first['price'],more
     assert client.call('trading/position-adjustment-draft',{**request,'direction':'reduce','quantity':'41'},expected=422)['code']=='close_out'
+    # The route refuses a draft at a close before the position's latest change, and drafts it from that change on.
+    stale = fixture["positions"]["swapBeforeChange"]
+    stale = {
+        "context": {**request["context"], "snapshotId": before["id"]},
+        **{k: stale[k] for k in ("tradeId", "bindingId", "revision", "instrumentType")},
+    }
+    refused = client.call("trading/close-out-draft", stale, expected=422)
+    assert refused["code"] == "close_out", refused
+    assert "changed after the selected close" in refused["message"], refused
+    changed_at = datetime.fromisoformat(refused["changedAt"])
+    assert changed_at == datetime.fromisoformat(between["at"]), refused
+    current = fixture["positions"]["changedSwap"]
+    current = {
+        **stale,
+        "context": {**request["context"], "snapshotId": between["id"]},
+        "bindingId": current["bindingId"],
+        "revision": current["revision"],
+    }
+    drafted = client.call("trading/close-out-draft", current)
+    assert drafted["terms"]["quantity"] == "60", drafted
     # Current trading authority is required before any position is selected, whatever the instrument type: also in a retained context,
     # whose own knowledge would otherwise only hide the position.
     client.call('profile',{'profile':'admin'})

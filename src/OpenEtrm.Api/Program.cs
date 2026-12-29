@@ -604,6 +604,7 @@ app.Use(async (context,next)=>
         object body=e is PostgresException{SqlState:"P0001",MessageText:"agent_role_lacks_permission"} lacking&&AgentAdministration.Lacking(lacking.Hint) is {} lack
             ?new {code,message,role=lack.Role,permission=lack.Permission}:new {code,message};
         if(e is CurveMarkEditorException editor)body=new{code,message,editor.Key,editor.Address};
+        if(e is LaterPositionChangeException later)body=new{code,message,changedAt=later.ChangedAt};
         if(e is CloseRiskInputsException closeRisk)body=new{code,message,affectedBindings=closeRisk.AffectedBindings};
         if(e is PostgresException {MessageText:"desk_agreement_ambiguous",Hint:{} selection})
             body=new{code,message,agreementSelection=JsonSerializer.Deserialize<JsonElement>(selection)};

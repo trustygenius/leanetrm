@@ -95,16 +95,21 @@ test('a refused adjustment keeps its quantity row, with the typed quantity and t
   await evaluate(`(document.querySelector('#side-panel-reduce').click(),document.querySelector('#side-panel-adjust-quantity').value='99',document.querySelector('#side-panel-adjust').requestSubmit())`);
   assert.equal(await evaluate(`document.querySelector('#side-panel-adjust').checkVisibility()`),false,'the row closes once the draft is asked for');
   const why='Sell was not drafted for TRD-7. The position holds 40 lots; reducing it by 99 would reverse it.';
-  assert.equal(await evaluate(`panel.refuseAdjustment('reduce','99',${JSON.stringify(why)})`),true);
+  assert.equal(await evaluate(`panel.refuseAdjustment('reduce','99',{message:${JSON.stringify(why)}})`),true);
   assert.deepEqual(await evaluate(`[document.querySelector('#side-panel-adjust').checkVisibility(),document.querySelector('#side-panel-adjust-quantity').value,document.querySelector('label[for=side-panel-adjust-quantity]').textContent,
     (n=>n.checkVisibility()&&n.getAttribute('role')+'|'+n.textContent)(document.querySelector('#side-panel-adjust-note')),document.querySelector('#side-panel-adjust-quantity').getAttribute('aria-describedby'),document.activeElement.id]`),
    [true,'99','Sell: quantity in lots','alert|'+why,'side-panel-adjust-note','side-panel-adjust-quantity']);
+  // When the position changed is written in the zone shown, and again when that changes.
+  await evaluate(`panel.refuseAdjustment('reduce','99',{message:'This trade was changed after the selected close.',changedAt:'2020-12-17T16:00:00+00:00'})`);
+  const note=`document.querySelector('#side-panel-adjust-note').textContent`;
+  assert.equal(await evaluate(note),'This trade was changed after the selected close. It took effect at Dec 17, 2020, 4:00 PM UTC.');
+  assert.equal(await evaluate(`import('/user-time-display.js').then(m=>(m.refreshUserTimes(document,'America/Chicago'),${note}))`),'This trade was changed after the selected close. It took effect at Dec 17, 2020, 10:00 AM CST.');
   // Asking again, or giving the row up, takes the reason away.
   await evaluate(`(document.querySelector('#side-panel-adjust-quantity').value='10',document.querySelector('#side-panel-adjust').requestSubmit())`);
   assert.deepEqual(await evaluate(`[ran.at(-1)[2],document.querySelector('#side-panel-adjust-note').hidden,document.querySelector('#side-panel-adjust-note').textContent]`),['10',true,'']);
   // Where the adjustment is no longer offered the reason is not shown in a row that cannot be used: the page says it instead.
   await evaluate(`(state.can={book:false,amend:true,risk:true,why:{book:'Historical view is read-only.'}},panel.sync())`);
-  assert.equal(await evaluate(`panel.refuseAdjustment('reduce','99',${JSON.stringify(why)})`),false);
+  assert.equal(await evaluate(`panel.refuseAdjustment('reduce','99',{message:${JSON.stringify(why)}})`),false);
   assert.equal(await evaluate(`document.querySelector('#side-panel-adjust').checkVisibility()`),false);
  });
 });

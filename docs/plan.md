@@ -553,13 +553,19 @@ policy instead of receiving a default, and refuses, with `fx_currency`, any
 currency the converter, path suggestion or dated cash names that the table's
 reference revision does not define. Open after it: a membership check for the
 quantity units of a unit price conversion.
-[D649](decisions.md#d649--a-save-holds-up-its-own-workspace-only) (implemented on
-branch `claude/elegant-gates-rjnjea`, pending review and merge) has a save lock
+[D649](decisions.md#d649--a-save-holds-up-its-own-workspace-only) (merged on
+`master` in PR #677) has a save lock
 its own workspace instead of the whole database, with migration 0577, so
 workspaces that share a database no longer wait for each other's saves. Open
 after it, for many tenants in one database: a change to one tenant's members or
 grants still waits for every open request, one agent worker and one price
 collector serve the whole database, and one API process serves one workspace.
+[D650](decisions.md#d650--a-close-out-or-adjustment-is-not-drafted-from-terms-that-change-later)
+(implemented on branch `claude/refuse-stale-drafts`, pending review and merge)
+refuses a close-out or adjustment draft at a close after which the future or swap
+is known to change, or a period of the swap to settle, with migration 0578. Open
+after it: a future finally settled after the close is still drafted, and nothing
+links a booked close-out to the position it closes.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

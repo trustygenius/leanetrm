@@ -1,3 +1,34 @@
+## A close-out or adjustment is not drafted from terms that change later (D650, `claude/refuse-stale-drafts` branch)
+
+Verified on 29 December 2026 on branch `claude/refuse-stale-drafts`, on `master`
+at `70521f0c`, on Linux against disposable PostgreSQL 19.0 clusters (the
+conda-forge build, not the Debian packages the workflow installs) and synthetic
+data only. The branch was then moved onto `master` at `6e6f4e37`, which changes
+the same Blotter file. The close-out checks, with and without the browser, and
+four of the web test files were run again there and passed.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --check --close-out-drafts-check` | The five new refusals failed without the change: a changed swap, a changed future, a swap settled in part, an increase and a reduction. All 77 close-out checks pass with it. |
+| The same with `--browser-check` | 35 browser checks passed with Chrome 158, three of them new: the refusal in the details, and its time in UTC and in Chicago time. |
+| `tools/run_preview.py --check --scheduled-swap-check` | Passed, with the new case: later payments and a correction do not refuse a draft at the close that settled the swap. |
+| Two deliberate faults in the database function | Both caught. Stating the earliest change instead of the latest failed two of the close-out checks. Counting corrections as settlements failed the settlement check. |
+| 51 of the web test files, those that name the Blotter, position details or user times, with Chrome 158 | 607 of 616 passed. The nine others type into a delivery-day cell, a part this change does not touch, and are the kind recorded as failing on this machine under D649. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Passed. |
+| Pinned ruff and ty (`uv run --locked`) | No finding on a changed line. Earlier findings in the two changed files remain. |
+
+- **Found by the independent adversarial review:** the refusal stated its time in
+  UTC only, it told someone adjusting a scheduled swap to select a later close
+  that would refuse as well, and the documents said that a future's final margin
+  leaves what is open as it was. All three are corrected. The function reads a
+  swap's settled periods through an existing index instead of all of the
+  workspace's settlements. The review found no way to read past the knowledge
+  cutoff or outside the caller's workspace.
+- **Browser version:** the close-out browser checks fail with Chrome 159 on
+  `master` as well, as recorded under D649.
+
+Not verified: the other commands of `tools/check_all.py`.
+
 ## A save holds up its own workspace only (D649, `claude/elegant-gates-rjnjea` branch)
 
 Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on `master`

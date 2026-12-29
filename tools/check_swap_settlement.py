@@ -453,6 +453,22 @@ def run_lifecycle(
         changed["valuation"]["netCash"] == "50"
         and changed["valuation"]["corrections"] == "20"
     )
+    # Neither the payments nor the correction changed what was open at January's close (D650).
+    draft = {
+        "context": {
+            "snapshotId": january["snapshotId"],
+            "convention": "trading_workspace_v1",
+            "knowledgeMode": "current",
+        },
+        "tradeId": trade,
+        "bindingId": projected["bindingId"],
+        "revision": int(projected["revision"]),
+        "instrumentType": "financial_swap",
+    }
+    refused = c.call("trading/close-out-draft", draft, expected=422)
+    assert refused["message"].startswith("Every period of this swap is settled"), (
+        refused
+    )
     from check_side_schedule_inspection import check_lifecycle_swap
 
     ordinary_ref = {

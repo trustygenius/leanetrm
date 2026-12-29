@@ -56,7 +56,7 @@ import {rowMenuItems,selectionAskItem,type RowMenuAction} from './blotter-row-me
 import {openBlotterChannel,type EndReason} from './blotter-channel.js';
 import {retainedActions,tieMainWindow,type BlotterContext,type BlotterHeld,type BlotterQuestion} from './blotter-popout.js';
 import {setupMenu} from './context-menu.js';
-import {adjustmentRequest,closeOutRefusal,closeOutRequest,readCloseOutDraft,type Adjustment} from './close-out-draft.js';
+import {adjustmentRequest,closeOutRefusal,closeOutRequest,readCloseOutDraft,sayDraftRefusal,type Adjustment,type DraftRefusal} from './close-out-draft.js';
 import {adjustLabels,positionActions,type PositionCan} from './position-actions.js';
 import {blotterRiskScope,outsideRunScope,scopeChangeNotice,tradeScopeNote} from './risk-scope.js';
 import {guardedCsv,downloadCsv} from './csv-export.js';
@@ -516,7 +516,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       closeOut:h=>void pinned(h,()=>perform({kind:'draftCloseOut',key:rowKey(h)})),
       adjust:(h,direction,quantity)=>void pinned(h,()=>perform({kind:'draftAdjustment',key:rowKey(h),direction,quantity})).then(()=>{
         const why=adjustmentRefused;adjustmentRefused=undefined;
-        if(why!==undefined&&!position.refuseAdjustment(direction,quantity,why))options.failed(Error(why));
+        if(why!==undefined&&!position.refuseAdjustment(direction,quantity,why))options.failed(Error(why.message));
       }),
       risk:h=>void openRiskReport({tradeId:h.tradeId,reference:h.tradeReference}),
     },
@@ -703,7 +703,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // until the person presses Book. The draft is of the revision the row's menu was opened on, or the row showed when the operation was
   // dispatched without one: a row that holds another revision by then, or after the read made for the priced contracts, refuses it.
   // An adjustment is drafted and opened the same way: more or less of the position, by the quantity the person stated.
-  let adjustmentRefused:string|undefined;
+  let adjustmentRefused:DraftRefusal|undefined;
   async function draftCloseOut(key:string,adjustment?:Adjustment){
     adjustmentRefused=undefined;
     const row=()=>{const h=holdings?.holdings.find(h=>rowKey(h)===key);if(!h)throw refuse('that position is not among the rows on screen');return h;};
@@ -712,7 +712,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const unchanged=(h:Holding)=>{if(h.revision!==chosen)throw refuse(`${h.tradeReference} is now at revision ${h.revision}, not revision ${chosen} that was chosen; choose ${named(h)?.replace(/…$/,'')??'Close out'} again to draft the revision shown`);};
     unchanged(row());
     // The page's action says its own failures in the banner; the backend's refusal, said in the details, is the operation's answer.
-    let refused:Error|undefined;
+    let refused:DraftRefusal|undefined;
     await guarded(async()=>{
       // The draft is read in the context of the read that holds the priced contracts, or not at all.
       const priced=()=>catalog?.kind==='priced_contracts'&&!!holdings;
@@ -731,7 +731,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         if((error as {code?:string}).code==='access_denied')clear();
         refused=closeOutRefusal(error,h.tradeReference,named(h));if(!refused)throw error;
         // A refused adjustment is said beside the quantity that was asked, which the person corrects there; a refused close-out in place of a form.
-        if(adjustment)adjustmentRefused=refused.message;else await showRefusal(refused);
+        if(adjustment)adjustmentRefused=refused;else await showRefusal(refused);
         return;
       }
       const shown={reference:h.tradeReference,...(adjustment?{adjustment:{direction:adjustment.direction,label:named(h)!}}:{})},next:PanelMode={kind:'new',product};
@@ -746,10 +746,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const shown=panel.current();if(shown?.kind==='new'&&shown.product!==null)panel.focusForm();
   }
   // A refused draft leaves the details on New trade, saying why in place of a form: nothing was drafted.
-  async function showRefusal(refused:Error){
+  async function showRefusal(refused:DraftRefusal){
     await panel.show(newTrade);
     const said=document.createElement('p');said.id='close-out-refusal';said.className='side-panel-status';said.setAttribute('role','alert');
-    said.textContent=publicText(refused.message);panel.element('view').replaceChildren(said);panel.reveal();
+    sayDraftRefusal(said,refused,options.zone());panel.element('view').replaceChildren(said);panel.reveal();
   }
   // The details as they were before a close-out that could not be opened: the position they showed, if it is still on screen, or what else
   // they showed, without a form; or closed.

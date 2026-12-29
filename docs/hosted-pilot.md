@@ -902,7 +902,7 @@ stop. Any starting release is supported.
 
 ### A save holds up its own workspace only (D649, migration 0577)
 
-Implemented on branch `claude/elegant-gates-rjnjea`, pending review and merge.
+Merged on `master` in PR #677.
 No stored business-data change. Any starting release is supported, with no
 intermediate stop.
 
@@ -932,6 +932,25 @@ intermediate stop.
   in order, but booking a swap with a retained schedule can deadlock with another
   save or a read of current knowledge. PostgreSQL cancels one of the two with
   `40P01`; that one stores nothing and can be repeated.
+
+### A close-out or adjustment is not drafted from terms that change later (D650, migration 0578)
+
+Implemented on branch `claude/refuse-stale-drafts`, pending review and merge. No
+stored data changes. Any starting release is supported, with no intermediate stop.
+
+- **Migration.** `0578_later_position_change.sql` adds the read function
+  `security.later_position_change` and changes nothing that exists. It takes the
+  write epoch and the database-wide publication lock, with a five-second lock
+  timeout.
+- **Prerequisite.** Apply the migration before starting this release's API, which
+  calls the function: without it, that API drafts nothing. The previous release
+  (migration 0577) runs unchanged on the migrated database.
+- **Affected interfaces.** `POST /api/trading/close-out-draft` and
+  `POST /api/trading/position-adjustment-draft` refuse, with their existing code
+  `close_out`, a future or swap known to change after the selected close, and a
+  swap known to have a period first settled after it. They drafted it before. This
+  refusal also has a field `changedAt`, the time of the latest such change.
+- **Recovery.** Nothing beyond the ordinary release backup.
 
 ## Page assistant
 

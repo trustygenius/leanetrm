@@ -18435,8 +18435,7 @@ validated by their own stores and are not changed here.
 
 ## D649 — A save holds up its own workspace only
 
-Requested by the owner on 2026-12-29; implemented on branch
-`claude/elegant-gates-rjnjea`, pending review and merge. It narrows the
+Requested by the owner on 2026-12-29; merged on `master` in PR #677. It narrows the
 publication gate of D134 from the database to the workspace, and D420's account
 of who waits for it.
 
@@ -18500,3 +18499,55 @@ arrived. The runtime role can still take the database-wide number directly, as
 before: the lock orders the application's saves and is not a permission. A
 change to any workspace's members or grants still waits for every open request
 ([security.md](security.md#several-tenants-in-one-database)).
+
+## D650 — A close-out or adjustment is not drafted from terms that change later
+
+Requested by the owner on 2026-12-29; implemented on branch
+`claude/refuse-stale-drafts`, pending review and merge. It narrows the draft reads
+of [D424](#d424--a-positions-trade-actions-are-buttons-an-adjustment-is-drafted-and-risk-runs-for-one-trade)
+and of the close-out decided on 2026-10-30.
+
+**Problem.** A close-out draft reads a position as it stands at the selected
+close, and the close hides what takes effect after it. A swap of 100 at the close
+of 16 December, changed to 60 at the close of the 17th, was still drafted for 100
+at the first close, and nothing said so. Booked, that draft leaves 40 open the
+other way. A swap settled in part on the 17th was drafted in full, although the
+same draft at the later close leaves settled periods out or refuses.
+
+**Decision.** Both draft reads refuse a position that is known to change after the
+selected close, with the existing code `close_out`. The refusal asks for a close
+at or after the change and states when the latest one took effect, as the field
+`changedAt`, which the Blotter shows in the person's time zone. A change is:
+
+- a later revision of the future or the swap, whatever it changed; or
+- the first settlement of a period of one of the swap's sides.
+
+A payment, a settlement correction and a future's daily margin do not refuse: none
+of them changes what the position holds or which of its periods are open. An
+adjustment of a scheduled swap is refused at every close (D424), so it is told that
+first.
+
+What is known is what the read's knowledge cutoff admits
+([D375](#d375--exact-source-resolution-under-business-and-knowledge-time)). A
+change recorded after the cutoff does not enter the read, so a draft under an
+earlier cutoff is of the position as it was known then. `security.later_position_change`
+(migration 0578) states the latest such change. It reads past the selected close
+on purpose, as `settlement_data.swap_activity_through` does (D442), and never past
+the cutoff.
+
+**Rejected alternatives.** A warning beside the draft would leave the wrong
+quantity in a form that is one press from being booked. Drafting the later terms at
+the earlier close would show terms that the close does not have.
+
+**Remaining.**
+
+- A future whose final settlement was recorded after the selected close is still
+  drafted, although it holds nothing any more.
+- The Blotter asks for a draft under the knowledge its rows were read with. A
+  change recorded after that read, and before the Blotter next refreshes, is not
+  known to the draft.
+- Nothing links a booked close-out to the position it closes. A position changed
+  after its draft was opened is not checked again when the draft is booked, and two
+  people can each close out the same position.
+- An index price published after the selected close is not a change: until its
+  period is settled, a draft at the earlier close has that close's curve price.

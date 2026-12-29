@@ -8,6 +8,7 @@ import {curvePoints,instrumentWords,minus,quantityText,signOf,signedText,type Cu
 import {publicText} from './market-view.js';
 import type {PositionFact} from './position-facts.js';
 import {adjustUnit,type AdjustDirection,type PositionAction} from './position-actions.js';
+import {sayDraftRefusal,type DraftRefusal} from './close-out-draft.js';
 import {gapsText,type LensCell,type RunGap} from './risk-lens.js';
 import {clearTabs,setupTabs,type SidePanel} from './side-panel.js';
 
@@ -281,7 +282,7 @@ export function setupPositionPanel(shell:Pick<SidePanel,'element'|'form'|'reveal
   adjustForm.id='side-panel-adjust';adjustForm.hidden=true;adjustQuantity.id='side-panel-adjust-quantity';adjustLabel.htmlFor=adjustQuantity.id;adjustQuantity.required=true;adjustQuantity.inputMode='decimal';adjustQuantity.autocomplete='off';adjustQuantity.maxLength=64;
   adjustSubmit.type='submit';adjustSubmit.id='side-panel-adjust-submit';adjustCancel.type='button';adjustCancel.id='side-panel-adjust-cancel';adjustNote.id='side-panel-adjust-note';adjustNote.setAttribute('role','alert');adjustNote.hidden=true;adjustForm.append(adjustLabel,adjustQuantity,adjustSubmit,adjustCancel,adjustNote);
   let adjusting:{direction:AdjustDirection;holding:Holding}|undefined;
-  function sayRefusal(reason:string|null){adjustNote.hidden=reason===null;adjustNote.textContent=reason===null?'':publicText(reason);if(reason===null)adjustQuantity.removeAttribute('aria-describedby');else adjustQuantity.setAttribute('aria-describedby',adjustNote.id);}
+  function sayRefusal(reason:Pick<DraftRefusal,'message'|'changedAt'>|null){adjustNote.hidden=reason===null;if(reason===null)adjustNote.textContent='';else sayDraftRefusal(adjustNote,reason,o.zone());if(reason===null)adjustQuantity.removeAttribute('aria-describedby');else adjustQuantity.setAttribute('aria-describedby',adjustNote.id);}
   function endAdjusting(){adjusting=undefined;adjustForm.hidden=true;adjustQuantity.value='';sayRefusal(null);}
   function askQuantity(direction:AdjustDirection){
     if(!input||!o.actions)return;
@@ -528,7 +529,7 @@ export function setupPositionPanel(shell:Pick<SidePanel,'element'|'form'|'reveal
      * Says why the backend refused an adjustment beside the quantity that was asked, in its row, for the person to correct. False where
      * the adjustment is no longer offered for the position shown: the reason is then the page's to say.
      */
-    refuseAdjustment(direction:AdjustDirection,quantity:string,reason:string):boolean{
+    refuseAdjustment(direction:AdjustDirection,quantity:string,reason:Pick<DraftRefusal,'message'|'changedAt'>):boolean{
       askQuantity(direction);
       if(adjusting?.direction!==direction)return false;
       adjustQuantity.value=quantity;sayRefusal(reason);adjustQuantity.select();return true;
