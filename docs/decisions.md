@@ -18502,9 +18502,8 @@ change to any workspace's members or grants still waits for every open request
 
 ## D650 — A close-out or adjustment is not drafted from terms that change later
 
-Requested by the owner on 2026-12-29; implemented on branch
-`claude/refuse-stale-drafts`, pending review and merge. It narrows the draft reads
-of [D424](#d424--a-positions-trade-actions-are-buttons-an-adjustment-is-drafted-and-risk-runs-for-one-trade)
+Requested by the owner on 2026-12-29; merged on `master` in PR #679. It narrows the
+draft reads of [D424](#d424--a-positions-trade-actions-are-buttons-an-adjustment-is-drafted-and-risk-runs-for-one-trade)
 and of the close-out decided on 2026-10-30.
 
 **Problem.** A close-out draft reads a position as it stands at the selected

@@ -216,7 +216,9 @@ export function browserPageActions(evaluate,{pause=delay,now=()=>performance.now
   }
   async function click(selector,milliseconds){const duration=budget(milliseconds);await perform(selector,'n.click();',duration);await wait(idle,duration);}
   async function set(selector,value){await perform(selector,`n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));`,actionWait);}
-  async function submit(selector,milliseconds){const duration=budget(milliseconds);await perform(selector,'n.requestSubmit();',duration);await wait(idle,duration);}
+  // Enter or the submit button ends an edit before the form is submitted, and requestSubmit alone does not. From Chrome 159 the edit would then
+  // be reported once the form's controls are locked, too late to belong to what was submitted.
+  async function submit(selector,milliseconds){const duration=budget(milliseconds);await perform(selector,'document.activeElement?.blur();n.requestSubmit();',duration);await wait(idle,duration);}
   return {wait,click,set,submit};
 }
 

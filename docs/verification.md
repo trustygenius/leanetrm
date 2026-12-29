@@ -1,3 +1,35 @@
+## Browser checks pass on Chrome 159 (`claude/elegant-gates-rjnjea` branch)
+
+Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on
+`master` at `27536eb0`, on Linux against disposable PostgreSQL 19.0 clusters and
+synthetic data, with Chrome for Testing 159.0.8154.112 and 158.0.8127.88. The
+branch changes the browser checks' shared `submit` helper only, not the
+application.
+
+- **Cause.** When a script disables the form control being edited, Chrome 158
+  reports the edit's `change` before the script continues and Chrome 159 only
+  after it. The helper submitted a form with the edit still in progress, so the
+  ticket took the late `change` for a new edit and dropped its preview. In both
+  versions Enter and the submit button end the edit before the form is
+  submitted, so a person at the ticket is not affected.
+- **Before.** The close-out check failed on Chrome 159 on `master`. The
+  scheduled swap check failed on it on a branch that changes no browser code.
+  Both passed on Chrome 158.
+- **After.** All 83 browser commands of `tools/check_all.py` passed on Chrome 159 at
+  `27536eb0`, 78 of them at first, run two at a time beside other work. The other
+  five passed when run again one at a time: the standard suite, scheduled swaps,
+  side observations, historical pools and interval curves. Side observations and
+  historical pools had run into time limits. The interval curves check had stopped
+  before it opened a browser. Why that one, the standard suite and scheduled swaps
+  failed beside other work was not traced.
+- The branch was then moved onto `master` at `150c2509`. The close-out browser
+  checks passed again there on Chrome 159, and the scheduled swap ones on `master` at
+  `6e6f4e37`, from which it differs only in the close-out drafts.
+- `node --test tests/browser/owned-browser.test.mjs`: 37 tests passed. The new
+  one failed before the fix.
+- Checks that submit a form without the helper were read for the same pattern.
+  The four that type first pass on Chrome 159 unchanged.
+
 ## A close-out or adjustment is not drafted from terms that change later (D650, `claude/refuse-stale-drafts` branch)
 
 Verified on 29 December 2026 on branch `claude/refuse-stale-drafts`, on `master`

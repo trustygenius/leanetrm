@@ -935,8 +935,8 @@ intermediate stop.
 
 ### A close-out or adjustment is not drafted from terms that change later (D650, migration 0578)
 
-Implemented on branch `claude/refuse-stale-drafts`, pending review and merge. No
-stored data changes. Any starting release is supported, with no intermediate stop.
+Merged on `master` in PR #679. No stored data changes. Any starting release is
+supported, with no intermediate stop.
 
 - **Migration.** `0578_later_position_change.sql` adds the read function
   `security.later_position_change` and changes nothing that exists. It takes the

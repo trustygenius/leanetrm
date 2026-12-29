@@ -561,7 +561,7 @@ after it, for many tenants in one database: a change to one tenant's members or
 grants still waits for every open request, one agent worker and one price
 collector serve the whole database, and one API process serves one workspace.
 [D650](decisions.md#d650--a-close-out-or-adjustment-is-not-drafted-from-terms-that-change-later)
-(implemented on branch `claude/refuse-stale-drafts`, pending review and merge)
+(merged on `master` in PR #679)
 refuses a close-out or adjustment draft at a close after which the future or swap
 is known to change, or a period of the swap to settle, with migration 0578. Open
 after it: a future finally settled after the close is still drafted, and nothing
