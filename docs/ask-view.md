@@ -45,6 +45,8 @@ opens it again. No existing page is removed or changed.
   whether to discard unsaved work. Neither changes the remembered choice.
 - A message for the page stays above Ask, on a phone too. The page's own floating controls and the
   assistant's launcher are hidden with it.
+- A close the calendar asks the person to choose, as at a sign-in where the newest date has several
+  at one instant, is asked over Ask at any width, and answering or closing it returns to Ask.
 - Entering Ask stops a walkthrough that is presenting. Leaving returns the assistant
   to the side if it was open there.
 - An opening waits for the setting and the agents only where they decide what

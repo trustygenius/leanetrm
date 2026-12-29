@@ -167,7 +167,7 @@ header>div:first-child{flex:1 1 280px;min-width:0}
 .close-badge[data-badge=newer],.close-badge[data-badge=choose]{border-color:var(--warn-border);background:var(--warn-soft);color:var(--warn)}
 .close-badge-action{min-height:22px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline}
 .close-badge-action:hover{background:none;text-decoration:none}
-.market-date-dialog{width:390px;padding:20px;overflow:auto;box-sizing:border-box}
+.market-date-dialog{width:390px;padding:20px;overflow:auto;box-sizing:border-box;font-size:12px}
 .market-date-dialog h2{font-size:18px;margin:0}.market-date-dialog h3{font-size:13px;margin:12px 0 6px}
 .market-date-dialog .dialog-heading{align-items:center;gap:12px}.market-date-dialog .field-help{line-height:1.5}
 .market-calendar-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0}
