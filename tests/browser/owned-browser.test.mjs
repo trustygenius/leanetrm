@@ -255,14 +255,14 @@ test('a booking action may explicitly await its write and holdings refresh beyon
 
 // A page with a form and two table rows. While it is busy its controls are disabled, its rows are inert, or are gone until they are drawn
 // again, and it refuses whatever it is asked, as the application does. It records what is taken, and when.
-function busyPage({idleFrom,disabledWhenIdle=false}){
+function busyPage({idleFrom,disabledWhenIdle=false,editing=false}){
   let elapsed=0;
   const taken=[],busy=()=>elapsed<idleFrom,take=kind=>{if(!busy())taken.push([kind,elapsed]);};
   const control={type:'submit',matches:selector=>selector===':disabled'&&(busy()||disabledWhenIdle),closest:()=>null,
     click:()=>{if(!disabledWhenIdle)take('click');},dispatchEvent:event=>take(event.type)};
   const form={elements:[control],matches:()=>false,closest:()=>null,requestSubmit:()=>take('submit')};
   const row={matches:()=>false,closest:selector=>selector==='[inert]'&&busy()?{}:null,click:()=>take('row')};
-  const document={body:{getAttribute:()=>String(busy())},querySelector:selector=>({'#control':control,'#form':form,'#row':row,'#redrawn-row':busy()?null:row})[selector]??null};
+  const document={body:{getAttribute:()=>String(busy())},activeElement:editing?{blur:()=>take('edit ended')}:null,querySelector:selector=>({'#control':control,'#form':form,'#row':row,'#redrawn-row':busy()?null:row})[selector]??null};
   const actions=browserPageActions(async expression=>new Function('document',`return ${expression}`)(document),{pause:async ms=>{elapsed+=ms;},now:()=>elapsed});
   return {actions,taken,elapsed:()=>elapsed};
 }
@@ -274,6 +274,12 @@ test('an action on a page that has just turned busy waits until it can be taken 
     await act(actions);
     assert.deepEqual(taken,kinds.map(kind=>[kind,700]),`a busy page refuses a ${kinds.at(-1)} without an error, so it would be lost`);
   }
+});
+
+test('submitting a form first ends an edit still in progress, as pressing Enter or its button does',async()=>{
+  const {actions,taken}=busyPage({idleFrom:700,editing:true});
+  await actions.submit('#form');
+  assert.deepEqual(taken,[['edit ended',700],['submit',700]],'an edit that ends after the form is submitted reads as a new one');
 });
 
 test('an action that a busy page never takes fails within its budget and names its target',async()=>{
