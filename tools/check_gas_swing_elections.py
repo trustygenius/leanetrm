@@ -647,7 +647,7 @@ def amendment_orderings(client, query, manifest, context, booking):
         wait = f"""SET LOCAL application_name='{name}';
             DO $wait$ DECLARE until_at timestamptz=clock_timestamp()+interval '12 seconds';
             BEGIN LOOP
-              EXIT WHEN EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=730849102
+              EXIT WHEN EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted AND 730849102 IN(classid,objid)
                 AND pg_backend_pid()=ANY(pg_blocking_pids(pid)));
               IF clock_timestamp()>=until_at THEN RAISE EXCEPTION 'No concurrent trading publisher';END IF;
               PERFORM pg_sleep(0.03);

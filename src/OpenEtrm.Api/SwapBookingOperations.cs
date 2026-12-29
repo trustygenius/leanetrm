@@ -30,7 +30,7 @@ public sealed class SwapBookingOperations(PreviewDatabase database)
         return await database.WithIdentity(profile,permission,async(connection,ct)=>
         {
             if(terms.Terms is not null)await retained.Lock(connection,body.OperationId,ct);
-            await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
+            await using(var gate=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849102)"))await gate.ExecuteNonQueryAsync(ct);
             var receipt=await store.Save(connection,await database.Read(connection,ct,observationIds:frame.ObservationIds,
                 observationScope:ObservationReadScope.ExactPins),frame,body,ct);
             if(terms.Terms is not null)

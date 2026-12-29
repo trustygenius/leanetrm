@@ -24,8 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (576 contiguous migrations on this branch):
+Recent schema groups and their contracts (577 contiguous migrations on this branch):
 
+- [0577](migrations/0577_workspace_save_lock.sql) adds
+  `security.lock_workspace(lock, catalog)`, which locks one workspace's saves
+  instead of the whole database's, and has every routine that took the
+  publication lock or the TOU publication lock call it. It rewrites the installed
+  text of those routines, so a local change to one is kept, and changes no
+  owner, grant, setting or row. The two server-upgrade routines keep the
+  database-wide lock (D649, `-- module: core`).
 - [0576](migrations/0576_fx_table_in_force.sql) replaces
   `security.read_fx_tables(catalog, context)` with
   `security.read_fx_tables(catalog, context, as_of)`, which states each visible

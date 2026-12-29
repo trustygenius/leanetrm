@@ -306,7 +306,7 @@ def run_checks(url, query, psql, environment, manifest):
     def scope_at_work(selected):
         return {'context':at_work(selected),'bookIds':[],'portfolioIds':[]}
     observation_waiters="SELECT count(DISTINCT pid) FROM pg_locks WHERE relation='market_data.observations'::regclass AND NOT granted AND mode='AccessShareLock';"
-    publication_waiters="SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND objid=730849102 AND NOT granted;"
+    publication_waiters="SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND 730849102 IN(classid,objid) AND NOT granted;"
     def reading(client,path,body,expected=200):
         result={}
         def work():

@@ -1,3 +1,47 @@
+## A save holds up its own workspace only (D649, `claude/elegant-gates-rjnjea` branch)
+
+Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on `master`
+at `27536eb0`, on Linux against disposable PostgreSQL 19.0 clusters (the
+conda-forge build, not the Debian packages the workflow installs) and synthetic
+data only.
+
+| Check | Result |
+| --- | --- |
+| `tools/check_workspace_saves.py --pg-bin PATH` | Failed on `master`; all 13 checks pass on this branch. |
+| The same check with one deliberate fault at a time | Each caught: wrong versions of the lock function, a database-wide lock written in forms the first version of the check missed, and a lock call that names no catalog. |
+| 40 saves in two workspaces, each held open for 50 ms | 1.09 s, against 2.13 s on `master`. One save took 0.43 to 0.45 ms (0.44 to 0.53 ms before) and one read of current knowledge about 8.3 ms (8.1 ms before). |
+| The database, API and browser commands of `tools/check_all.py`, except the web build and web test commands | 267 of 268 passed, two of them only with Chrome 158, as described below. Four of these failed at first in copies that ran three commands side by side, from load or mixed builds, and passed when run again on their own. |
+| The 136 managed check commands | All passed. |
+| `python3 -m unittest tests.test_check_all` | 100 tests passed. |
+| Pinned ruff and ty (`uv run --locked`) | The new check passes in full. The one changed line of `tools/regional_seed.py` has no finding; its earlier findings remain. |
+
+- **Found by the independent adversarial review:** an earlier API deadlocks on
+  the migrated database when it books a scheduled swap beside another save or a
+  read of current knowledge, so it must be stopped before migration 0577
+  ([hosted-pilot.md](hosted-pilot.md)). `tools/check_futures_margin_adoption.py`
+  assumed that waiting saves are served in arrival order and failed about half
+  the time; corrected, it passed three times in a row. The new check missed three
+  forms of a database-wide lock, which it now reports. The review found no way to
+  break the order of publications or the separation of workspaces.
+- **Found by the existing checks:** two concurrent runs of
+  `tools/regional_seed.py` deadlocked, because each resolved current knowledge
+  before taking the whole database's lock. It now takes its workspace's, and
+  `run_preview.py --check --regional-seed-check` passes.
+- **Browser version:** the close-out and scheduled swap browser checks fail with
+  Chrome 159, on this branch and, for the close-out check, on `master` as well.
+  Both pass with Chrome 158, the version of the workflow's last run. Chrome 159
+  reports an edited field's change after the form is locked instead of while it
+  is being locked, which the checks' own way of submitting a form does not
+  expect. Pressing Enter or the button is unaffected.
+
+Not verified: `tools/check_postgresql_upgrade.py`, which needs Docker, and the
+web tests, a run of which stopped at its time limit with 10 of 3,038 failed.
+Those 10 type into a delivery-day cell and fail on this machine with either
+Chrome version; the branch changes no file under `web/`.
+
+Not covered: routines installed after migration 0577 that take the publication
+number themselves after a workspace's lock, which can deadlock as the seed did.
+
 ## Two tenants in one database stay apart (`claude/elegant-gates-rjnjea` branch)
 
 Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on Linux

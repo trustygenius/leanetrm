@@ -158,7 +158,7 @@ WHERE(c.catalog_id,c.definition_id,c.version)=('{cat}','{mapping_id}',1)) IS DIS
                     reference_revision_id=revision,contract_id=None,quote_code=None,value_specification_code='regional_decimal_rate') for sid in series]
                 fields = ','.join(literal(k)+',s.'+k for k in series_terms[0])
                 check += f" OR (SELECT jsonb_agg(jsonb_build_object({fields}) ORDER BY s.id) FROM market_data.series s WHERE(catalog_id,revision_id)=('{cat}','{definition}') AND s.id IN({','.join(literal(sid) for sid in series)})) IS DISTINCT FROM {literal(json.dumps(sorted(series_terms,key=lambda s:s['id'])))}::jsonb"
-            return f"""PERFORM pg_advisory_xact_lock(730849102);
+            return f"""PERFORM security.lock_workspace(730849102,'{cat}');
 IF EXISTS(SELECT 1 FROM market_data.{table} WHERE(catalog_id,definition_id,version)=('{cat}','{object_id}',1)) THEN
  IF EXISTS(SELECT 1 FROM market_data.{table} WHERE(catalog_id,definition_id,version)=('{cat}','{object_id}',1) AND(state<>'published' OR generation<>1)) OR {check}
  THEN RAISE EXCEPTION 'regional_seed_conflict';END IF;

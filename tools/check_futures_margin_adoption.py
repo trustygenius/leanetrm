@@ -361,14 +361,14 @@ def checks(query, manifest):
 
         first, second = ('adopt', 'amend') if adoption_first else ('amend', 'adopt')
         with ThreadPoolExecutor(max_workers=3) as pool:
-            holder = pool.submit(query, f"SET application_name='{app}_holder';BEGIN;SELECT pg_advisory_xact_lock(730849102);SELECT pg_sleep(4);COMMIT;")
+            holder = pool.submit(query, f"SET application_name='{app}_holder';BEGIN;SELECT security.lock_workspace(730849102,'{catalog}');SELECT pg_sleep(4);COMMIT;")
             wait_for(f"SELECT count(*) FROM pg_stat_activity WHERE application_name='{app}_holder' AND wait_event='PgSleep';")
             first_work = pool.submit(competing, first)
             wait_for(f"SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='{app}_{first}' "
-                     "AND l.locktype='advisory' AND l.classid=0 AND l.objid=730849102 AND NOT l.granted;")
+                     "AND l.locktype='advisory' AND l.classid=730849102 AND NOT l.granted;")
             second_work = pool.submit(competing, second)
             wait_for(f"SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='{app}_{second}' "
-                     "AND l.locktype='advisory' AND l.classid=0 AND l.objid=730849102 AND NOT l.granted;")
+                     "AND l.locktype='advisory' AND l.classid=730849102 AND NOT l.granted;")
             holder.result(timeout=6)
             success, unexpected = first_work.result(timeout=5)
             _, refusal = second_work.result(timeout=5)

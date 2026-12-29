@@ -447,10 +447,11 @@ API is not exercised.
 
 Separate records are not separate capacity. Tenants in one database share:
 
-- **Writes.** Most business writes take one database-wide advisory lock, so one
-  tenant's open write delays the others' writes. It also delays a page that
-  selects current knowledge, because certifying the knowledge clock takes the
-  same lock. Other reads are not delayed.
+- **Work on the whole database.** A migration, the server upgrade and an
+  operator's script that takes the publication lock wait for every open save, and
+  while they wait or run no tenant can save or resolve current knowledge. A save
+  itself delays only its own workspace
+  ([D649](decisions.md#d649--a-save-holds-up-its-own-workspace-only)).
 - **Access changes.** A change to any tenant's members or grants waits for every
   open request, and new requests wait for it.
 - **The assistant and power collection.** One process per database holds the agent

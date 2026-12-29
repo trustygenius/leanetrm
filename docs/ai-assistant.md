@@ -220,7 +220,8 @@ Facts the body relies on and does not restate:
 - **Context.** The As of selection is an input frame in the session (at most 128).
   `POST /market/context` selects a historical context; `/market/current` or a profile
   switch clears it. Each operation reconstructs its context from explicit inputs
-  and certified publication history under global advisory lock 730849102 (D134).
+  and certified publication history under the workspace's publication lock (D134,
+  [D649](decisions.md#d649--a-save-holds-up-its-own-workspace-only)).
   D435 removes generic context storage and lifetime context quotas. The operation
   releases its financial bindings before commit; durable facts and jobs own their
   original date, cutoff and clock lineage.
@@ -1467,7 +1468,7 @@ synthetic data and the fake provider. The cases that coverage does not imply:
   `ManageAgents`.
 - **Context:** selection and navigation changes mid-turn leave reads on the original
   selection and asked page; only a requested financial read acquires a context.
-  Captures held on lock 730849102 recheck authority before committing. A profile switch and
+  Captures held on the publication lock recheck authority before committing. A profile switch and
   session end, during a turn and during a silent call, cancel it with `session_ended`
   and still record usage; text-only and refused asks acquire no financial context.
   The original retained-context reserve test was superseded by migration 0376's

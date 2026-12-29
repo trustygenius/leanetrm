@@ -162,7 +162,7 @@ SELECT v.definition_id,v.version,v.generation,v.state,d.code,v.name,v.kind,v.map
     static CurveDefinitionCommandReceipt Receipt(Guid requestId,CurveDefinitionVersion value)=>new(requestId,value.Id,value.Version,value.Generation,value.State);
     static async Task Lock(NpgsqlConnection connection,CancellationToken ct)
     {
-        await using var command=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102);SELECT pg_advisory_xact_lock(730849150)");
+        await using var command=ScheduleStore.Command(connection,"SELECT security.lock_workspace(730849102)");
         await command.ExecuteNonQueryAsync(ct);
     }
     async Task<CurveDefinitionCommandReceipt?> Replay(NpgsqlConnection connection,Guid requestId,string operation,string payload,string permission,CancellationToken ct)
