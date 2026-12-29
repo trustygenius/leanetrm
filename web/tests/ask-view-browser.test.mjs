@@ -134,6 +134,37 @@ test('Ask covers the workspace under the top bar, and the page and navigation be
  });
 });
 
+// The newest date has two closes at one instant, so sign-in asks which to use before it opens Ask.
+const closes=['Synthetic close A','Synthetic close B'].map((name,i)=>({id:`synthetic-close-${i+1}`,at:'2026-01-06T21:00:00Z',name,businessDate:'2026-01-06'}));
+const calendar=`const {setupMarketCalendar}=await import('/market-calendar.js');window.picked=[];
+ window.calendar=setupMarketCalendar(document.getElementById('market-date-calendar'),{zone:()=>'UTC',busy:()=>false,enabled:()=>true,selected:()=>'',current:()=>undefined,select:id=>picked.push(id),open:()=>{},newer:()=>{}});
+ calendar.update(${JSON.stringify({context:null,curve:null,timeZone:'UTC',selectionPolicy:'exact_snapshot_no_close_substitution_v1',dates:[{date:'2026-01-06',frames:closes,replaced:0}],unavailable:[],minDate:'2026-01-06',maxDate:'2026-01-06'})});`;
+
+test('a close the calendar asks for can be chosen or dismissed over Ask on a phone, and leaves Ask usable',options,async()=>{
+ await fixture(async(evaluate,{viewport,command})=>{
+  // A press at the middle of what is drawn, which a dialog that cannot be seen would swallow.
+  const press=async selector=>{
+   const target=`document.querySelector(${JSON.stringify(selector)})`;
+   const [x,y,drawn]=await evaluate(`(()=>{const n=${target};n.scrollIntoView({block:'nearest'});const b=n.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2,!!n.getClientRects().length];})()`);
+   assert.ok(drawn,`${selector} is drawn`);
+   for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+   await evaluate(settle);
+  };
+  for(const [name,before,after] of [['signed in on a phone',390,390],['a window narrowed to a phone\'s width',1440,700]])
+   for(const [answer,picked] of [['[data-frame-id=synthetic-close-2]',['synthetic-close-2']],['#market-date-close',[]]]){
+    const label=`${name}, ${answer}`;
+    await viewport(before);
+    await evaluate("picked.length=0;state.choice=undefined;calendar.show('2026-01-06');signIn(false)");
+    await viewport(after);
+    assert.deepEqual(await evaluate("[view(),by('market-date-dialog').matches(':modal')]"),['ask',true],label);
+    await press(answer);
+    assert.deepEqual(await evaluate("[picked,by('market-date-dialog').open,view()]"),[picked,false,'ask'],label);
+    await press('#assistant-traditional');
+    assert.equal(await evaluate('view()'),'page',`${label}: Traditional answers`);
+   }
+ },calendar);
+});
+
 test('Traditional and Ask switch in place, each is remembered, and the assistant returns to the side as it was',options,async()=>{
  await fixture(async evaluate=>{
   await evaluate('signIn(false)');

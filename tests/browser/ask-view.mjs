@@ -30,4 +30,17 @@ export async function run(browser){
   await click('#ask-switch');await wait(inAsk);
   await evaluate("location.hash='#reference/currencies'");await wait(`!${inAsk}&&${idle}`);
   await check('an address followed in Ask opens in Traditional',`${usable('#reference-page')}&&location.hash==='#reference/currencies'`,'location.hash');
+
+  // Two closes at the newest instant, so sign-in asks which to use before Ask opens. The second stands in for another version of the
+  // first, in every read that lists the workspace's closes.
+  await command('Page.addScriptToEvaluateOnNewDocument',{source:`const original=window.fetch,second=crypto.randomUUID();let newest;window.fetch=async(...args)=>{
+   const response=await original(...args);if(!response.ok||!response.headers.get('Content-Type')?.startsWith('application/json'))return response;
+   const data=await response.clone().json(),lists=data?.dates?.map?.(day=>day.frames)??[data?.frames];
+   if(data?.curveConfigurations)newest=data.frames.filter(frame=>frame.close&&!frame.close.replacedBy).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0].id;
+   for(const frames of lists){const first=frames?.find?.(frame=>frame.id===newest);if(first)frames.push({...first,id:second});}
+   return new Response(JSON.stringify(data),{status:response.status,headers:response.headers});};`});
+  await viewport(390);await command('Page.navigate',{url:url+'/'});await wait(`document.body?.dataset.startupState==='ready'&&${inAsk}&&${idle}`,30000);
+  await check('a sign-in on a phone that asks for a close shows the question over Ask',`${q('#market-date-dialog')}.matches(':modal')&&${usable('.market-close-choice')}&&${usable('#market-date-close')}`);
+  await click('.market-close-choice');
+  await check('the close chosen is used, and Ask and its way out answer',`!${q('#market-date-dialog')}.open&&${q('#snapshot')}.value!==''&&${inAsk}&&${usable('#assistant-question')}&&${usable('#assistant-traditional')}`);
 }

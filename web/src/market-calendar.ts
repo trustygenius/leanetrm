@@ -69,7 +69,9 @@ export function setupMarketCalendar(host:HTMLElement,options:{zone:()=>string;bu
  const empty=el('p');empty.id='market-date-empty';empty.setAttribute('role','status');empty.hidden=true;
  const workspace=el('button','Browse all curves and closes');workspace.id='market-date-workspace';workspace.type='button';workspace.className='secondary';workspace.hidden=true;workspace.onclick=()=>{if(options.busy()||pending||!options.workspace?.enabled())return;chose=true;dialog.close();options.workspace.open();};
  const choices=el('section');choices.id='market-date-closes';choices.setAttribute('aria-label','Choose an exact close');
- dialog.append(heading,scope,empty,workspace,nav,grid,legend,choices);host.replaceChildren(control,status,dialog);
+ dialog.append(heading,scope,empty,workspace,nav,grid,legend,choices);host.replaceChildren(control,status);
+ // On the body, as Ask leaves out the header that holds the trigger on a phone, where a modal would block the page unseen.
+ document.body.append(dialog);
  let catalog:MarketDates|undefined,shownMonth='',chosenDate='',pending=false,focusOnOpen=false,message='Choose a market date.',shownBadge:CloseBadge|null=null;
  const allCloses=()=>catalog?.dates.flatMap(group=>group.frames)??[];
  function sync(){
