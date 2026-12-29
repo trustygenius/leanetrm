@@ -379,7 +379,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // other modes, so its results stay while a position is looked at; a new read of the Blotter clears it. Asked for from a position's
   // details, it is for that one trade of those books, until the toolbar's Run risk asks for the books again: the desk holds one run.
   let riskTrade:{tradeId:string;reference:string}|null=null;
-  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>tradeScopeNote({tradeIds:riskTrade?[riskTrade.tradeId]:readPlace?.tradeIds},tradeReference),scope:()=>{
+  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,tradeReference:id=>tradeReference(id),scope:()=>{
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;

@@ -132,6 +132,7 @@ linked guide defines the supported contract and limits.
   instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
   financial swaps also support close-out and quantity-adjustment drafts.
+  Risk setup identifies the chosen trades before submission.
   General termination and novation remain open; PPA termination has its own
   supported contract. See the [Blotter workbench](docs/blotter-workbench.md)
   and [FX curves and reporting-currency P&L](docs/fx-reporting-design.md).
@@ -649,7 +650,8 @@ statement reconciliation and financial-accounting work for each.
   retained-file import, unit-basis-aware auction clearing normalization
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
-  **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+  **Markets → ISO LMPs & auctions**). Browse intervals by page or UTC start date.
+  See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
 - **ISO FTR / CRR / TCR / TCC obligations (D561, migration `0527_iso_ftr_obligations.sql`):**
   D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
   cross-path Side deduplication (`IsoTransmissionRightInstrument`,

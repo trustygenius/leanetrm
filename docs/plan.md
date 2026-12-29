@@ -5,6 +5,10 @@ The Blotter preserves unavailable holdings. Interactive and queued risk
 identify the same exclusions. Valuing the remaining contract, titled stock,
 unfixed claims and cash after delivery or loading starts remains open.
 
+Implemented on this branch · Risk setup shows the selected trade or trade
+count before submission. The [ISO interval viewer](iso-topology-and-lmp.md)
+pages through observations for a source and supports a UTC start date.
+
 Implemented on this branch — [Blotter queries](blotter-workbench.md#scope-and-personal-sidebar-views).
 Opening the page reads the directory and saved views. Reading positions starts
 with a query or a chosen saved view, including an optional browser preference

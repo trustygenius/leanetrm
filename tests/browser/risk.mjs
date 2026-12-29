@@ -47,6 +47,17 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   const refresh=async()=>{const reads=await evaluate(workspaceReads);await click('#futures-refresh');await wait(`${workspaceReads}>${reads}&&${idle}`);};
   const openReport=async()=>{await click('#blotter-risk');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled");};
   await persona('risk');
+  await click('#nav-futures');
+  await wait("document.querySelector('#blotter-query-run').checkVisibility()&&!document.querySelector('#blotter-query-run').disabled");
+  await click('#blotter-query-run');
+  await wait("document.querySelector('#futures-page').dataset.pricingState==='complete'&&!document.querySelector('#blotter-risk').disabled&&"+idle);
+  await openReport();
+  await check('before submission the risk panel names the active trade subset and does not describe all books',
+    `(()=>{const ids=new Set(window.__tradingReports(window.__riskReads).at(-1).data.holdings.map(p=>p.tradeId));
+      const scope=document.querySelector('#risk-scope').textContent;
+      return ids.size>1&&scope.includes(ids.size+' chosen trades only')&&!document.querySelector('#position-details').innerText.includes('The books on screen');})()`,
+    "({scope:document.querySelector('#risk-scope').textContent,count:new Set(window.__tradingReports(window.__riskReads).at(-1).data.holdings.map(p=>p.tradeId)).size})");
+  await click('#blotter-new-query');await wait(idle);
   // The date's own close, never a close another check registered from it at the same instant.
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
   await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
@@ -56,6 +67,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // The tile opens the risk report in the details, which reads the risk catalog of the Blotter read on screen.
   await click('#blotter-risk');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled");
+  await check('a new unfiltered query restores the whole-book description',
+    "document.querySelector('#risk-scope').textContent.includes('Selected books and portfolios')");
   await check('the risk tile opens the side panel in its Risk report mode, named so for assistive technology, with the catalog of the read on screen',
     `${panelRisk}&&document.querySelector('#position-details').getAttribute('aria-label')==='Risk report'&&document.querySelector('#side-panel-title').textContent==='Risk report'&&${catalog}.context.contextId===window.__tradingReports(window.__riskReads).at(-1).data.context.contextId&&${tileSays('Set up in the panel')}`);
   await check('no report is chosen for the person: the form asks for one before it can run',"[...document.querySelectorAll('input[name=risk-choice]')].every(c=>!c.checked)&&!document.querySelector('#risk-form').checkValidity()&&document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden");
@@ -360,6 +373,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await click('#position-details-prompt button:not(.secondary)');await wait("document.querySelector('#position-details').hidden&&"+idle);
   await evaluate("window.__catalogEdit=({excludedPositions,...rest})=>rest");
   await click('#blotter-risk');await wait("document.querySelector('#position-details').dataset.mode==='risk'&&"+idle);
+  await check('an unavailable catalog does not imply a whole-book report',
+    "!document.querySelector('#risk-scope').textContent.includes('Selected books and portfolios')");
   await check('a catalog that does not say which positions a run leaves out is refused, and the report offers nothing to run',
     "document.querySelector('#error').textContent.includes('The risk catalog is inconsistent. Reload it.')&&document.querySelector('#risk-fields').disabled&&!document.querySelector('#risk-status').hidden&&!document.querySelector('#risk-reload').hidden",
     "[document.querySelector('#error').textContent,document.querySelector('#risk-status').textContent]");

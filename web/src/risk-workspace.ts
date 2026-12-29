@@ -126,6 +126,7 @@ export function setupRiskWorkspace(o:Options){
    o.view('risk');get<HTMLButtonElement>('risk-workspace-export').disabled=o.busy()||!economic?.canDownload();
   }});
  engine=setupRisk({api:reportApi,act:o.act,busy:o.busy,failed:o.failed,failureCleared:o.failureCleared,zone:o.zone,profile:o.identity,canRun:o.canRun,canRecordShockDefaults:o.canRecordShockDefaults,prefix,
+  tradeReference:id=>tradeChoices.get(id)?.tradeReference,
   reportingFx,reportingNote:joint=>{const header=o.reporting();
    return joint&&header.choice?' · native currencies: joint runs are not converted to the reporting currency':!joint&&header.gap?` · native currencies: ${header.gap}`:'';},onDenied:reset,onChange:changed,ranNow:()=>{if(!host.hidden&&(view==='risk-var'||view==='risk-scenarios'))o.view('risk');},edited:o.changed,scope:requestScope});
  history=setupFactorHistory({api:catalogApi,act:o.act,busy:o.busy,identity:o.identity,scope:requestScope,instant:o.instant,zone:o.zone,unconfirmed:()=>!!engine?.unconfirmed()||!!economic?.unconfirmed()||unreadRecovery,async calculate(request,metadata,queued,signal){

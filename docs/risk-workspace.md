@@ -28,7 +28,9 @@ D292 adds **Portfolio → Book → Trades** selection. A portfolio groups books;
 a book holds trades. The trade list follows the chosen parents and retained
 context, grouped by book with trade reference and product labels. Choose
 **All trades in these books** or **Choose individual trades** (up to 256).
-The list pages at 100; selected trades remain visible across pages. An individual
+The list shows 100 trades per page and keeps selections across pages.
+Before submitting a report, check the selected trade reference or count
+in the setup panel. An individual
 selection includes every held instrument binding of each trade, including an
 option's separate premium. Empty individual selection disables Run; it never
 means all trades. Changing a parent clears the individual choices and requires
