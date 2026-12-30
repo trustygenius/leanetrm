@@ -185,6 +185,7 @@ def name_price(client: PreviewClient, context: dict, book: str) -> None:
             "contractId": option["contractId"],
             "effectiveAt": "2021-01-15T08:00:00Z",
             "expectedPreviousId": None,
+            "expectedQuantity": place["quantity"],
             "evidence": "Synthetic choice of the January price",
         }
         client.call("crude/inventory/price", choice)

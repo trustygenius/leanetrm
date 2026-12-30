@@ -639,6 +639,13 @@ test('physical crude displays its exact total volume and independent-side contra
  const [short]=positionRows([{...crude,incomplete:true}]);assert.equal(short.value,'9900');assert.match(short.measure,/undelivered barrels/);
 });
 
+test('a book whose crude total leaves undelivered barrels out says so beside its amount',()=>{
+ const summaries=clone(fixture.summaries);
+ for(const summary of summaries)for(const group of summary.groups)if(group.instrumentType==='financial_swap')group.instrumentType='physical_crude';
+ const short=summaries[1].groups.find(g=>g.instrumentType==='physical_crude'&&g.book==='Book B');short.incomplete=true;
+ const rows=summaryTiles(summaries).find(t=>t.key==='crudePv').rows.flatMap(r=>r.byBook.map(b=>[b.book,b.currency??r.currency,b.incomplete]));
+ assert.equal(rows.filter(([,,text])=>text).length,1);assert.match(rows.find(([,,text])=>text)[2],/undelivered barrels/);
+});
 test('crude PV charts include server totals without inferring a long-short quantity from physical direction',()=>{
  const summaries=clone(fixture.summaries),holdings=clone(fixture.holdings);
  for(const summary of summaries)for(const group of summary.groups)if(group.instrumentType==='financial_swap')group.instrumentType='physical_crude';

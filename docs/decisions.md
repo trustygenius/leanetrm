@@ -18926,20 +18926,29 @@ cutoff. Sealed booking programs are not changed.
 - **A person names the price of stored barrels**, one published price for each book, grade
   and tank. It is never inferred from the purchase index or from another month. Choosing it
   needs `RunValuation`, which **Trader** does not hold. It takes effect at a stated time with
-  a reason, and a later choice adds a revision. The screen warns 14 days before the price
-  expires. After that the barrels have no value until somebody chooses again; nothing rolls.
+  a reason, no later than the selected close and no earlier than the day its published
+  definition applies. A later choice, or a corrected reason, adds a revision. The screen
+  warns 14 days before the price expires: when its contract does, or when its definition ends
+  if that is sooner. After that the barrels have no value until somebody chooses again;
+  nothing rolls.
 - **A change of price is measured on its own.** The value change that only the new price
-  causes is calculated when it is recorded and kept with it, apart from any price move. It
-  is not stated if either price gives no value.
+  causes is calculated at the selected close when it is recorded, and kept with the choice
+  and that close's time, apart from any price move. It is not stated if either price gives
+  no value.
+- **The barrels reviewed are the barrels recorded.** The command states the quantity the
+  person saw. If barrels have moved since, it is refused with `crude_stock_price_moved` and
+  the person reviews the new quantity.
 - **No price, no partial number.** Without a usable price the row has no value, and risk
-  leaves out the whole trade with the reason.
+  leaves out the whole trade with the reason. The same holds when the close carries no mark
+  for the chosen price (`crude_stock_price_unmarked`); it never stops the rest of the book.
 - **An ended window with barrels missing** leaves those barrels without a value. The other
   parts keep theirs, and the row and every total it is in are marked incomplete.
 - **Two facts finish it.** A *release* records that both sides end the obligation for the
   missing barrels without compensation (`crude_release_without_compensation_v1`). A *late
   receipt* names the agreement to accept barrels after the window; inside the window that
-  field is refused. Released and received barrels draw on the same open quantity. A release
-  can be corrected under its business reference, to zero if it was a mistake.
+  field is refused. Released barrels, received barrels and barrels in a parcel plan still to
+  be fulfilled draw on the same open quantity. A release can be corrected under its business
+  reference, to zero if it was a mistake.
 - **A trade released in full holds nothing.** Its value is zero, it carries no risk and it
   does not stop a run that includes it.
 - **Risk names its rule.** A selection with barrels in store needs `crudeOwned` in the
@@ -18954,14 +18963,25 @@ month by itself would change the value without anyone having decided so.
 **Remaining.**
 
 - There is no discounting: all parts are stated undiscounted, as the booked contract is.
-- Generated closes and accounting still refuse started crude with
-  `crude_delivery_lifecycle`. The measure posts nothing to a ledger.
+- Unpaid cash is one figure. It does not separate the fixed amount from the amount still to
+  be priced, or count the price days outstanding.
+- Generated closes still refuse every crude trade with `crude_close_scope`, and accounting
+  refuses a started one with `crude_delivery_lifecycle`, also after a full release. The
+  measure posts nothing to a ledger.
+- Totals are kept for each exact currency definition. A price from newer reference data can
+  therefore give one book two totals in the same currency.
+- Open barrels stop following the price once the fixing of their month is published.
+- Unpaid cash on accepted index-priced barrels follows a later correction of an assessment
+  that was already published.
+- A run that selects only fully released trades has nothing to revalue and says so.
 - The profit of a whole book between two dates is not split into price, quantity and price
   choice; only the change of price basis is stated.
 - A sale can be released, but a late dispatch to a sale is not supported. A release that one
   side pays for is not either.
-- Fixed-price trades booked through a maintained delivery setup cannot record receipts
-  (`crude_mapped_lifecycle`), so their barrels stay in the contract part.
+- Fixed-price trades booked through a maintained delivery setup can record neither receipts
+  nor releases (`crude_mapped_lifecycle`), and nor can trades whose terms receipts do not
+  support (`crude_lifecycle_profile`). Their barrels stay in the contract part, and after
+  the window they stay without a value.
 - One account may hold both `BookTrade` and `RunValuation`. The pairs of D651 do not list
   that combination.
 - Storage cost, losses, blending, and the cost of the inventory are not part of the value.

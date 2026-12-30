@@ -121,8 +121,11 @@ permissions and its active lease.
 This increment supports future fixed total standard volume at 60 Fahrenheit,
 zero tolerance, one monthly index contract per delivery, independent fixed
 consideration/optional handling fee, and explicit undiscounted contractual PV.
-The original quote multiplier is retained. Delivery beginning at or before the
-valuation instant refuses this pre-delivery valuation profile.
+The original quote multiplier is retained. A preview or booking at or after the start of
+delivery is refused. A booked trade keeps a value after that as [its
+parts](physical-crude-operations.md#value-of-a-started-trade). A fixed-price trade booked
+through a setup records no receipts or releases, so all its barrels stay in the contract
+part, and those still open at the end of the window have no value.
 
 The [monthly assessment purchase profile](indexed-crude-cash.md) supports owned
 receipts and cash through the exact saved delivery mapping and its standard-volume

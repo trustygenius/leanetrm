@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
 
@@ -17,7 +18,7 @@ public sealed record CrudeStockPriceRequest([property: JsonRequired] FuturesRead
     [property: JsonRequired] Guid BookId, [property: JsonRequired] Guid DeliveryCatalogId, [property: JsonRequired] string GradeCode,
     [property: JsonRequired] string FacilityCode, [property: JsonRequired] string CustodyPointCode, [property: JsonRequired] Guid DefinitionRevisionId,
     [property: JsonRequired] string AssignmentCode, [property: JsonRequired] Guid ContractId, [property: JsonRequired] string EffectiveAt,
-    [property: JsonRequired] Guid? ExpectedPreviousId, [property: JsonRequired] string Evidence)
+    [property: JsonRequired] Guid? ExpectedPreviousId, [property: JsonRequired] string ExpectedQuantity, [property: JsonRequired] string Evidence)
 {
     internal CrudeStockPlace Place => new(BookId, DeliveryCatalogId, GradeCode, FacilityCode, CustodyPointCode);
 }
@@ -36,7 +37,7 @@ public sealed class CrudeInventoryStore(PreviewDatabase database)
     }
 
     // What one place's barrels are worth, in total, at the price given for it.
-    private sealed record StoreValue(Quantity? Barrels, ExactMoney? Value, string? Reason);
+    internal sealed record StoreValue(Quantity? Barrels, ExactMoney? Value, string? Reason);
 
     public async Task<object> Read(NpgsqlConnection connection, InputFrame frame, CrudeInventoryRequest body, bool working, CancellationToken ct)
     {
@@ -120,16 +121,20 @@ public sealed class CrudeInventoryStore(PreviewDatabase database)
     {
         if (body.OperationId == Guid.Empty || body.BookId == Guid.Empty || body.ContractId == Guid.Empty || string.IsNullOrWhiteSpace(body.Evidence))
             throw Invalid("Name the place, the published price and the reason for choosing it.");
+        var start = TradingInstant.Parse(body.EffectiveAt, "crude_stock_price_input");
+        var seen = ExactDecimal.Parse(body.ExpectedQuantity);
         var place = body.Place;
         var holdings = await Read(connection, frame, [body.BookId], [], ct);
         var option = (await Options(connection, frame, [..holdings.Purchases.Where(p => p.Place == place)], ct))[place].SingleOrDefault(o =>
             o.Id("definition_revision_id") == body.DefinitionRevisionId && o.Text("assignment_code") == body.AssignmentCode && o.Id("contract_id") == body.ContractId);
         if (option.ValueKind == JsonValueKind.Undefined)
             throw new MarketDataException("crude_stock_price_source", "Choose a price that is published for this grade and custody point and has not expired.");
+        if (start > frame.At || DateOnly.FromDateTime(start.UtcDateTime) < DateWorkspace.Date(option.Text("effective_from"))) throw Refused("crude_stock_price_start");
         var known = CrudeStockPriceStore.Current(await CrudeStockPriceStore.Read(connection, Catalog, [body.BookId], ct)).GetValueOrDefault(place);
-        if (known?.Id != body.ExpectedPreviousId)
-            throw new MarketDataException("crude_stock_price_conflict", "Somebody has named another price for these barrels. Reload them before choosing again.");
+        if (known is not null && start < known.EffectiveAt) throw Refused("crude_stock_price_backdated");
+        if (known?.Id != body.ExpectedPreviousId) throw Refused("crude_stock_price_conflict");
         var owned = holdings.Owned(place);
+        if (owned.Aggregate(default(ExactDecimal), (sum, p) => sum + p.Barrels.Amount) != seen) throw Refused("crude_stock_price_moved");
         var next = await Value(connection, frame, owned, CrudeStockPriceStore.Proposed(option, place, Catalog), ct);
         if (known is null) return (next.Barrels, null, next, null);
         var previous = await Value(connection, frame, owned, known, ct);
@@ -147,12 +152,14 @@ public sealed class CrudeInventoryStore(PreviewDatabase database)
         return Value(owned, values);
     }
 
-    private static StoreValue Value(ImmutableArray<(CrudePosition Position, Quantity Barrels)> owned, Dictionary<(Guid, Guid), (string? Value, string? Reason)> values)
+    // Trades booked under different revisions of the reference data can lie in one tank. Each of them is priced in the same currency, so
+    // the total takes the first trade's definition of it.
+    internal static StoreValue Value(ImmutableArray<(CrudePosition Position, Quantity Barrels)> owned, Dictionary<(Guid, Guid), (string? Value, string? Reason)> values)
     {
         if (owned.IsEmpty) return new(null, null, null);
         var barrels = new Quantity(owned.Aggregate(default(ExactDecimal), (sum, p) => sum + p.Barrels.Amount), owned[0].Barrels.Specification);
         var reason = owned.Select(p => values[(p.Position.Trade, p.Position.StoreBinding)].Reason).FirstOrDefault(r => r is not null);
-        return new(barrels, reason is not null ? null : owned.Select(p => ExactMoney.Parse(values[(p.Position.Trade, p.Position.StoreBinding)].Value!, p.Position.Currency))
+        return new(barrels, reason is not null ? null : owned.Select(p => ExactMoney.Parse(values[(p.Position.Trade, p.Position.StoreBinding)].Value!, owned[0].Position.Currency))
             .Aggregate((a, b) => a.Add(b)), reason);
     }
 
@@ -174,13 +181,15 @@ public sealed class CrudeInventoryStore(PreviewDatabase database)
             SELECT row_to_json(x)::text FROM(
              SELECT DISTINCT ON(a.delivery_catalog_id,a.grade_code,a.facility_code,a.custody_point_code,a.code,k.delivery_from,k.delivery_to)
               a.delivery_catalog_id,a.grade_code,a.facility_code,a.custody_point_code,a.revision_id definition_revision_id,a.code assignment_code,
-              a.reference_catalog_id,a.reference_revision_id,a.curve_code,v.name curve_name,q.quantity_code,q.currency_code,k.id contract_id,k.delivery_from,k.delivery_to,k.expiry_at
+              a.reference_catalog_id,a.reference_revision_id,a.curve_code,v.name curve_name,q.quantity_code,q.currency_code,k.id contract_id,k.delivery_from,k.delivery_to,
+              market_data.crude_price_expiry(k.catalog_id,k.revision_id,k.id) expiry_at,d.effective_from
              FROM market_data.crude_valuation_assignments a
              JOIN market_data.curves v ON(v.catalog_id,v.revision_id,v.code)=(a.catalog_id,a.revision_id,a.curve_code)
              JOIN ref_data.quote_specifications q ON(q.catalog_id,q.revision_id,q.code)=(a.reference_catalog_id,a.reference_revision_id,v.quote_code)
              JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.curve_code)=(a.catalog_id,a.revision_id,a.curve_code)
              JOIN market_data.contracts k ON(k.catalog_id,k.revision_id,k.id)=(m.catalog_id,m.revision_id,m.contract_id)
-             WHERE a.catalog_id=$1 AND k.expiry_at>$2
+             JOIN market_data.revision_periods d ON(d.catalog_id,d.revision_id)=(a.catalog_id,a.revision_id)
+             WHERE a.catalog_id=$1 AND market_data.crude_price_expiry(k.catalog_id,k.revision_id,k.id)>$2 AND d.effective_from<=($2 AT TIME ZONE 'UTC')::date
               AND(a.revision_id=ANY($3::uuid[]) OR(a.setup_id IS NULL AND a.revision_id=$4) OR a.setup_id=ANY($5::uuid[]))
               AND(a.delivery_catalog_id,a.grade_code::text,a.facility_code::text,a.custody_point_code::text) IN(SELECT * FROM unnest($6::uuid[],$7::text[],$8::text[],$9::text[]))
              ORDER BY a.delivery_catalog_id,a.grade_code,a.facility_code,a.custody_point_code,a.code,k.delivery_from,k.delivery_to,
@@ -197,7 +206,8 @@ public sealed class CrudeInventoryStore(PreviewDatabase database)
     {
         id = price.Id, revision = price.Revision, definitionRevisionId = price.Definition, assignmentCode = price.Assignment, contractId = price.Contract, curveName = price.CurveName,
         deliveryFrom = price.DeliveryFrom, deliveryTo = price.DeliveryTo, expiryAt = price.ExpiryAt, expired = price.ExpiryAt <= at, expiresSoon = ExpiresSoon(price, at),
-        effectiveAt = price.EffectiveAt, chosenBy = price.ChosenBy, evidence = price.Evidence, quantity = price.StoredQuantity, priceBasisChange = price.PriceBasisChange
+        effectiveAt = price.EffectiveAt, measuredAt = price.MeasuredAt, chosenBy = price.ChosenBy, evidence = price.Evidence, quantity = price.StoredQuantity, priceBasisChange = price.PriceBasisChange
     };
     private static MarketDataException Invalid(string message) => new("crude_stock_price_input", message);
+    private static MarketDataException Refused(string code) => new(code, CrudeStockPriceStore.Refusal(code));
 }

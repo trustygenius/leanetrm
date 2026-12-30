@@ -5,7 +5,8 @@
 -- obligation for barrels not yet delivered, without compensation. A late receipt names the agreement to accept barrels
 -- after the window. The booked quantity and window stay as they were.
 --
--- Released and received barrels draw on the same open quantity, so neither can use a barrel the other has used. A
+-- Released, received and planned barrels draw on the same open quantity, so none can use a barrel another has used. A
+-- parcel plan therefore holds its barrels until the plan is released, and a release leaves fewer barrels to plan. A
 -- corrected release is a new revision under its own business key, down to zero when it should not have been recorded.
 --
 -- Existing receipts, sales, invoices and payments do not change.
@@ -36,18 +37,26 @@ CREATE POLICY owner_access ON trading.crude_releases TO openetrm_security_owner 
 GRANT SELECT,INSERT ON trading.crude_releases TO openetrm_security_owner;
 CREATE TRIGGER immutable_record BEFORE UPDATE OR DELETE ON trading.crude_releases FOR EACH ROW EXECUTE FUNCTION market_data.guard_knowledge_receipt();
 
--- Barrels of one trade that nobody will deliver any more.
-CREATE FUNCTION trading.crude_released(catalog uuid,trade uuid) RETURNS numeric
+-- Barrels of one trade that nobody will deliver any more: now, or as one context knows them.
+CREATE FUNCTION trading.crude_released(catalog uuid,trade uuid,context uuid DEFAULT NULL,as_of timestamptz DEFAULT NULL,include_current_xact boolean DEFAULT false) RETURNS numeric
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $function$
- SELECT coalesce(sum(l.quantity),0) FROM trading.crude_releases l WHERE(l.catalog_id,l.trade_id)=(catalog,trade)
- AND NOT EXISTS(SELECT 1 FROM trading.crude_releases y WHERE(y.catalog_id,y.previous_id)=(l.catalog_id,l.id))
+ WITH known AS(SELECT l.id,l.previous_id,l.quantity FROM trading.crude_releases l JOIN trading.crude_operational_events e USING(catalog_id,id,trade_id)
+  WHERE(l.catalog_id,l.trade_id)=(catalog,trade)
+  AND(context IS NULL OR(trading.crude_parcel_known(catalog,e.publication_order,context,include_current_xact) AND e.effective_at<=as_of)))
+ SELECT coalesce(sum(k.quantity),0) FROM known k WHERE NOT EXISTS(SELECT 1 FROM known y WHERE y.previous_id=k.id)
 $function$;
--- Barrels of one trade that were received, or that a sale has been promised from store or on receipt.
+-- Barrels of one trade that were received, that a sale has been promised from store or on receipt, or that a parcel plan
+-- in force still has to move. A fulfilled plan line is already one of the first two.
 CREATE FUNCTION trading.crude_committed(catalog uuid,trade uuid) RETURNS numeric
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $function$
  SELECT coalesce((SELECT sum(r.quantity) FROM trading.crude_receipts r WHERE r.catalog_id=catalog AND(r.trade_id=trade OR r.sale_trade_id=trade)
   AND NOT EXISTS(SELECT 1 FROM trading.crude_receipts y WHERE(y.catalog_id,y.previous_id)=(r.catalog_id,r.id))),0)
  +coalesce((SELECT sum(a.quantity) FROM trading.crude_inventory_allocations a WHERE(a.catalog_id,a.sale_trade_id)=(catalog,trade)),0)
+ +coalesce((SELECT sum(l.quantity) FROM trading.crude_parcel_allocations l
+  JOIN trading.crude_parcel_allocation_plans p ON(p.catalog_id,p.id)=(l.catalog_id,l.plan_id)
+  WHERE(l.catalog_id,l.trade_id)=(catalog,trade) AND p.kind='allocate'
+  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_allocation_plans y WHERE(y.catalog_id,y.parcel_id)=(p.catalog_id,p.parcel_id) AND y.revision>p.revision)
+  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_fulfillments f WHERE(f.catalog_id,f.plan_id,f.ordinal)=(l.catalog_id,l.plan_id,l.ordinal))),0)
 $function$;
 -- Every writer of receipts and reservations passes here, whichever price its trade has.
 CREATE FUNCTION trading.guard_crude_released_capacity() RETURNS trigger
@@ -87,7 +96,7 @@ BEGIN
  OR body#>>'{context,convention}' IS DISTINCT FROM 'physical_crude_fixed_volume_v1' OR body->>'policy' IS DISTINCT FROM 'crude_release_without_compensation_v1'
  OR jsonb_typeof(body->'expectedRevision') IS DISTINCT FROM 'number' OR jsonb_typeof(body->'expectedVersion') IS DISTINCT FROM 'number'
  OR body->>'effectiveAt' IS NULL OR body->>'effectiveAt' !~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$'
- OR coalesce(length(btrim(body->>'businessKey')),0) NOT BETWEEN 1 AND 128 OR coalesce(length(btrim(body->>'evidence')),0) NOT BETWEEN 1 AND 500
+ OR body->>'quantity' IS NULL OR body->>'quantity' !~ '^\d+(\.\d+)?$' OR coalesce(length(btrim(body->>'businessKey')),0) NOT BETWEEN 1 AND 128 OR coalesce(length(btrim(body->>'evidence')),0) NOT BETWEEN 1 AND 500
  OR operation IS NULL OR operation='00000000-0000-0000-0000-000000000000'::uuid OR as_of IS NULL
  OR NOT EXISTS(SELECT 1 FROM security.operation_knowledge t JOIN security.operation_trading x ON(x.catalog_id,x.context_id)=(t.catalog_id,t.id)
   WHERE(t.catalog_id,t.id,t.effective_on)=(catalog,context,(as_of AT TIME ZONE 'UTC')::date))
@@ -99,6 +108,9 @@ BEGIN
  SELECT * INTO i FROM trading.crude_instruments t WHERE(t.catalog_id,t.instrument_id)=(catalog,h.instrument_id);
  IF body->>'profile' IS DISTINCT FROM(CASE WHEN i.profile='physical_crude_monthly_assessment_v1' THEN 'crude_indexed_receipt_cash_v1'
   WHEN h.direction=-1 THEN 'physical_crude_sale_cash_v1' ELSE 'physical_crude_receipt_cash_v1' END)
+ THEN RAISE EXCEPTION 'crude_lifecycle_profile';END IF;
+ -- A trade whose terms the delivery records do not support takes no receipt, so it takes no release either.
+ IF i.handling_fee<0 OR(i.profile<>'physical_crude_monthly_assessment_v1' AND(i.consideration_direction IS DISTINCT FROM -h.direction OR coalesce(i.fixed_price,0)<=0))
  THEN RAISE EXCEPTION 'crude_lifecycle_profile';END IF;
  IF h.revision IS DISTINCT FROM(body->>'expectedRevision')::integer THEN RAISE EXCEPTION 'crude_conflict';END IF;
  IF qty IS NULL OR qty<0 OR qty>=1e24 OR scale(trim_scale(qty))>18 OR at_time>as_of OR at_time<i.delivery_from OR at_time<h.effective_at
@@ -135,7 +147,7 @@ BEGIN
 END$function$;
 
 -- A receipt inside the window needs no agreement, and one after it always names the agreement. The two receipt writers and
--- the two reads change only there.
+-- the two reads change only there. A parcel plan leaves out released barrels as it leaves out received ones.
 DO $upgrade$
 DECLARE change record;source text;
 BEGIN
@@ -170,7 +182,10 @@ BEGIN
    $q$THEN RAISE EXCEPTION 'crude_indexed_denied' USING ERRCODE='42501';END IF;
  RETURN result;$q$,
    $q$THEN RAISE EXCEPTION 'crude_indexed_denied' USING ERRCODE='42501';END IF;
- RETURN result||jsonb_build_object('releases',trading.crude_release_facts(catalog,trade));$q$)
+ RETURN result||jsonb_build_object('releases',trading.crude_release_facts(catalog,trade));$q$),
+  ('trading.crude_parcel_trade_other_allocated(uuid,uuid,integer,integer,uuid,uuid,timestamptz,boolean,boolean)',
+   $q$RETURN parcel_used+legacy_used-$q$,
+   $q$RETURN parcel_used+legacy_used+trading.crude_released(catalog,trade,context,as_of,include_current_xact)-$q$)
  ) c(signature,needle,replacement) LOOP
   source=pg_get_functiondef(change.signature::regprocedure);
   IF length(source)-length(replace(source,change.needle,''))<>length(change.needle)
@@ -184,13 +199,13 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $function$
   ELSE coalesce(jsonb_typeof(body->'lateAcceptance')='string' AND length(btrim(body->>'lateAcceptance')) BETWEEN 1 AND 500,false) END
 $function$;
 
-ALTER FUNCTION trading.crude_released(uuid,uuid) OWNER TO openetrm_security_owner;
+ALTER FUNCTION trading.crude_released(uuid,uuid,uuid,timestamptz,boolean) OWNER TO openetrm_security_owner;
 ALTER FUNCTION trading.crude_committed(uuid,uuid) OWNER TO openetrm_security_owner;
 ALTER FUNCTION trading.guard_crude_released_capacity() OWNER TO openetrm_security_owner;
 ALTER FUNCTION trading.crude_release_facts(uuid,uuid) OWNER TO openetrm_security_owner;
 ALTER FUNCTION trading.crude_receipt_timely(jsonb,timestamptz,timestamptz) OWNER TO openetrm_security_owner;
 ALTER FUNCTION security.record_crude_release(uuid,jsonb,timestamptz,uuid) OWNER TO openetrm_security_owner;
-REVOKE ALL ON FUNCTION trading.crude_released(uuid,uuid),trading.crude_committed(uuid,uuid),trading.guard_crude_released_capacity(),
+REVOKE ALL ON FUNCTION trading.crude_released(uuid,uuid,uuid,timestamptz,boolean),trading.crude_committed(uuid,uuid),trading.guard_crude_released_capacity(),
  trading.crude_release_facts(uuid,uuid),trading.crude_receipt_timely(jsonb,timestamptz,timestamptz),security.record_crude_release(uuid,jsonb,timestamptz,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION security.record_crude_release(uuid,jsonb,timestamptz,uuid) TO openetrm_runtime;
 COMMIT;

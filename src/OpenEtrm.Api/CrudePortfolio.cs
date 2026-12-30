@@ -29,8 +29,10 @@ internal static class CrudePortfolio
 {
     // The delivery window has ended with barrels that were neither accepted nor released.
     internal const string Unresolved = "crude_delivery_unresolved";
-    // Nobody has named a price for the barrels in store, that price has expired, or it is quoted in another quantity definition.
-    internal const string PriceMissing = "crude_stock_price_missing", PriceExpired = "crude_stock_price_expired", PriceUnit = "crude_stock_price_unit";
+    // Nobody has named a price for the barrels in store, that price has expired, it is quoted in another quantity definition, or the
+    // selected close holds nothing from its published definition.
+    internal const string PriceMissing = "crude_stock_price_missing", PriceExpired = "crude_stock_price_expired", PriceUnit = "crude_stock_price_unit",
+        PriceUnmarked = "crude_stock_price_unmarked";
 
     internal static async Task<CrudePortfolioInputs> Prepare(NpgsqlConnection connection,
         PreviewDatabase database, InputFrame frame, ImmutableArray<CrudePosition> positions, ImmutableDictionary<Guid, CrudeHeldTrade> held,
@@ -65,14 +67,18 @@ internal static class CrudePortfolio
             var reason = price is null ? PriceMissing : price.ExpiryAt <= frame.At ? PriceExpired :
                 price.Currency.Code == position.Currency.Code && await CrudeStockPriceStore.SameQuantity(connection, barrels.Specification, price.Quantity, ct) ? null : PriceUnit;
             if (reason is null) priced.Add((position, price!, new(barrels.Amount, price!.Quantity)));
-            else unpriced.Add(new(position.Trade, position.StoreBinding, position.Book.Id("id"), TradingReference.Trade(position.Head), CrudePositions.StoreType, reason));
+            else unpriced.Add(Unpriced(position, reason));
         }
-        return new(await Owned(connection, database, frame, priced.ToImmutable(), supplied, requirePinnedSources, ct), unpriced.ToImmutable());
+        var groups = await Owned(connection, database, frame, priced.ToImmutable(), unpriced, supplied, requirePinnedSources, ct);
+        return new(groups, unpriced.ToImmutable());
     }
+
+    private static ExcludedPosition Unpriced(CrudePosition position, string reason) =>
+        new(position.Trade, position.StoreBinding, position.Book.Id("id"), TradingReference.Trade(position.Head), CrudePositions.StoreType, reason);
 
     // Barrels in store are worth the price somebody named for their place. They have no payment, so no discount applies.
     private static async Task<ImmutableArray<PhysicalPortfolioInput>> Owned(NpgsqlConnection connection, PreviewDatabase database, InputFrame frame,
-        ImmutableArray<(CrudePosition Position, CrudeStockPrice Price, Quantity Barrels)> priced,
+        ImmutableArray<(CrudePosition Position, CrudeStockPrice Price, Quantity Barrels)> priced, ImmutableArray<ExcludedPosition>.Builder unpriced,
         ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
     {
         if (priced.IsEmpty) return [];
@@ -80,8 +86,11 @@ internal static class CrudePortfolio
         var result = ImmutableArray.CreateBuilder<PhysicalPortfolioInput>();
         foreach (var group in priced.GroupBy(p => p.Price.Definition).OrderBy(g => g.Key))
         {
-            var source = await PhysicalMarketSelection.Crude.PortfolioSource(database, connection, frame, group.Key,
-                [..group.Select(p => p.Price.Quantity.Revision)], supplied, requirePinnedSources, ct);
+            if (await StockSource(connection, database, frame, group.Key, [..group.Select(p => p.Price.Quantity.Revision)], supplied, requirePinnedSources, ct) is not {} source)
+            {
+                unpriced.AddRange(group.Select(p => Unpriced(p.Position, PriceUnmarked)));
+                continue;
+            }
             var snapshot = MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame), context.ContextId!.Value, SchedulePreview.ParseAt(context.KnownAt));
             var stock = group.Select(p => p.Price).DistinctBy(p => p.Mark).ToImmutableDictionary(p => p.Mark, p => p.Stock());
             var trades = group.Select(p => new Trade(p.Position.Trade, p.Position.Book.Id("id"),
@@ -91,6 +100,17 @@ internal static class CrudePortfolio
                 context, static _ => [], Excludable));
         }
         return result.ToImmutable();
+    }
+
+    // A close holds only the definitions that it recorded, and somebody can name a price from another one. That leaves these barrels without
+    // a value and says nothing about the rest of the book. A replay gets every source its run used, so one it was not given was missing
+    // there too, and the replay must then report the same barrels as left out.
+    private static async Task<(PreviewData Data, InputFrame Frame)?> StockSource(NpgsqlConnection connection, PreviewDatabase database, InputFrame frame,
+        Guid definition, ImmutableArray<ReferenceRevision> references, ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
+    {
+        if (requirePinnedSources && supplied.All(s => s.Data.DefinitionRevision.RevisionId != definition)) return null;
+        try { return await PhysicalMarketSelection.Crude.PortfolioSource(database, connection, frame, definition, references, supplied, requirePinnedSources, ct); }
+        catch (MarketDataException error) when (error.Code == "market_inputs_missing") { return null; }
     }
 
     private static ValuationSetup Setup(ImmutableDictionary<MeasureBinding, IBindingValuationState> states) => new(ValuationMeasure.PresentValue,
@@ -196,7 +216,7 @@ internal static class CrudePortfolio
     }
 
     internal static bool Excludable(string reason) =>
-        reason is Unresolved or PriceMissing or PriceExpired or PriceUnit || PhysicalPortfolioInput.MissingPrice(reason);
+        reason is Unresolved or PriceMissing or PriceExpired or PriceUnit or PriceUnmarked || PhysicalPortfolioInput.MissingPrice(reason);
 
     private static MarketDataException Invalid(string message) => new("crude_market_context", message);
 }

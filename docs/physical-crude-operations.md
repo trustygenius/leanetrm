@@ -178,16 +178,24 @@ nor released after the window, the trade shows 7,000 and is marked incomplete.
 **Scheduling → Crude → Barrels in store** lists the barrels of each book, grade and tank
 with their price. The price is one published contract of a curve that is assigned to that
 grade and custody point. Someone who holds `RunValuation` chooses it, with the time it
-applies from and a reason. The preview states the value at the current and at the new price,
-and the change that the new price alone causes; that change is kept with the choice.
+applies from and a reason. That time is no later than the selected close and no earlier than
+the first day of the published definition. The preview states the value at the current and
+at the new price, and the change that the new price alone causes. That change is measured at
+the selected close and kept with the choice, with the time and the barrels it was measured
+for. A place with no published price that is still trading says so and offers nothing.
 
 A place without a price has no value, and so has the trade's row. The page warns 14 days
-before the price expires. After that the barrels have no value until somebody chooses again.
-Nothing rolls to another month by itself.
+before the price expires, which is when its contract does, or when its definition ends if
+that is sooner. After that the barrels have no value until somebody chooses again. Nothing
+rolls to another month by itself. A close that carries no mark for the chosen price leaves
+only these barrels, and their trades, without a value.
 
 A repeated request returns its first outcome. The same choice under a new request changes
-nothing. A choice based on a price that somebody else has replaced is refused with
-`crude_stock_price_conflict`. Earlier views keep the price known at their cutoff.
+nothing; with a corrected reason it is a new revision. A choice based on a price that
+somebody else has replaced is refused with `crude_stock_price_conflict`, and one reviewed
+for barrels that have moved since with `crude_stock_price_moved`. The page then reads the
+barrels again and keeps what was entered. Earlier views keep the price known at their
+cutoff.
 
 ### Barrels that never arrive
 
@@ -196,8 +204,8 @@ When the window ends with barrels missing, a person records what became of them:
 - **Release.** Both sides end the obligation for a stated number of barrels, without
   compensation (`crude_release_without_compensation_v1`). It applies to purchases and sales
   and can be recorded during the window. A new quantity under the same business reference
-  replaces the earlier one, and zero withdraws it. Released barrels cannot be received, and
-  received barrels cannot be released.
+  replaces the earlier one, and zero withdraws it. Released barrels cannot be received.
+  Received barrels, and barrels that a parcel plan still has to move, cannot be released.
 - **Late receipt.** A receipt at or after the end of the window states the agreement to
   accept the barrels late. The field is refused for a receipt inside the window.
 
@@ -238,7 +246,8 @@ receivable handling fees of 40 and 60, and partial then full payment. The checks
 exercise exact command replay, equivalent-value business-key replay, receipt
 corrections, historical knowledge, cross-purchase sale capacity, source visibility
 and revoked authority. Original retained contractual PV stays unchanged before
-delivery; post-delivery contractual valuation continues to refuse explicitly.
+delivery. From the start of delivery the trade is valued [as its
+parts](#value-of-a-started-trade).
 
 The same runner with `--browser-check --browser <browser-executable>` passes
 27 browser checks. Coverage includes opening operations beyond the first page of

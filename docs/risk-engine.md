@@ -351,7 +351,8 @@ the contract on open barrels, `crude_accepted_cash` and `crude_in_store`. A shoc
 crude price moves the open and the stored barrels. A shock to an assessment moves the cash
 of the days not yet published. A trade whose stored barrels have no usable price is left out
 whole. Where a window ended with barrels missing, only those barrels are left out. A trade
-released in full holds nothing and stops no run.
+released in full holds nothing and stops no run; a selection of nothing else has nothing to
+revalue and says so.
 
 Barrels in store need `crudeOwned` in the pricing policy; without it the request refuses
 with `crude_owned_policy`. `portfolio/risk/setup` offers the policies that fit the selection.

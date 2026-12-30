@@ -109,8 +109,9 @@ the sum and shows the parts in its details; interactive and queued
 [risk](risk-engine.md#crude-and-lng-base-valuation) reprice each part.
 
 A part without a value says why: a missing published fixing, no price chosen for the
-barrels in store, or a delivery window that ended with barrels undelivered. Closes and
-accounting still refuse such a trade with `crude_delivery_lifecycle`.
+barrels in store, a close without a mark for that price, or a delivery window that ended
+with barrels undelivered. Accounting still refuses such a trade with
+`crude_delivery_lifecycle`, and automated closes refuse all crude with `crude_close_scope`.
 
 ## Independent acceptance gates
 

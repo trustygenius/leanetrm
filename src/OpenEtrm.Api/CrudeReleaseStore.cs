@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
 
@@ -17,7 +18,7 @@ public sealed class CrudeReleaseStore(PreviewDatabase database)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static string Refusal(string code) => code == "crude_released_capacity"
-        ? "These barrels are already delivered, promised to a sale or released. A release and a delivery cannot use the same barrel."
+        ? "These barrels are already delivered, promised to a sale, planned in a parcel or released. A release cannot use a barrel that something else uses."
         : "Enter the barrels to release, when both sides agreed, and the written agreement. The delivery window must have opened.";
 
     // Barrels nobody will deliver any more, from the releases in force in the selected view.
@@ -26,6 +27,8 @@ public sealed class CrudeReleaseStore(PreviewDatabase database)
 
     public async Task<JsonElement> Save(NpgsqlConnection connection, InputFrame frame, CrudeReleaseRequest body, CancellationToken ct)
     {
+        ExactDecimal.Parse(body.Quantity);
+        TradingInstant.Parse(body.EffectiveAt, "crude_release_input");
         var payload = JsonSerializer.Serialize(body, Json);
         var first = await LifecycleNative.Read(connection, "SELECT security.crude_lifecycle_status($1,$2,$3::jsonb||'{\"commandKind\":\"release\"}')::text", ct,
             database.Manifest.CatalogId, body.OperationId, payload);

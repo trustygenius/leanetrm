@@ -18,6 +18,7 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async browser=>{
  const trade=await prepareCrudeStore(browser,{...f.parties,...terms,bookId:f.bookId,deliveryCalendarPolicy:f.physicalCalendar,considerationCalendarPolicy:f.cashCalendar});
  await recordWorkflow(browser,f.frames,mark=>runCrudeStoreFlow(browser,trade,{step:async(text,selector)=>{
   await evaluate(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({block:'center',behavior:'instant'})`);
+  await evaluate("[...document.querySelectorAll('#position-details *')].find(n=>!n.children.length&&n.textContent==='Delivery progress and value')?.scrollIntoView({block:'start',behavior:'instant'})");
   await mark(text);
  }}),{holdMs:5200});
 });

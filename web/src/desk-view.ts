@@ -47,8 +47,8 @@ export function renderBookBars(host:HTMLElement,tiles:readonly Tile[],money:Form
     block.append(node('p','desk-tile-currency',`${tileLabels[tile.key]} · ${row.currency} · ${trades(row.trades,'trade')}`));
     const splits=node('div','desk-splits'),max=largest(row.byBook.flatMap(b=>b.value===null?[]:[b.value]));
     for(const book of row.byBook){
-      const split=node('div','desk-split');split.title=publicText(`${book.book} · ${book.value===null?'not valued':`${book.value} ${row.currency}`}${book.excluded?` · excludes ${book.excluded} not valued`:''}`);
-      const shown=node('span','desk-split-amount',book.value===null?'Not valued':signedText(book.value,money));if(book.value!==null)shown.dataset.sign=signOf(book.value);
+      const split=node('div','desk-split');split.title=publicText(`${book.book} · ${book.value===null?'not valued':`${book.value} ${row.currency}`}${book.excluded?` · excludes ${book.excluded} not valued`:''}${book.incomplete?` · ${book.incomplete}`:''}`);
+      const shown=node('span','desk-split-amount',book.value===null?'Not valued':signedText(book.value,money));if(book.value!==null)shown.dataset.sign=signOf(book.value);if(book.incomplete)shown.textContent+=' · incomplete';
       split.append(node('span','desk-split-book',book.book),space(),splitBar(book.value,max),shown);splits.append(split);
     }
     block.append(splits);return block;

@@ -1099,7 +1099,7 @@ no other stop.
 
 - **Migrations.** `0587_crude_undelivered_barrels.sql` adds `trading.crude_releases` and the
   empty column `trading.crude_receipts.late_acceptance`, and extends the installed receipt
-  writers and readers in place. `0588_crude_held_value.sql` adds the read of what a started
+  and parcel plan writers and readers in place. `0588_crude_held_value.sql` adds the read of what a started
   trade holds. `0589_crude_stock_prices.sql` adds `trading.crude_stock_prices` and
   `trading.crude_stock_price_commands`, both empty, and registers the **Barrels in store**
   page. 0587 refuses to run where the text it extends is not the installed one. No trade,
@@ -1110,19 +1110,23 @@ no other stop.
   for a person:
   - barrels in store need a price, chosen under **Scheduling → Crude → Barrels in store**
     by someone who holds `RunValuation`;
-  - barrels missing after their delivery window need a release or a late receipt;
+  - barrels missing after their delivery window need a release or a late receipt. A
+    fixed-price trade booked through a delivery setup can take neither, so its missing
+    barrels stay without a value;
   - a trade whose deliveries were never recorded looks undelivered. Record its receipts.
 - **Prerequisite.** Apply the migrations before starting this release's API. Finish queued
   risk runs first, or submit them again: a run that was queued with a started crude trade
-  among its exclusions no longer matches what the worker calculates and fails with
-  `risk_contract`.
+  among its exclusions no longer matches what the worker calculates. It fails with
+  `crude_owned_policy` when the trade has barrels in store, and with `risk_contract`
+  otherwise.
 - **Affected interfaces.** The Blotter row of a started crude trade gains `held` and
   `incomplete`. `portfolio/risk/setup` offers policies ending in `-crude-in-store-v1` where
   the selection has barrels in store, and a risk request that leaves the policy out is
   refused with `crude_owned_policy`. The measure's label is **Crude PV**; its code
   `crude_contractual_present_value` does not change. New routes: `crude/operations/release`,
   and `crude/inventory/read`, `price/preview`, `price` and `price/status`. Receipts take an
-  optional `lateAcceptance`.
+  optional `lateAcceptance`. `crude/inventory/price` and its preview require the
+  `expectedQuantity` that was reviewed.
 - **Recovery.** Nothing beyond the ordinary release backup.
 
 ## Page assistant

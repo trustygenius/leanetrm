@@ -1,3 +1,41 @@
+## A started crude trade keeps its value (D658, `feat/crude-value-after-delivery` branch)
+
+Verified on 30 December 2026 on branch `feat/crude-value-after-delivery`, on `1ddb2890f`,
+on macOS against disposable PostgreSQL 19 clusters and synthetic data only. The branch has
+since moved onto `94cad0834`, which changes documentation only.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --crude-lifecycle-check --browser-check` | Passed, 188 checks, 65 of them in the browser. The nine new checks follow one trade from its first receipt through store, sale, expiry of the price, the end of the window, release and late receipt, against figures worked out by hand. |
+| `--indexed-crude-check` and `--crude-setup-check`, each with `--browser-check` | Passed, 138 and 145 checks, including unpaid cash and open barrels on a monthly average. |
+| Crude parcel suite with the browser | Passed, 48 checks. |
+| `--check` | Passed, 1,723 checks. |
+| `--assistant-workspace-check --browser-check` | Passed, 352 checks. |
+| `tools/check_client_separation.py` | Passed, 23 checks. |
+| `tests/OpenEtrm.MarketData.Checks`, `Rates.Checks`, `Shared.Checks` and `Api.Checks`, every group `tools/check_all.py` lists | Passed. |
+| All web tests on Node 24 | 3,286 passed, none skipped. |
+| Python tests in `tests/` | 551 passed. |
+| `tests/browser/record-crude-store.mjs` through the recorder | Passed; the six captions and the screens they describe were compared frame by frame. |
+| **Barrels in store** in the three themes, light and dark | No text below 4.5:1 contrast, the focus ring shows, nothing overflows, and an unsaved entry survives each change of theme. |
+| `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py`, pinned ruff and ty | Passed on the changed definitions. |
+
+- **Found by three independent adversarial reviews** of the database and API, the
+  calculation, and the screens: 31 findings and no double counting, lost barrels or wrong
+  signs. Those that mattered most let one trade or one chosen price stop a whole book from
+  being read: a price whose definition had ended or that the close did not hold, two
+  purchases booked under different reference data, and a release on terms that receipts do
+  not support. Others were a release of barrels already in a parcel plan, a price recorded
+  against barrels that had moved since, totals not marked incomplete, and exact fractions
+  shown as amounts. Each was fixed with a check that covers it, or is listed under
+  **Remaining** in D658.
+- **Found by the checks and the recording:** the page contract refused the new page until
+  its list named it, and one check depended on a book that the browser checks also use.
+- **Found, not fixed here:** with several closes and none chosen, switching user back to a
+  Scheduling page that was left open sends an empty business date, and the switch reports a
+  refusal. It happens on pages this change does not touch.
+- **Not run:** the rest of `tools/check_all.py`, hosted continuous integration, a populated
+  or hosted installation, and any load measurement of the store read.
+
 ## A resize keeps the rows where a scroll left them (`fix/blotter-details-place` branch)
 
 Verified on 30 December 2026 on branch `fix/blotter-details-place`, and again on

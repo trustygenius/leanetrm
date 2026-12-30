@@ -13,7 +13,7 @@ export function compareDecimalStrings(a:string,b:string):number{
 }
 export type PivotGroup=Record<string,unknown>;
 export type MatrixColumn={key:string;title:string;numeric:boolean;measure?:string;groupKey?:string;groupTitle?:string;measureTitle?:string};
-const labels:Record<string,string>={instrumentType:'Instrument type',measure:'Value measure',commodity:'Commodity',presentValue:'PV',portfolio:'Portfolio',book:'Book',market:'Market',contract:'Contract',unit:'Units',currency:'Currency',tradeCount:'Trades',lots:'Lots',quantity:'Quantity',executionPnl:'Execution P&L',unvaluedPositions:'Not valued',priceUnit:'Price units',...Object.fromEntries(priceMeasureChoices)};
+const labels:Record<string,string>={incomplete:'Completeness',instrumentType:'Instrument type',measure:'Value measure',commodity:'Commodity',presentValue:'PV',portfolio:'Portfolio',book:'Book',market:'Market',contract:'Contract',unit:'Units',currency:'Currency',tradeCount:'Trades',lots:'Lots',quantity:'Quantity',executionPnl:'Execution P&L',unvaluedPositions:'Not valued',priceUnit:'Price units',...Object.fromEntries(priceMeasureChoices)};
 const canonical=(v:unknown):string=>JSON.stringify(v,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b))):value);
 /** The commodity a group names, as the backend's reference defines it; a group that names none is an error, not a default. */
 function commodity(group:PivotGroup){const named=group.commodity as {code?:unknown;name?:unknown}|undefined;if(typeof named?.code!=='string'||typeof named.name!=='string')throw Error('A pivot group did not name its commodity.');return named as {code:string;name:string};}
@@ -29,7 +29,7 @@ export function pivotMatrix(groups:PivotGroup[],dimensions:string[],splitBy:stri
   // One instrument type may hold positions under several value measures (D360); the backend keeps them apart, and so do the rows.
   const measured=new Set(groups.flatMap(g=>g.measure===undefined||g.measure===null?[]:[g.measure])).size>1;
   const columns:MatrixColumn[]=[...new Set([...rowsBy,...(groups.some(g=>g.instrumentType!==undefined)?['instrumentType']:[]),...(measured?['measure']:[]),'unit','currency',...(groups.some(g=>g.priceUnit!==undefined)?['priceUnit']:[])])].map(key=>({key,title:labels[key],numeric:false}));
-  for(const [key,split] of ordered)for(const measure of measures)columns.push({key:'pivot:'+canonical([key,measure]),title:split.title+' · '+labels[measure],numeric:true,measure,groupKey:key,groupTitle:split.title,measureTitle:labels[measure]});
+  for(const [key,split] of ordered)for(const measure of measures)columns.push({key:'pivot:'+canonical([key,measure]),title:split.title+' · '+labels[measure],numeric:measure!=='incomplete',measure,groupKey:key,groupTitle:split.title,measureTitle:labels[measure]});
   if(columns.length>128)throw Error('Choose fewer pivot columns; this view supports up to 128 columns.');
   const rows=new Map<string,Record<string,string|null>>(),filled=new Set<string>(),sources=new Map<string,Record<string,PivotGroup>>();
   for(const group of groups){

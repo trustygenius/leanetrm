@@ -161,7 +161,7 @@ const marketName=(group:PivotGroup)=>typeof group.marketLabel==='string'?group.m
 const marketLabels=(groups:readonly PivotGroup[])=>distinct(new Map(groups.map(g=>[marketKey(text(g,'market'),text(g,'definitionRevisionId')),{label:marketName(g),code:text(g,'market'),revision:text(g,'definitionRevisionId')}])),'definition');
 
 // A started crude trade keeps the value of its accepted barrels when others are missing after the delivery window.
-const undeliveredText=(value:{instrumentType?:unknown;incomplete?:unknown})=>value.instrumentType==='physical_crude'&&value.incomplete===true?'incomplete: undelivered barrels are not valued':'';
+export const undeliveredText=(value:{instrumentType?:unknown;incomplete?:unknown})=>value.instrumentType==='physical_crude'&&value.incomplete===true?'incomplete: undelivered barrels are not valued':'';
 /** What a total leaves out: nothing, some positions, or every position, when it has no value at all. */
 function totalNote(total:string|null,excluded:number,reason:unknown,instrumentType:string):string|null{
   if(reason!==undefined){
@@ -177,7 +177,7 @@ function statedTotal(group:PivotGroup,measure:string){
   return {value,excluded,note:[totalNote(value,excluded,group.valuationUnavailableReason,text(group,'instrumentType')),incompleteText(group.unassessedDays===undefined?0:count(group,'unassessedDays')),undeliveredText(group)].filter(Boolean).join(' · ')||null};
 }
 
-export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number}[]};
+export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number;incomplete:string}[]};
 /** A money tile: one row per exact currency, never added across currencies. `note` is the tile's own when it has one row. */
 export type Tile={key:string;rows:TileRow[];note:string|null};
 type ExtraTileSpec={key:string;instrumentType:string;order:number;matches:(g:PivotGroup)=>boolean};
@@ -215,7 +215,7 @@ export function summaryTiles(summaries:readonly Summary[]):Tile[]{
     const rows=own.map(group=>{
       const currencyKey=referenceKey(group.currencyReference),{value:total,excluded,note}=statedTotal(group,measure);
       const byBookRows=books.filter(b=>ofTile(b)&&referenceKey(b.currencyReference)===currencyKey)
-        .map(b=>{const {value,excluded}=statedTotal(b,measure);return {bookId:text(b,'bookId'),book:text(b,'book'),value,excluded};})
+        .map(b=>{const {value,excluded}=statedTotal(b,measure);return {bookId:text(b,'bookId'),book:text(b,'book'),value,excluded,incomplete:undeliveredText(b)};})
         .sort((a,b)=>a.book.localeCompare(b.book)||byText(a.bookId,b.bookId));
       if(new Set(byBookRows.map(b=>b.bookId)).size!==byBookRows.length)throw Error(inconsistent);
       return {currencyKey,currency:labels.get(currencyKey)!,total,trades:count(group,'tradeCount'),excluded,note,byBook:byBookRows};

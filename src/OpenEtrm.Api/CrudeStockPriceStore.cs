@@ -18,7 +18,8 @@ internal sealed record CrudeStockPrice(CrudeStockPlace Place, Guid Definition, s
     internal DateTimeOffset EffectiveAt { get; init; }
     internal string Evidence { get; init; } = "";
     internal string ChosenBy { get; init; } = "";
-    // The barrels in store when it was named, and what the change of price alone did to their value.
+    // The close it was named on, the barrels in store there, and what the change of price alone did to their value.
+    internal DateTimeOffset MeasuredAt { get; init; }
     internal string StoredQuantity { get; init; } = "0";
     internal string? PriceBasisChange { get; init; }
     internal CurveRequest Mark
@@ -44,7 +45,9 @@ internal static class CrudeStockPriceStore
         "crude_stock_price_conflict" => "Somebody has named another price for these barrels, or this request was already used for a different choice. Reload them before choosing again.",
         "crude_stock_price_source" => "Choose a price that is published for this grade and custody point.",
         "crude_stock_price_expired" => "This price has already expired. Choose one that is still trading.",
-        "crude_stock_price_backdated" => "A later choice already exists. Start the new price at or after it.",
+        "crude_stock_price_backdated" => "A later choice already exists for these barrels. Open a close at or after it, and start the new price there.",
+        "crude_stock_price_start" => "Start the price no later than the selected close, and no earlier than the first day that this price applies.",
+        "crude_stock_price_moved" => "The barrels in store have changed since you read them. Reload them and preview the price again.",
         _ => "Name the place, the published price, when it starts and the reason for choosing it."
     };
 
@@ -56,7 +59,7 @@ internal static class CrudeStockPriceStore
             new(row.Id("book_id"), row.Id("delivery_catalog_id"), row.Text("grade_code"), row.Text("facility_code"), row.Text("custody_point_code")), catalog) with
         {
             Id = row.Id("id"), Revision = row.GetProperty("revision").GetInt32(), EffectiveAt = CrudeLifecycleStore.Time(row, "effective_at"),
-            Evidence = row.Text("evidence"), ChosenBy = row.Text("chosen_by"), StoredQuantity = row.Text("quantity"), PriceBasisChange = row.OptionalText("price_basis_change")
+            Evidence = row.Text("evidence"), ChosenBy = row.Text("chosen_by"), MeasuredAt = CrudeLifecycleStore.Time(row, "measured_at"), StoredQuantity = row.Text("quantity"), PriceBasisChange = row.OptionalText("price_basis_change")
         })];
     }
 
@@ -70,15 +73,17 @@ internal static class CrudeStockPriceStore
     }
 
     // Barrels keep the quantity definition their trade was booked with. A price published later may name another revision of it, and
-    // both must then define the same volume in the same unit. Nothing is converted.
+    // both must then define the same volume in the same unit. A conversion that only one of them knows says nothing about the unit, but
+    // one that they state differently means that the unit itself changed. Nothing is converted.
     internal static async Task<bool> SameQuantity(NpgsqlConnection connection, ReferenceKey barrels, ReferenceKey price, CancellationToken ct)
     {
         if (barrels == price) return true;
         await using var command = ScheduleStore.Command(connection, """
             SELECT count(*)=2 AND count(DISTINCT jsonb_build_array(q.commodity_code,q.basis_code,q.unit_code,
-             jsonb_build_array(d.mass_power,d.length_power,d.time_power,d.temperature_power,d.amount_power,d.current_power,d.luminous_power),
-             (SELECT jsonb_agg(jsonb_build_array(c.from_unit_code,c.to_unit_code,c.factor_numerator,c.factor_denominator) ORDER BY c.from_unit_code,c.to_unit_code)
-              FROM ref_data.unit_conversions c WHERE(c.catalog_id,c.revision_id)=(q.catalog_id,q.revision_id) AND q.unit_code IN(c.from_unit_code,c.to_unit_code))))=1
+             d.mass_power,d.length_power,d.time_power,d.temperature_power,d.amount_power,d.current_power,d.luminous_power))=1
+             AND NOT EXISTS(SELECT 1 FROM ref_data.unit_conversions c JOIN ref_data.unit_conversions o ON(o.from_unit_code,o.to_unit_code)=(c.from_unit_code,c.to_unit_code)
+              WHERE(c.catalog_id,c.revision_id)=($1,$2) AND(o.catalog_id,o.revision_id)=($4,$5) AND min(q.unit_code::text) IN(c.from_unit_code,c.to_unit_code)
+              AND c.factor_numerator*o.factor_denominator<>o.factor_numerator*c.factor_denominator)
             FROM ref_data.quantity_specifications q JOIN ref_data.dimensions d ON(d.catalog_id,d.revision_id,d.code)=(q.catalog_id,q.revision_id,q.dimension_code)
             WHERE(q.catalog_id,q.revision_id,q.code) IN(($1,$2,$3),($4,$5,$6))
             """, barrels.Revision.CatalogId, barrels.Revision.RevisionId, barrels.Code, price.Revision.CatalogId, price.Revision.RevisionId, price.Code);

@@ -45,8 +45,14 @@ async function openBlotterTrade({evaluate,wait,click,set,idle},trade){
 // One line of the trade's details, by its label.
 const part=(label,value)=>`[...document.querySelectorAll('#position-details dt')].some(t=>t.textContent===${q(label)}&&t.nextElementSibling?.textContent===${q(value)})`;
 
+// The same, for an amount of money, however its separators and decimals are shown; the barrels in the tank, which may hold other
+// trades' barrels too; and the trade's own row in the Blotter.
+const money=(root,label,value)=>`[...document.querySelectorAll('${root} dt')].some(t=>{const [amount,...unit]=(t.nextElementSibling?.textContent??'').replaceAll(',','').split(' ');return t.textContent===${q(label)}&&Number(amount)===${value}&&unit.join(' ')==='USD';})`;
+const stored=`Number([...document.querySelectorAll('${panel} [data-store=preview] dt')].find(t=>t.textContent==='Barrels in store')?.nextElementSibling.textContent.split(' ')[0])`;
+const row=trade=>`([...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].find(r=>r.dataset.rowKey.includes(${q(trade)}))?.textContent??'')`;
+
 /** Barrels in store have no value until somebody names their price, and barrels that never arrived are released. */
-export async function runCrudeStoreFlow(actions,trade,{step=async()=>{}}={}){
+export async function runCrudeStoreFlow(actions,trade,{step=async()=>{},incomplete=async()=>{}}={}){
  const {evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth}=actions;
  const details="document.querySelector('#position-details').textContent";
  await selectDeliveryFrame(actions,'2021-01-15T08:');
@@ -59,29 +65,32 @@ export async function runCrudeStoreFlow(actions,trade,{step=async()=>{}}={}){
   await click('[data-facilities-view="crude-store"]',60000);
   await wait(`!!document.querySelector('${panel} [data-store=places] .tabulator-row[data-row-key]')&&${idle}`,60000);
   await check('the store lists its barrels by book, grade and tank without a price',`document.querySelector('${panel} [data-store=places]').textContent.includes('No price chosen')`,`document.querySelector('${panel}').textContent`);
-  await evaluate(`document.querySelector('${panel} [data-store=places] .tabulator-row[data-row-key]').click()`);
+  await evaluate(`[...document.querySelectorAll('${panel} [data-store=places] .tabulator-row[data-row-key]')].find(r=>r.textContent.includes('No price chosen')).click()`);
   await wait(`!document.querySelector('${panel} [data-store=detail]').hidden&&${idle}`);
  };
  await openStore();
  await check('a trader reads the barrels but may not choose the price that values them',`document.querySelector('${panel} [data-store=form]').getClientRects().length===0&&document.querySelector('${panel} [data-store=reader]').textContent.includes('permission to run valuations')`,`document.querySelector('${panel}').textContent`);
  await step('A trader sees the barrels in store. Choosing their price needs the valuation permission.',`${panel} [data-store=places]`);
- await persona('risk');await selectDeliveryFrame(actions,'2021-01-15T08:');await openStore();
+ // Each user leaves from the Blotter, the page they come back to.
+ const become=async who=>{await openPositions(click,wait,60000);await wait(idle,60000);await persona(who);await wait(`!document.querySelector('#profile-dialog').open&&${idle}`,60000);await selectDeliveryFrame(actions,'2021-01-15T08:');};
+ await become('risk');await openStore();
  await check('a price is never chosen for the desk',`document.querySelector('${panel} select[name=contract]').getClientRects().length>0&&document.querySelector('${panel} select[name=contract]').value===''&&document.querySelector('${panel} [data-store=record]').disabled`);
  await set(`${panel} select[name=contract]`,await evaluate(`[...document.querySelector('${panel} select[name=contract]').options].find(o=>o.textContent.includes('Jan 2021')).value`));
  await set(`${panel} input[name=effectiveAt]`,'2021-01-05T09:00:00');
  await set(`${panel} input[name=evidence]`,'Synthetic desk decision');
  await submit(`${panel} [data-store=form]`);
  await wait(`!document.querySelector('${panel} [data-store=record]').disabled&&${idle}`,60000);
- await check('the preview states the barrels and their value at the chosen price',`document.querySelector('${panel} [data-store=preview]').textContent.includes('Value at the new price')`,`document.querySelector('${panel} [data-store=preview]').textContent`);
+ await check('the preview states the barrels and their value at the chosen price',`${money(`${panel} [data-store=preview]`,'Value at the new price',`80*${stored}`)}&&${stored}>=700`,`document.querySelector('${panel} [data-store=preview]').textContent`);
  await step('The preview shows the value at the chosen published price.',`${panel} [data-store=preview]`);
  await click(`${panel} [data-store=record]`,60000);
  await wait(`document.querySelector('${panel} [data-store=message]').textContent==='Price recorded.'&&${idle}`,60000);
- await check('the store then has a price, its expiry and a history',`!document.querySelector('${panel} [data-store=places]').textContent.includes('No price chosen')`,`document.querySelector('${panel}').textContent`);
+ await check('the store then has a price, its expiry and a history',`!document.querySelector('${panel} [data-store=places]').textContent.includes('No price chosen')&&/Until .*UTC/.test(document.querySelector('${panel} [data-store=places]').textContent)&&/[0-9],[0-9]{3}[.][0-9]/.test(document.querySelector('${panel} [data-store=places]').textContent)`,`document.querySelector('${panel}').textContent`);
  await check('the store fits the viewport',fitsWidth);await shot?.('crude-store');
 
- await persona('trader');await selectDeliveryFrame(actions,'2021-01-15T08:');await openBlotterTrade(actions,trade);
- await check('the trade now has a value, and names the barrels it cannot value',`${part('Barrels in store','56000 USD')}&&${part('Unpaid cash on accepted barrels','-49000 USD')}&&${details}.includes('The delivery window has ended with barrels undelivered')`,details);
+ await become('trader');await openBlotterTrade(actions,trade);
+ await check('the trade now has a value, and names the barrels it cannot value',`${money('#position-details','Barrels in store',56000)}&&${money('#position-details','Unpaid cash on accepted barrels',-49000)}&&${details}.includes('The delivery window has ended with barrels undelivered')&&/7,000/.test(${row(trade)})&&${row(trade)}.includes('incomplete: undelivered barrels are not valued')`,`${details}+${row(trade)}`);
  await step('The trade has a value again. 300 barrels never arrived, so it is marked incomplete.','#position-details');
+ await incomplete();
 
  await openTradeDeliveries(actions,'crude');await openPhysicalTrade(actions,trade);
  await wait(`!document.querySelector('#physical-operations-tabs-delivery').disabled&&${idle}`);await click('#physical-operations-tabs-delivery');
@@ -90,12 +99,13 @@ export async function runCrudeStoreFlow(actions,trade,{step=async()=>{}}={}){
  await check('a receipt after the window asks for the agreement to accept it late',`document.querySelector('${field('late')}').getClientRects().length>0`);
  await set(field('kind'),'release');await set(field('profile'),'physical_crude_receipt_cash_v1');
  await set(field('businessKey'),'store-flow-release');await set(field('effectiveAt'),'2021-01-06T09:00:00');await set(field('evidence'),'Synthetic signed release');
+ await check('a release asks for the volume released',`document.querySelector('label[for="crude-operation-quantity"]').textContent==='Released standard volume'`);
  await set(field('quantity'),'300');await set(field('releaseTerms'),'crude_release_without_compensation_v1');
  await step('Both sides agreed to release the 300 barrels without compensation.','#crude-operation-form');
  await submit('#crude-operation-form');await wait(idle,60000);
  await check('the release ends the obligation for the missing barrels',balance('Released','300')+'&&'+balance('Remaining contract','0'),"document.querySelector('#crude-operations').textContent");
 
  await openBlotterTrade(actions,trade);
- await check('the released barrels no longer make the value incomplete',`!${details}.includes('The delivery window has ended')&&${part('Released','300 bbl (42 US gal)')}&&${part('Still to be delivered','0 bbl (42 US gal)')}&&${part('Barrels in store','56000 USD')}`,details);
+ await check('the released barrels no longer make the value incomplete',`!${details}.includes('The delivery window has ended')&&${part('Released','300 bbl (42 US gal)')}&&${part('Still to be delivered','0 bbl (42 US gal)')}&&${money('#position-details','Barrels in store',56000)}&&/7,000/.test(${row(trade)})&&!${row(trade)}.includes('incomplete')`,`${details}+${row(trade)}`);
  await step('Every barrel is accounted for, and the value is complete.','#position-details');
 }

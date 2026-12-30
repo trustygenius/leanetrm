@@ -52,6 +52,7 @@ export function setupCrudeOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Promi
   const k=val('kind'),ownedDispatch=k==='dispatch'&&detail?.receipts.find(r=>r.id===val('receipt'))?.disposition==='owned_inventory';
   const visible=new Set(['kind','profile','businessKey','effectiveAt','evidence',...(k==='receipt'?['quantity','disposition','title','parcelSupply',...(detail?.windowEnded?['late']:[]),...(val('disposition')==='onward_delivery'?['sale','parcelSale']:[])]:k==='allocation'?['receipt','quantity','sale','parcelSale']:k==='dispatch'?['receipt','quantity','title',...(ownedDispatch?['allocation']:[])]:k==='release'?['quantity','releaseTerms']:k==='invoice'?[saleView()?'dispatch':'receipt','component','precision','rounding']:k==='payment'?['invoice','amount','direction']:k==='payment_reverse'?['paymentRecord','recordPolicy']:k==='invoice_void'?['invoiceRecord','recordPolicy']:[])]);
   for(const [name,n]of Object.entries(fields))n.parentElement!.hidden=!visible.has(name);
+  fields.quantity.parentElement!.querySelector('label')!.textContent=k==='release'?'Released standard volume':'Certified / reserved / dispatched standard volume';
   correctionNote.hidden=!['payment_reverse','invoice_void'].includes(k);releaseNote.hidden=k!=='release';lateNote.hidden=k!=='receipt'||!detail?.windowEnded;
   submit.textContent=k==='invoice'?'Preview invoice':k==='payment_reverse'?'Reverse payment record':k==='invoice_void'?'Void invoice record':'Record operation';
  }

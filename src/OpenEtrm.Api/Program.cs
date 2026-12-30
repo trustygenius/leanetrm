@@ -335,11 +335,11 @@ const string malformed="The request is incomplete or malformed.";
         => (p.SqlState=="42501"?403:p.MessageText is "storage_facility_stale" or "storage_facility_conflict"?409:422,p.MessageText,StorageFacilityStore.Refusal(p.MessageText)),
     PostgresException p when p.MessageText.StartsWith("facility_quantity_",StringComparison.Ordinal)
         => (p.SqlState=="42501"?403:p.MessageText is "facility_quantity_conflict" or "facility_quantity_owner_changed"?409:422,p.MessageText,FacilityQuantityStore.Refusal(p.MessageText)),
-    MarketDataException m when m.Code=="crude_stock_price_conflict" => (409,m.Code,m.Message),
+    MarketDataException m when m.Code is "crude_stock_price_conflict" or "crude_stock_price_moved" => (409,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("crude_stock_price_",StringComparison.Ordinal)
-        =>(p.SqlState=="42501"?403:p.MessageText=="crude_stock_price_conflict"?409:422,p.MessageText,CrudeStockPriceStore.Refusal(p.MessageText)),
+        =>(p.SqlState=="42501"?403:p.MessageText is "crude_stock_price_conflict" or "crude_stock_price_moved"?409:422,p.MessageText,CrudeStockPriceStore.Refusal(p.MessageText)),
     PostgresException p when p.MessageText is "crude_release_input" or "crude_released_capacity" => (422,p.MessageText,CrudeReleaseStore.Refusal(p.MessageText)),
-    PostgresException p when p.MessageText=="crude_mapped_lifecycle" => (422,p.MessageText,"Delivery-to-cash operations for separately maintained crude delivery masters are not yet qualified. Contractual booking and pre-delivery valuation remain available."),
+    PostgresException p when p.MessageText=="crude_mapped_lifecycle" => (422,p.MessageText,"Delivery-to-cash operations for separately maintained crude delivery masters are not yet qualified. Contractual booking and the value of barrels not yet delivered remain available."),
     PostgresException p when p.MessageText=="crude_setup_market_scope" => (422,p.MessageText,"Current crude bindings must use one original pricing revision. Multiple grades and curves within it are supported; saved trades keep earlier revisions."),
     PostgresException p when p.MessageText=="crude_setup_conflict" => (409,p.MessageText,"The setup head or request changed. Reload or retry the original request."),
     PostgresException p when p.MessageText=="crude_price_mapping_missing" => (422,p.MessageText,"No pricing mapping is maintained for the selected physical parameters."),
