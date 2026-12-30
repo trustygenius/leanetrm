@@ -983,6 +983,32 @@ supported, with no intermediate stop.
   change. A script that creates an account with conflicting roles must send a reason.
 - **Recovery.** Nothing beyond the ordinary release backup.
 
+### Another administrator records an administrator's own reason (D652, migration 0580)
+
+Built on branch `separate-exception-recorder`, not merged. It needs migration 0579 and
+no other stop.
+
+- **Migration.** `0580_own_conflict_reason.sql` replaces
+  `security.settle_duty_exceptions`, `security.account_conflicts` and
+  `security.administration_directory`, and refuses to run if the text, owner, settings
+  or privileges of any differ from 0579. No account, role, grant or reason changes. It
+  takes the write epoch and the database-wide publication lock, with a five-second
+  lock timeout.
+- **After the upgrade.** Where only the owner administers access, the owner records the
+  reason for the owner account, and the list says it is their own. Where someone else
+  does too, and has accepted their invitation, that person has to record it. Until then
+  the owner can.
+- **Prerequisite.** Apply the migration before starting this release's API: its Users &
+  access page reads two fields the migration adds. An API of 0579 runs on the migrated
+  database, but does not know the new refusal and answers it as an outcome that cannot
+  be confirmed (503); nothing is stored.
+- **Affected interfaces.** `POST /api/admin/update` refuses with `own_conflict_reason`
+  (422) where an administrator's own account needs a reason, or is given one, and
+  another administrator can record it. `GET /api/admin` also returns
+  `reasonNeedsAnother`, the caller's own account id while another administrator exists
+  and otherwise null, and `own` on each entry of `accountConflicts`.
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

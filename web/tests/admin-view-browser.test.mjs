@@ -14,7 +14,7 @@ const directory={members:[member],roles:[
  {code:'reserved_access',name:'Reserved access',permissions:null,assignable:true},
  {code:'empty_access',name:'Empty access',permissions:[],assignable:true},
  {code:'agent_only',name:'Agent only',permissions:['ReadTrades'],assignable:false},
-],conflicts:[],accountConflicts:[],
+],conflicts:[],accountConflicts:[],reasonNeedsAnother:null,
  audit:[{operationId:'synthetic-operation',at:'2026-01-02T12:00:00Z',actor:'Synthetic administrator',action:'create',conflictReason:null,before:null,after:member}],
  kinds:[{code:'human',name:'Person',creatable:true},{code:'agent',name:'Agent',creatable:false}],canCreate:true};
 
@@ -28,7 +28,7 @@ async function setup(evaluate,reply=directory){
    if(path==='admin')return window.deliveredDirectory=structuredClone(reply);
    if(path==='admin/agent-access?person=synthetic-member')return window.report;
    if(path==='assistant/grants/workspace')return {current:[],history:[],vendors:[]};
-   if(path==='admin/update')return reply.members[0];
+   if(path==='admin/update'){if(window.refusal)throw Object.assign(Error('Refused.'),{code:refusal});return reply.members[0];}
    if(path==='admin/reviews')return {reviews:window.reviews??[]};
    if(path==='admin/reviews/record')return window.recorded={id:body.operationId,at:'2026-01-03T12:00:00Z',reviewer:'Synthetic administrator',reviewerLogin:'synthetic_admin',
     note:body.note,accounts:body.members.length,members:body.members};
@@ -148,11 +148,11 @@ test('An access review confirms exactly the accounts read, and shows what it con
 
 // Two roles that conflict, and one account that already holds both without a reason.
 const deskHolder={...member,roles:['desk','pricer']},conflict={code:'trade_price',description:'book trades and enter the prices that value them',permissions:['BookTrade','ImportObservations']};
-const conflicted={...directory,members:[deskHolder],conflicts:[conflict],accountConflicts:[{id:member.id,conflict:'trade_price',reason:null,by:null,at:null}],
+const conflicted={...directory,members:[deskHolder],conflicts:[conflict],accountConflicts:[{id:member.id,conflict:'trade_price',reason:null,by:null,own:false,at:null}],
  roles:[{code:'desk',name:'Desk',permissions:['BookTrade','ReadMarketData'],assignable:true},{code:'pricer',name:'Pricer',permissions:['ImportObservations'],assignable:true},
   {code:'reader',name:'Reader',permissions:['ReadMarketData'],assignable:true}]};
 const fields=evaluate=>evaluate(`({shown:!document.querySelector('#admin-conflict-fields').hidden,warning:document.querySelector('#admin-conflict-warning').textContent,
- help:document.querySelector('#admin-conflict-help').textContent,required:document.querySelector('#admin-conflict-reason').required,value:document.querySelector('#admin-conflict-reason').value})`);
+ help:document.querySelector('#admin-conflict-help').textContent,required:document.querySelector('#admin-conflict-reason').required,asked:document.querySelector('#admin-conflict-reason').getClientRects().length>0,value:document.querySelector('#admin-conflict-reason').value})`);
 const choose=(evaluate,code)=>evaluate(`document.querySelector('#admin-roles input[value=${code}]').click()`);
 
 test('Accounts lists every account with conflicting roles, and hides the list when there is none',options,()=>withBrowserPage(page,async evaluate=>{
@@ -160,7 +160,7 @@ test('Accounts lists every account with conflicting roles, and hides the list wh
  assert.equal(await evaluate("document.querySelector('#admin-conflicts-card').hidden"),false);
  const row=()=>evaluate("[...document.querySelectorAll('#admin-conflicts tbody tr')].map(r=>[...r.cells].map(c=>c.textContent))");
  assert.deepEqual(await row(),[['Synthetic person','Active','book trades and enter the prices that value them','No reason recorded','','']]);
- await setup(evaluate,{...conflicted,members:[{...deskHolder,enabled:false}],accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}],
+ await setup(evaluate,{...conflicted,members:[{...deskHolder,enabled:false}],accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',own:false,at:'2026-01-02T12:00:00Z'}],
   audit:[{...directory.audit[0],conflictReason:'Two-person desk.'}]});
  const [[,access,,reason,by,at]]=await row();
  assert.deepEqual([access,reason,by],['Suspended','Two-person desk.','Synthetic administrator']);assert.match(at,/2026/);
@@ -171,12 +171,12 @@ test('Accounts lists every account with conflicting roles, and hides the list wh
 
 test('Choosing conflicting roles says what one person could do and asks for a reason, which is sent once',options,()=>withBrowserPage('<link rel="stylesheet" href="/app.css">'+page,async evaluate=>{
  await setup(evaluate,conflicted);
- assert.deepEqual(await fields(evaluate),{shown:false,warning:'',help:await evaluate("document.querySelector('#admin-conflict-help').textContent"),required:false,value:''});
+ assert.deepEqual(await fields(evaluate),{shown:false,warning:'',help:await evaluate("document.querySelector('#admin-conflict-help').textContent"),required:false,asked:false,value:''});
  await choose(evaluate,'desk');await choose(evaluate,'reader');
  assert.equal((await fields(evaluate)).shown,false);
  await choose(evaluate,'pricer');
  const asked=await fields(evaluate);
- assert.equal(asked.shown,true);assert.equal(asked.required,true);
+ assert.equal(asked.shown,true);assert.equal(asked.required,true);assert.equal(asked.asked,true);
  assert.equal(asked.warning,'With these roles one person could book trades and enter the prices that value them.');
  for(const skin of ['daybreak','energy','foundry'])for(const tone of ['light','dark']){
   const [color,surface,width]=await evaluate(`(()=>{Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'});const n=document.querySelector('#admin-conflict-warning'),style=getComputedStyle(n);
@@ -196,6 +196,53 @@ test('Choosing conflicting roles says what one person could do and asks for a re
  assert.equal(writes[0].body.conflictReason,'Two-person desk.');assert.deepEqual(writes[0].body.roles,['desk','pricer','reader']);
 }));
 
+test('An administrator is not asked for the reason for their own account while another administrator can record it',options,()=>withBrowserPage(page,async evaluate=>{
+ await setup(evaluate,{...conflicted,reasonNeedsAnother:member.id});
+ await evaluate("document.querySelector('#admin-members tbody button').click()");
+ const own=await fields(evaluate);
+ assert.deepEqual([own.shown,own.asked,own.required],[true,false,false]);
+ assert.equal(own.warning,'With these roles one person could book trades and enter the prices that value them.');
+ assert.equal(own.help,'Another administrator has to record the reason for your own account.');
+ // The server's answer is shown, and no reason is sent.
+ await evaluate("document.querySelector('#admin-form').requestSubmit();action.catch(()=>{})");
+ const [write]=(await evaluate('requests')).filter(r=>r.body);
+ assert.equal(write.path,'admin/update');assert.equal('conflictReason' in write.body,false);
+ const recorded={...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',own:false,at:'2026-01-02T12:00:00Z'};
+ await setup(evaluate,{...conflicted,reasonNeedsAnother:member.id,accountConflicts:[recorded]});
+ await evaluate("document.querySelector('#admin-members tbody button').click()");
+ assert.equal((await fields(evaluate)).help,'Recorded: Two-person desk. Another administrator can replace it.');
+ // Any other account is asked as before.
+ await setup(evaluate,{...conflicted,reasonNeedsAnother:'00000000-0000-0000-0000-0000000000ff'});
+ await evaluate("document.querySelector('#admin-members tbody button').click()");
+ assert.deepEqual([(await fields(evaluate)).asked,(await fields(evaluate)).required],[true,true]);
+}));
+
+test('A refusal corrects who has to record the reason for the reader’s own account, and only for that account',options,()=>withBrowserPage(page,async evaluate=>{
+ const other={...deskHolder,id:'synthetic-other',name:'Synthetic other'},members=[deskHolder,other];
+ const open=row=>evaluate(`document.querySelectorAll('#admin-members tbody button.secondary:not([data-agent-access])')[${row}].click()`);
+ const refused=async(known,refusal)=>{
+  await setup(evaluate,{...conflicted,members,reasonNeedsAnother:known});
+  const own=members.findIndex(m=>m.name==='Synthetic person');
+  await open(own);
+  await evaluate(`window.refusal='${refusal}';(r=>{if(r.required)r.value='One-person desk.';})(document.querySelector('#admin-conflict-reason'));document.querySelector('#admin-form').requestSubmit();action.catch(()=>{})`);
+  const {asked,required}=await fields(evaluate);assert.equal(asked,required);
+  await open(1-own);
+  return [asked,(await fields(evaluate)).asked];
+ };
+ assert.deepEqual(await refused(deskHolder.id,'conflicting_roles'),[true,true],'No other administrator is left, so the reader records it.');
+ assert.deepEqual(await refused(null,'own_conflict_reason'),[false,true],'Another administrator has arrived.');
+ assert.deepEqual(await refused(other.id,'conflicting_roles'),[true,false],'A refusal for another account says nothing about the reader’s own.');
+}));
+
+test('Accounts says when the account’s holder recorded the reason',options,()=>withBrowserPage(page,async evaluate=>{
+ const recorded={...conflicted.accountConflicts[0],reason:'One-person desk.',by:'Synthetic person',own:true,at:'2026-01-02T12:00:00Z'};
+ await setup(evaluate,{...conflicted,accountConflicts:[recorded]});
+ const by=()=>evaluate("document.querySelector('#admin-conflicts tbody tr').cells[4].textContent");
+ assert.equal(await by(),'Synthetic person, for their own account');
+ await setup(evaluate,{...conflicted,accountConflicts:[{...recorded,own:false}]});
+ assert.equal(await by(),'Synthetic person');
+}));
+
 test('An account that holds conflicting roles needs a reason to stay active, keeps a recorded one, and is suspended without one',options,()=>withBrowserPage(page,async evaluate=>{
  await setup(evaluate,conflicted);
  await evaluate("document.querySelector('#admin-members tbody button').click()");
@@ -206,14 +253,14 @@ test('An account that holds conflicting roles needs a reason to stay active, kee
  await evaluate("document.querySelector('#admin-form').requestSubmit();action");
  const [write]=(await evaluate('requests')).filter(r=>r.body);
  assert.equal(write.path,'admin/update');assert.equal(write.body.enabled,false);assert.equal('conflictReason' in write.body,false);
- await setup(evaluate,{...conflicted,accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}]});
+ await setup(evaluate,{...conflicted,accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',own:false,at:'2026-01-02T12:00:00Z'}]});
  await evaluate("document.querySelector('#admin-members tbody button').click()");
  const recorded=await fields(evaluate);
  assert.deepEqual([recorded.shown,recorded.required],[true,false]);assert.match(recorded.help,/^Recorded: Two-person desk\. Leave this empty/);
  // Another conflict needs its own reason, and the form says that it replaces the one recorded.
  await setup(evaluate,{...conflicted,conflicts:[conflict,{code:'trade_access',description:'book trades and change who has access',permissions:['BookTrade','ManageAccess']}],
   roles:[...conflicted.roles,{code:'keeper',name:'Keeper',permissions:['ManageAccess'],assignable:true}],
-  accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}]});
+  accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',own:false,at:'2026-01-02T12:00:00Z'}]});
  await evaluate("document.querySelector('#admin-members tbody button').click()");await choose(evaluate,'keeper');
  const wider=await fields(evaluate);
  assert.deepEqual([wider.shown,wider.required],[true,true]);assert.match(wider.help,/^Recorded: Two-person desk\. .*replaces the one recorded\.$/);

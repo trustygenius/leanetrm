@@ -101,7 +101,9 @@ The conflicting roles flow (`role-conflicts`, D651) reuses
 `tests/browser/record-role-conflicts.mjs`. In Users & access it gives a new account the
 trader role, adds the market data editor role, reads what one person could then do,
 is held back without a reason, records one, finds the account in the list of accounts
-with conflicting roles, and takes the role away again.
+with conflicting roles, and takes the role away again. It then makes that account an
+administrator and shows that the administrator signed in is not asked for a reason for
+their own account, and that saving it without one is refused (D652).
 
 The ISO virtuals flow (`iso-virtuals`, D574) reuses
 `tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and

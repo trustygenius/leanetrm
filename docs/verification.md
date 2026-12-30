@@ -1,3 +1,40 @@
+## Another administrator records an administrator's own reason (D652, `separate-exception-recorder` branch)
+
+Verified on 30 December 2026 on branch `separate-exception-recorder`, on D651 at
+`59bbd4f8`, on Linux against disposable PostgreSQL 19 clusters and synthetic data
+only.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --check --browser-check` | Passed with Chromium, 3,313 checks, including the two new steps in Users & access. |
+| `tools/check_role_conflicts.py`, part of that run | 67 checks passed, 15 of them new. On D651 the new checks of an administrator's own account fail: the reason is accepted. |
+| 17 deliberate faults in the database functions and 2 in the page | All caught by the new checks. |
+| Migration 0580 over a changed function | Refused for changed text, a changed setting or security mode, and an added or removed grant. |
+| `--assistant-workspace-check`, `--physical-assistant-check` and `--assistant-check`, each with `--check` | Passed, 304, 151 and 929 checks. |
+| `--check --hosted-check --browser-check` | Passed, 160 checks. |
+| `tools/check_client_separation.py` | Passed. |
+| `tests/OpenEtrm.Api.Checks`, the default set and `--assistant-workspace` | Passed. |
+| All web tests | 3,258 of 3,269 passed on Node 22 and one was skipped. The 10 failures are the typed delivery-day tests in `deal-ticket-browser.test.mjs`; the same tests fail here on `3cccb48`, whose deal ticket is the same, and which of them fail varies by run. |
+| Python tests in `tests/` | All 53 files passed. |
+| `tests/browser/record-role-conflicts.mjs` | Passed against a preview of this change; the two new steps show the missing field and the refusal. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Passed. |
+| Pinned ruff and ty (`uv run --locked`) | No new finding against `59bbd4f8`. |
+
+- **Found by the independent adversarial review:** five low findings. An administrator who had
+  not accepted their invitation counted as another administrator, and a page read
+  before the other administrator was suspended hid the field for the reason. Both were
+  fixed with a failing check first. Checks were added for a disabled, expired or
+  invited administrator and for changed function text. Wording was corrected, and the
+  case of a service with access administration is recorded under **Remaining** in D652.
+  A second look at the fixes found only wording, now corrected.
+- **Found by the browser checks:** the new checks left active administrators behind, so
+  the check that the last administrator cannot be removed failed. They now suspend the
+  accounts they create.
+- **Not run:** `tools/record_feature_video.py`, which needs the pinned Node 24;
+  the rest of `tools/check_all.py`; the release of 0579 against the migrated
+  database; a populated or hosted installation. Two requests at once, and a role taken
+  away and given back in SQL, were tried by the reviewer and have no automated check.
+
 ## Roles that defeat a check need a recorded reason (D651, `segregation-of-duties` branch)
 
 Verified on 30 December 2026 on branch `segregation-of-duties`, on `master` at

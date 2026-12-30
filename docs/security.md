@@ -358,6 +358,10 @@ migration 0579). `security.duty_conflicts` lists the pairs by permission;
 and the one that ended it. The runtime login reads and writes neither directly. The
 rule applies to people and services. It limits what is granted, not what a holder does:
 an account that already holds a pair keeps working, and Users & access lists it.
+While another person administers the workspace, an administrator cannot record or
+replace the reason for their own account; a sole administrator can, and the list says
+so ([D652](decisions.md#d652--another-administrator-records-the-reason-for-an-administrators-own-account),
+migration 0580).
 
 Role assignments bind exact tenant/workspace scopes and half-open UTC intervals.
 Revoked grants, disabled principals and suspended workspace memberships confer no authority. Access administration

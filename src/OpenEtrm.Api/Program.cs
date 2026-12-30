@@ -459,6 +459,7 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="admin_limit" && context.Items.ContainsKey("model_admin_attempted") => (422,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "last_administrator" or "self_access_change" or "admin_input" or "admin_limit" => (422,p.MessageText,"The administrative change was rejected. Keep a current administrator and supply explicit account details and roles."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflicting_roles" => (422,p.MessageText,RoleConflicts.Refusal(p.Hint)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="own_conflict_reason" => (422,p.MessageText,RoleConflicts.OwnRefusal(p.Hint)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflict_reason_input" => (422,p.MessageText,RoleConflicts.InvalidReason),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflict_reason_unused" => (422,p.MessageText,RoleConflicts.UnusedReason),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="agent_managed" => (422,p.MessageText,ModelCatalog.Refusal(p.MessageText)),

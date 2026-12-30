@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (579 contiguous migrations on this branch):
+Recent schema groups and their contracts (580 contiguous migrations on this branch):
 
+- [0580](migrations/0580_own_conflict_reason.sql) refuses an administrator's reason for
+  their own conflicting roles while another person administers the workspace. It
+  replaces `security.settle_duty_exceptions`, `security.account_conflicts` and
+  `security.administration_directory`, only from their 0579 text, and changes no
+  account, role, grant or reason (D652, `-- module: core`).
 - [0579](migrations/0579_conflicting_roles.sql) adds `security.duty_conflicts`, the
   pairs of permissions one person should not hold together, and
   `security.duty_exceptions`, the recorded reason for each conflict an account holds.
