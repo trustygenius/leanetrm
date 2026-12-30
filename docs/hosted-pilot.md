@@ -954,7 +954,7 @@ supported, with no intermediate stop.
 
 ### Roles that defeat a check need a recorded reason (D651, migration 0579)
 
-Built on branch `segregation-of-duties`, not merged. Any starting release is
+Merged on `master` in PR #681. Any starting release is
 supported, with no intermediate stop.
 
 - **Migration.** `0579_conflicting_roles.sql` adds `security.duty_conflicts`, with

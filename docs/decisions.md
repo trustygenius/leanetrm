@@ -18553,8 +18553,7 @@ the earlier close would show terms that the close does not have.
 
 ## D651 — Roles that defeat a check need a recorded reason
 
-Requested by the owner on 2026-12-30; built on branch `segregation-of-duties`, not
-merged. It extends the fixed roles of Users & access; no role or grant changes.
+Requested by the owner on 2026-12-30; merged on `master` in PR #681. It extends the fixed roles of Users & access; no role or grant changes.
 
 **Problem.** Users & access granted any combination of roles. One person could book
 trades and enter the prices that value them, and nothing refused it, asked why or
