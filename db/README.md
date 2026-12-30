@@ -24,8 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (578 contiguous migrations on this branch):
+Recent schema groups and their contracts (579 contiguous migrations on this branch):
 
+- [0579](migrations/0579_conflicting_roles.sql) adds `security.duty_conflicts`, the
+  pairs of permissions one person should not hold together, and
+  `security.duty_exceptions`, the recorded reason for each conflict an account holds.
+  `security.apply_administration` refuses an active account with a conflict that has
+  no reason, and `security.administration_directory` lists every conflict held. Both
+  installed functions are rewritten in place and only from their 0578 text. It changes
+  no role, grant or account (D651, `-- module: core`).
 - [0578](migrations/0578_later_position_change.sql) adds
   `security.later_position_change(catalog, trade)`, which states the latest
   revision of a future or swap, or first settlement of a period of a swap's Side,

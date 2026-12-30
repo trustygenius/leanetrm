@@ -350,6 +350,15 @@ P&L and risk operations have current permission checks; full settlement PV and
 financial approval workflows remain work. Storage sealing is not financial approval
 or publication. Maker/checker approval rules remain part of those future commands.
 
+Users & access refuses to save an active account whose roles together defeat a check,
+such as booking trades and entering the prices that value them, unless a reason is
+recorded for it ([D651](decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason),
+migration 0579). `security.duty_conflicts` lists the pairs by permission;
+`security.duty_exceptions` keeps each reason with the audited change that recorded it
+and the one that ended it. The runtime login reads and writes neither directly. The
+rule applies to people and services. It limits what is granted, not what a holder does:
+an account that already holds a pair keeps working, and Users & access lists it.
+
 Role assignments bind exact tenant/workspace scopes and half-open UTC intervals.
 Revoked grants, disabled principals and suspended workspace memberships confer no authority. Access administration
 has no implicit market-data access. This first implementation has no wildcard,

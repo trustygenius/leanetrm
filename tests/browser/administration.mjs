@@ -1,4 +1,5 @@
 import {adminSession,sideSession} from './side-session.mjs';
+import {checkRoleConflicts} from './role-conflicts-flow.mjs';
 
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,errors,url}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
@@ -47,6 +48,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('suspension updates directory and audit',"document.querySelector('#admin-members').textContent.includes('Suspended')&&document.querySelector('#admin-audit').textContent.includes('Access suspended')&&document.querySelector('#error').hidden");
   await evaluate("document.querySelector('#admin-enabled').checked=true");await submit('#admin-form');
   await check('admin restores access',"document.querySelector('#admin-enabled').checked&&document.querySelector('#admin-audit').textContent.includes('Access restored')&&document.querySelector('#error').hidden");
+  await checkRoleConflicts({evaluate,wait,click,set,submit,check,idle},String(Date.now()));
   await persona(login);await check('created human can use market but cannot see admin UI',"!document.querySelector('#market-page').hidden&&document.querySelector('#nav-admin').hidden&&document.querySelector('#admin-page').hidden&&document.querySelector('#admin-members').children.length===0");
   const denied=await evaluate("__api('admin')");await check('nonadmin API cannot enumerate identities',JSON.stringify(denied.status===403));
   await click('#example');await persona('admin');

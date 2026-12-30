@@ -1,3 +1,40 @@
+## Roles that defeat a check need a recorded reason (D651, `segregation-of-duties` branch)
+
+Verified on 30 December 2026 on branch `segregation-of-duties`, on `master` at
+`3cccb48`, on Linux against disposable PostgreSQL 19 clusters and synthetic data
+only.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --check` | Passed. |
+| `tools/check_role_conflicts.py`, part of that run | 52 checks passed: every listed pair refused for people and services, reasons that cannot be recorded, replaced, ended and lapsed reasons, accounts that held such roles before, and storage that cannot be rewritten. |
+| 19 deliberate faults in the database functions | All caught by those checks. |
+| Migration 0579 over a changed function | Refused for a changed setting, a changed security mode, a removed grant and an added grant. |
+| `tools/check_client_separation.py` | Passed. It failed first: the new list of conflicting permissions is the same for every tenant, and the check had not been told so. |
+| `tools/run_preview.py --check --browser-check` | Passed with Chromium, including the new conflicting roles flow in Users & access. |
+| `--assistant-workspace-check`, `--physical-assistant-check` and `--assistant-check`, each with `--check` | Passed. The first includes a proposal that names the reason, which is refused. |
+| `tests/OpenEtrm.Api.Checks`, the default set and `--assistant-workspace` | Passed. |
+| Full web test set | 3,256 of 3,266 passed and one was skipped. The nine others are in `deal-ticket-browser.test.mjs` and type into a delivery-day cell. The same tests fail on this machine at `3cccb48`, and which of them fail differs between runs of either version. |
+| `tests/test_*.py` | All 53 files passed. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Passed. |
+| Pinned ruff and ty (`uv run --locked`) | No new finding against `3cccb48`. Earlier findings in the changed files remain. |
+
+- **Found by the independent adversarial review:** the tenant separation failure
+  above; an assistant proposal could carry a reason a model wrote; a reason could
+  cover roles taken away in SQL and granted again later; a reason of invisible
+  characters was accepted; one with a NUL character was answered as an unknown
+  outcome; and a refused reason did not say what was wrong with it. All are
+  corrected, each with a check. A second look at the corrections found four blank
+  Hangul characters that still passed for letters; they are refused too. The review
+  found no way to an active account whose conflicting roles are neither explained nor
+  listed.
+- **Order of the runs:** the browser, assistant and web runs and most of the deliberate
+  faults came before the correction for the Hangul characters. `--check`, tenant
+  separation, the API checks, the Python tests and the faults in the rule for a
+  reason ran again on the finished code.
+- **Not run:** the rest of `tools/check_all.py`, and the previous release against the
+  migrated database. What that release answers is read from its code.
+
 ## Browser checks pass on Chrome 159 (`claude/elegant-gates-rjnjea` branch)
 
 Verified on 29 December 2026 on branch `claude/elegant-gates-rjnjea`, on

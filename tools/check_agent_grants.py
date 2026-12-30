@@ -81,16 +81,17 @@ def run_checks(url, query, psql, manifest, environment, admin, viewer):
 
     stamp = uuid4().hex[:8]
 
-    def persona(name, roles):
+    def persona(name: str, roles: list[str], **fields: str) -> PreviewClient:
         # A session can sign in only as the accounts it created.
         session = client('admin')
         session.call('admin/create', {'operationId': str(uuid4()), 'login': f'synthetic_grant_{name}_{stamp}', 'name': f'Synthetic grant {name}',
-                                      'kind': 'human', 'roles': roles})
+                                      'kind': 'human', 'roles': roles, **fields})
         session.call('profile', {'profile': f'synthetic_grant_{name}_{stamp}'})
         return session
     trader, risk, editor = (client(profile) for profile in ('trader', 'risk', 'editor'))
     # Managing agents lets a user use drafts; the curator lacks ReadTrades, which the guide's tools need.
-    manager, curator = persona('manager', ['trader', 'access_administrator']), persona('curator', ['market_data_editor', 'access_administrator'])
+    manager = persona('manager', ['trader', 'access_administrator'], conflictReason='Synthetic one-person check')
+    curator = persona('curator', ['market_data_editor', 'access_administrator'])
 
     def refusal(session, path, body, status, code):
         answer = session.call(path, body, expected=status)

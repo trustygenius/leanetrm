@@ -55,7 +55,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     owner_login = 'synthetic_assistant_admin_' + stamp
     owner = client('admin')
     owner.call('admin/create', {'operationId': str(uuid4()), 'login': owner_login, 'name': 'Synthetic assistant administrator', 'kind': 'human',
-                               'roles': ['access_administrator', 'trader', 'market_data_editor', 'risk_analyst']})
+                               'roles': ['access_administrator', 'trader', 'market_data_editor', 'risk_analyst'], 'conflictReason': 'Synthetic one-person check'})
     owner.call('profile', {'profile': owner_login})
     fixture = Fixture(admin, query, manifest, contexts.administrator, stamp, 'workspace')
     fixture.qualify()
@@ -470,6 +470,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
             "name": "Synthetic history reader",
             "kind": "human",
             "roles": ["trader", "market_data_editor"],
+            "conflictReason": "Synthetic one-person check",
         },
     )
     reader.call("profile", {"profile": reader_login})
@@ -630,6 +631,12 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                 'name': 'Synthetic authorized prompt editor', 'enabled': True, 'roles': ['assistant_prompt_editor']}, 'parameters': {}})}
     refusal_turn, results, _ = ask([('read_page_operation', command)])
     check('a write is refused by the read tool before execution', results[0]['code'] == 'approval_required')
+    reasoned = json.loads(command['inputJson'])
+    reasoned['body'] = {**reasoned['body'], 'roles': ['trader', 'market_data_editor'], 'conflictReason': 'Synthetic reason a model wrote'}
+    _, results, _ = ask([('discover_page_operations', {'page': 'users_access', 'panelId': None, 'operation': 'admin.update_v1'}),
+                         ('propose_page_action', {**command, 'inputJson': json.dumps(reasoned)})])
+    check('a model is not offered the reason for conflicting roles and cannot propose one',
+          'conflictReason' not in json.dumps(results[0]) and '"roles"' in json.dumps(results[0]) and results[1]['code'] == 'tool_arguments_invalid')
     before = query(f"SELECT display_name FROM security.workspace_memberships WHERE principal_id='{target['id']}';")
     proposed, results, _ = ask([('propose_page_action', command)])
     check('a model proposal saves no business change', results[0]['status'] == 'awaiting_user_approval' and query(f"SELECT display_name FROM security.workspace_memberships WHERE principal_id='{target['id']}';") == before)

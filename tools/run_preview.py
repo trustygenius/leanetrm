@@ -984,6 +984,10 @@ def main():
             if args.assistant_check and migration.name=='0061_directory_efforts.sql':
                 from check_model_versions import check_directory_upgrade
                 check_directory_upgrade(query,migration.read_text())
+            if args.check and migration.name == "0579_conflicting_roles.sql":
+                from check_role_conflicts import check_upgrade as check_roles_upgrade
+
+                check_roles_upgrade(query, migration.read_text())
             if args.assistant_check and migration.name=='0062_provider_tests.sql':
                 from check_provider_tests import check_upgrade as check_tests_upgrade
                 check_tests_upgrade(query,migration.read_text())

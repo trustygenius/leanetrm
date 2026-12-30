@@ -942,6 +942,9 @@ statement reconciliation and financial-accounting work for each.
   In **Users & access**, administrators who also manage agents can check
   [effective permissions](docs/ai-assistant.md#checking-agent-access) for a
   person across published versions, including the roles and consent behind each result.
+  An account whose roles would let one person act on both sides of a check, such as
+  booking trades and entering their prices, needs a
+  [recorded reason](docs/decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason).
 - **Programmatic API (v1, D531):**
   admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
   `human` and `service` principals (live scope-and-role intersection; no write

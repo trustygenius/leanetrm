@@ -8,7 +8,8 @@ export async function sideSession(url,profile='admin'){
   if(!response.ok)throw Error('Synthetic authority operation failed: '+path+' '+response.status+' '+data.code);return data;
  }
  await call('bootstrap');await call('profile',{profile});
- async function replaceRoles(member,roles){return call('admin/update',{operationId:crypto.randomUUID(),id:member.id,expectedVersion:member.version,name:member.name,enabled:member.enabled,roles});}
+ // Conflicting roles need a reason; without one the application refuses them.
+ async function replaceRoles(member,roles,conflictReason){return call('admin/update',{operationId:crypto.randomUUID(),id:member.id,expectedVersion:member.version,name:member.name,enabled:member.enabled,roles,...(conflictReason?{conflictReason}:{})});}
  return{call,replaceRoles};
 }
 

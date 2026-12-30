@@ -42,7 +42,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
  // One-step Save needs both permissions, which no seeded role holds: the approver is given the editor role for these checks.
  const authority=await adminSession(url),approver=(await authority.call('admin')).members.find(m=>m.login==='approver');
- await authority.replaceRoles(approver,[...approver.roles,'market_data_editor']);
+ await authority.replaceRoles(approver,[...approver.roles,'market_data_editor'],'Synthetic one-person check');
  try{
   await persona('approver');await open('units/megawatt_hour');
   const originalSymbol=await evaluate(`${editorRead()}.item.symbol`),sample=originalSymbol+' browser';

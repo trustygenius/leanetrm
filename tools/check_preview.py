@@ -155,6 +155,8 @@ def run_checks(url,query,manifest,direct_reads,after_browser):
     check_market_temporal(Client,check,after_browser)
     from check_admin_preview import run_checks as check_admin
     check_admin(Client,check)
+    from check_role_conflicts import run_checks as check_role_conflicts
+    check_role_conflicts(Client,check,query)
     from check_power_preview import run_checks as check_power
     check_power(Client,check)
     from check_empty_trading_directory import run_checks as check_empty_directory

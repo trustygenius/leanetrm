@@ -21,7 +21,7 @@ def run_checks(url, query, manifest, fake, demo, dotnet, environment, owned_root
     login='synthetic_physical_assistant_'+stamp
     owner=client('admin')
     member=owner.call('admin/create',{'operationId':str(uuid4()),'login':login,'name':'Synthetic physical operator','kind':'human',
-                              'roles':['trader','market_data_editor','market_data_approver']})
+                              'roles':['trader','market_data_editor','market_data_approver'],'conflictReason':'Synthetic one-person check'})
     owner.call('profile',{'profile':login})
     contexts=Contexts(query,manifest)
     fixture=Fixture(admin,query,manifest,contexts.administrator,stamp,'physical')
@@ -188,7 +188,8 @@ def run_checks(url, query, manifest, fake, demo, dotnet, environment, owned_root
             check(page+' keeps native approver-only validation authority',results[0]['data']['valid'])
     finally:
         admin.call('admin/update',{'operationId':str(uuid4()),'id':member['id'],'expectedVersion':updated['version'],
-            'name':'Synthetic physical operator','enabled':True,'roles':['trader','market_data_editor','market_data_approver']})
+            'name':'Synthetic physical operator','enabled':True,'roles':['trader','market_data_editor','market_data_approver'],
+            'conflictReason':'Synthetic one-person check'})
 
     # A framed financial question discovers and runs the exact native daily read.
     after=next(f['id'] for f in owner.call('workspace/navigation')['frames'] if f['at'].startswith('2021-01-15T08:00:00'))

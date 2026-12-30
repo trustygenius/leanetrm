@@ -18550,3 +18550,65 @@ the earlier close would show terms that the close does not have.
   people can each close out the same position.
 - An index price published after the selected close is not a change: until its
   period is settled, a draft at the earlier close has that close's curve price.
+
+## D651 — Roles that defeat a check need a recorded reason
+
+Requested by the owner on 2026-12-30; built on branch `segregation-of-duties`, not
+merged. It extends the fixed roles of Users & access; no role or grant changes.
+
+**Problem.** Users & access granted any combination of roles. One person could book
+trades and enter the prices that value them, and nothing refused it, asked why or
+showed it afterwards. Prices a market data editor enters take effect without a
+second person, so that pair hides a loss most easily.
+
+**Decision.** An account is not saved active with roles that together hold both
+permissions of a listed pair, unless a reason is recorded for that pair. The list
+names permissions, so a role added later is covered by what it grants:
+
+| Permissions held together | One person could |
+| --- | --- |
+| `BookTrade`, `ImportObservations` | book trades and enter the prices that value them |
+| `BookTrade`, `PublishMarketData` | book trades and record the market closes that value them |
+| `BookTrade`, `ManageCounterpartyCredit` | book trades and clear their counterparty credit |
+| `BookTrade`, `ConfirmBilateralTrades` | book trades and record their confirmations |
+| `BookTrade`, `IssueSettlementDocuments` | book trades and issue their settlement documents |
+| `BookTrade`, `ManageAccess` | book trades and change who has access |
+| `WriteMarketDefinitions`, `SealMarketDefinitions` | draft market definitions and publish them |
+
+- The refusal says what one person could do. A company too small to separate the
+  work gives a reason in the same request; it covers every conflict the account then
+  holds. A reason stays until its conflict ends or another reason replaces it, and
+  roles granted again in Users & access need a new one, also where an operator took
+  them away in SQL.
+- Suspending an account never needs a reason. Restoring it does.
+- An account that held such roles before the upgrade, or got them from installation
+  setup, keeps them. Users & access lists it with **No reason recorded**, and the
+  next save that leaves it active needs one. The migration records no reason itself.
+- Users & access lists every conflict held, suspended accounts included, with its
+  reason, who recorded it and when. A reason is tied to the audited change that
+  recorded it, is never rewritten or deleted, and ends once.
+- The database decides, inside the one function that grants roles to people and
+  services. The page works out the same answer from the served list only to ask for
+  the reason before the refusal.
+- The reason is the administrator's own statement. The assistant can propose an
+  account change, but it is not shown this field and a proposal that fills it in is
+  refused. Conflicting roles it proposes without a reason in force are refused when
+  approved, and the person records the reason in Users & access.
+
+**Rejected alternatives.** Refusing the roles outright would stop a one-person
+company from working, or push it into a second login for the same person. A warning
+without a refusal records nothing. A list of role pairs would miss the next role
+that books trades.
+
+**Remaining.**
+
+- An administrator can record the reason for their own account, even where another
+  administrator could do it.
+- Roles that amend trades without booking them, such as **Trade supervisor**, are
+  not in the list.
+- An operator who grants roles in SQL is not refused; the account is then listed
+  without a reason. Roles taken away and granted again in SQL alone keep the reason
+  recorded before.
+- The access log and access reviews show the roles, not the reasons. Replaced and
+  ended reasons are kept in storage and shown only while their change is among the
+  latest 100.

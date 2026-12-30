@@ -72,6 +72,18 @@ static class AssistantWorkspaceChecks
             if(AssistantOperations.Find(id) is not {Page:"dashboard",RequiresApproval:true,CurrentOnly:true,NeedsFinancialContext:false})throw new Exception("Dashboard changes require current authority and approval without financial defaults.");
             try{AssistantOperations.RequireRead(id);throw new Exception("A widget write entered the read path.");}catch(ToolRefusal e) when(e.Code=="approval_required"){}
         }
+        // The reason for conflicting roles is the administrator's own (D651): no model sees the field or supplies it.
+        foreach(var (id,handler) in new(string,Delegate)[]{("admin.create_v1",(HttpContext _,AdminCreate _)=>{}),("admin.update_v1",(HttpContext _,AdminUpdate _)=>{})})
+        {
+            var fields=AssistantOperations.Schema(handler.Method)["body"]!["properties"]!.AsObject();
+            if(!fields.ContainsKey("roles")||fields.Any(f=>f.Key.Contains("reason",StringComparison.OrdinalIgnoreCase)))
+                throw new Exception(id+" must offer a model the roles and not the reason for them.");
+            var operation=AssistantOperations.Find(id)!;
+            AssistantOperations.RequireNoPersonGivenField(operation,JsonNode.Parse("""{"roles":["trader"]}"""));
+            foreach(var name in new[]{"conflictReason","ConflictReason"})
+                try{AssistantOperations.RequireNoPersonGivenField(operation,new JsonObject{[name]="Synthetic"});throw new Exception(id+" accepted a reason a model wrote.");}
+                catch(ToolRefusal e)when(e.Code=="tool_arguments_invalid"){}
+        }
         // Every agent save names its operating role, and the assistant proposes no agent save.
         if(AssistantOperations.Catalog.Any(o=>o.Path.StartsWith("settings/ai/agents/save",StringComparison.Ordinal)))
             throw new Exception("The assistant must not propose an agent save.");

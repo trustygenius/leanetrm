@@ -22,7 +22,7 @@ const accountDirectory={members:[person,agentAccount,earlierAccount,retiredAccou
  {code:'reader',name:'Reader',permissions:['ReadMarketData'],assignable:true},
  {code:'trader',name:'Trader',permissions:['ReadMarketData','ReadTrades'],assignable:true},
  {code:'agent_only',name:'Agent only',permissions:['UseAssistantWorkspace'],assignable:false},
-],audit:[],kinds:[{code:'human',name:'Person',creatable:true},{code:'agent',name:'Agent',creatable:false}],canCreate:true};
+],conflicts:[],accountConflicts:[],audit:[],kinds:[{code:'human',name:'Person',creatable:true},{code:'agent',name:'Agent',creatable:false}],canCreate:true};
 
 // `editor` is the seventh argument as written in the page: how this administrator reaches the agent editor, or nothing.
 async function openAccounts(evaluate,editor){

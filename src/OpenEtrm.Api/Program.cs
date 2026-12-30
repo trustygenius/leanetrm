@@ -458,6 +458,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="admin_conflict" => (409,"admin_conflict","This account or request changed. Reload administration before editing."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="admin_limit" && context.Items.ContainsKey("model_admin_attempted") => (422,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "last_administrator" or "self_access_change" or "admin_input" or "admin_limit" => (422,p.MessageText,"The administrative change was rejected. Keep a current administrator and supply explicit account details and roles."),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflicting_roles" => (422,p.MessageText,RoleConflicts.Refusal(p.Hint)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflict_reason_input" => (422,p.MessageText,RoleConflicts.InvalidReason),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="conflict_reason_unused" => (422,p.MessageText,RoleConflicts.UnusedReason),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="agent_managed" => (422,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="23505" && apiPath.StartsWithSegments("/api/admin") => (409,"admin_conflict","That account or request already exists. Reload administration."),
     ModelAdministrationException m => (422,m.Code,m.Message),
@@ -3438,6 +3441,9 @@ async Task<IResult> AdminMutation(HttpContext c,object body,string action)=>awai
 {
     if(hosted is not null&&body is AdminCreate {Kind:"service",Roles:{} createRoles}&&createRoles.Contains("access_administrator",StringComparer.Ordinal))
         throw new MarketDataException("admin_input","Hosted service accounts cannot hold the access_administrator role.");
+    // PostgreSQL's jsonb cannot carry NUL, so a reason with one is refused before the change is attempted.
+    if(body is AdminCreate {ConflictReason:{} createReason}&&createReason.Contains('\0')||body is AdminUpdate {ConflictReason:{} updateReason}&&updateReason.Contains('\0'))
+        throw new MarketDataException("conflict_reason_input",RoleConflicts.InvalidReason);
     c.Items["administration_attempted"]=true;
     var result=await database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
     {
@@ -3838,9 +3844,11 @@ try{await app.RunAsync();}
 finally{foreach(var asyncReads in asyncReadServices)await asyncReads.DisposeAsync();}
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record AdminCreate(Guid OperationId,string? Login,string? Name,string? Kind,string[]? Roles);
+public sealed record AdminCreate(Guid OperationId,string? Login,string? Name,string? Kind,string[]? Roles,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ConflictReason=null);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record AdminUpdate(Guid OperationId,Guid Id,int ExpectedVersion,string? Name,bool? Enabled,string[]? Roles);
+public sealed record AdminUpdate(Guid OperationId,Guid Id,int ExpectedVersion,string? Name,bool? Enabled,string[]? Roles,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ConflictReason=null);
 public sealed record ProfileRequest(string Profile);
 // A request whose session is missing, unknown or past its end.
 public sealed class PreviewSessionEnded : Exception;
