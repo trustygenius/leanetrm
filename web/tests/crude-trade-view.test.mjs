@@ -17,6 +17,18 @@ test('common crude details read exact retained selection, preserve independent d
  assert.ok(rows.some(([label,value])=>label==='Price unit'&&value==='USD / bbl'));
  assert.deepEqual(view.terms.map(s=>s.title),['Physical crude trade','Crude','Fixed price','Handling fee']);assert.equal(view.actions,undefined);
 });
+test('a started trade shows where its barrels are and what each part is worth',async()=>{
+ const held={accepted:'9990',released:'0',undelivered:'10',parts:[
+  {part:'undelivered',quantity:'10',presentValue:null,unavailableReason:'crude_delivery_unresolved'},
+  {part:'accepted_cash',quantity:'9990',presentValue:'-789210',unavailableReason:null},
+  {part:'in_store',quantity:'9990',presentValue:'805194',unavailableReason:null}]};
+ const read=await readCrudeView(async()=>detail,{},{...h,held,currency:'USD',unit:'bbl'});
+ const section=read.view('UTC').terms.find(s=>s.title==='Delivery progress and value');
+ assert.deepEqual(section.rows.slice(0,3),[['Accepted','9990 bbl'],['Released','0 bbl'],['Still to be delivered','10 bbl']]);
+ assert.deepEqual(section.rows.slice(4),[['Unpaid cash on accepted barrels','-789210 USD'],['Barrels in store','805194 USD']]);
+ assert.equal(section.rows[3][0],'Barrels still to be delivered');assert.match(section.rows[3][1],/window/);
+ assert.equal((await readCrudeView(async()=>detail,{},h)).view('UTC').terms.some(s=>s.title==='Delivery progress and value'),false);
+});
 test('common crude details reject another retained instrument or revision',async()=>{
  for(const head of [{...detail.head,revision:2},{...detail.head,instrument_id:'other'}])await assert.rejects(readCrudeView(async()=>({...detail,head}),{},h),/changed/);
 });

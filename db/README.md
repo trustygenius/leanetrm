@@ -26,6 +26,19 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts (583 contiguous migrations on this branch):
 
+- [0589](migrations/0589_crude_stock_prices.sql) adds `trading.crude_stock_prices`, the
+  published price a person chose for the crude in store of one book, grade and custody
+  point, and `trading.crude_stock_price_commands`, its first outcomes. Both start empty and
+  are append-only. It also registers the assistant page `crude_inventory` (D658,
+  `-- module: crude`).
+- [0588](migrations/0588_crude_held_value.sql) adds `security.read_crude_held_facts`, the
+  receipts, dispatches, releases and cash of started crude trades in one read at the
+  reader's knowledge cutoff. It changes no table or row (D658, `-- module: crude`).
+- [0587](migrations/0587_crude_undelivered_barrels.sql) adds `trading.crude_releases` and
+  `trading.crude_receipts.late_acceptance`, which is empty on existing receipts. Triggers
+  keep received and released barrels within the booked quantity. The installed crude
+  receipt writers and readers are extended in place, and only from the text of 0586
+  (D658, `-- module: crude`).
 - [0583](migrations/0583_gas_change_approval.sql) and
   [0582](migrations/0582_power_purchase_change_approval.sql) have physical gas trades
   and power purchases join the rule of 0581: each adds the function that reads its own

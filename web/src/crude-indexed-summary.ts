@@ -4,8 +4,8 @@ import {displayPaymentDate} from './payment-date.js';
 export type IndexedRow=Record<string,unknown>;
 type Balance={determinationId:string;documentId:string|null;amount:string;paid:string;applied:string;open:string;dueAt:string};
 export type IndexedCrudeRead={context:Record<string,unknown>;at:string;historical:boolean;display:{quantityUnit:string;currency:string};
- state:{version:number;canWrite:boolean;head:IndexedRow;assessment:IndexedRow;delivery?:IndexedRow;receipts:IndexedRow[];determinations:IndexedRow[];documents:IndexedRow[];invoices:IndexedRow[];cashPayments:IndexedRow[];creditApplications:IndexedRow[]};
- physical:{accepted:string;remaining:string;owned:string};
+ state:{version:number;canWrite:boolean;head:IndexedRow;assessment:IndexedRow;delivery?:IndexedRow;receipts:IndexedRow[];determinations:IndexedRow[];documents:IndexedRow[];invoices:IndexedRow[];cashPayments:IndexedRow[];creditApplications:IndexedRow[];releases:IndexedRow[]};
+ physical:{accepted:string;released:string;remaining:string;owned:string;windowEnded:boolean};
  cash:{currency:string;payable:string;receivable:string;paid:string;unissuedPayable:string;unissuedReceivable:string;balances:Balance[]};
  fee:null|{invoiced:string;paid:string;uninvoiced:string;invoices:{invoiceId:string;amount:string;paid:string;open:string;dueAt:string}[]}};
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -27,7 +27,7 @@ export function renderIndexedCrudeSummary(host:HTMLElement,detail:IndexedCrudeRe
   const head=t.createTHead().insertRow();for(const text of headers){const th=node('th',text);th.scope='col';head.append(th);}const body=t.createTBody();for(const row of rows){const tr=body.insertRow();for(const text of row)tr.insertCell().textContent=text;}wrap.append(t);section.append(wrap);
  }
  const cards=node('div');cards.className='indexed-crude-cards';host.append(cards);
- cards.append(facts('Owned inventory · '+display.quantityUnit,[['Accepted',physical.accepted],['Contract remaining',physical.remaining],['Owned',physical.owned]]),
+ cards.append(facts('Owned inventory · '+display.quantityUnit,[['Accepted',physical.accepted],['Released',physical.released],['Contract remaining',physical.remaining],['Owned',physical.owned]]),
   facts('Consideration cash · '+display.currency,[['Issued payable',cash.payable],['Issued receivable',cash.receivable],['External cash',cash.paid],['Unissued payable',cash.unissuedPayable],['Unissued receivable',cash.unissuedReceivable]]),
   facts('Booked payment dates',[['Provisional',displayPaymentDate(String(s.assessment.provisional_due_at))],['Final',displayPaymentDate(String(s.assessment.final_due_at))]]));
  const note=node('p','Cash is signed: negative amounts are payable or paid; positive amounts are receivable or received. Issued obligations and unissued determinations are shown separately.');note.className='field-help';host.append(note);

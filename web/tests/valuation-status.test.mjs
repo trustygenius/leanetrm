@@ -15,6 +15,13 @@ test('a started physical position names the correct cutoff and keeps missing pri
  }
 });
 
+test('each part of a started crude trade says in plain words why it has no value',()=>{
+ for(const part of ['physical_crude','crude_accepted_cash','crude_in_store'])
+  for(const code of ['crude_delivery_unresolved','crude_stock_price_missing','crude_stock_price_expired','crude_stock_price_unit','missing_observation']){
+   const text=valuationReason(code,part);assert.match(text,/barrels|price/i);assert.doesNotMatch(text,/_|not supported/);
+  }
+});
+
 test('a month-to-date cash-out with a transfer has a product-specific refusal label',()=>{
  assert.equal(valuationReason('gas_imbalance_transfer','physical_gas'),'Month-to-date cash-out cannot include accepted transfers');
  assert.throws(()=>valuationReason('gas_imbalance_transfer','financial_swap'),/unknown valuation status/);

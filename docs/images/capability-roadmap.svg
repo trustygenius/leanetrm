@@ -12,13 +12,13 @@
     <text x="24" y="70" font-size="13" fill="#9aa3b9">Common Core + 5 Asset Classes × 6 Lifecycle Stages · Audited Source Tree (2026-12-14) · Hosted release qualification is separate</text>
     <rect x="628" y="26" width="142" height="28" rx="8" fill="#0f3324" stroke="#246b49" stroke-width="1" />
     <circle cx="642" cy="40" r="4" fill="#3dd68c" />
-    <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (49)</text>
+    <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (50)</text>
     <rect x="778" y="26" width="128" height="28" rx="8" fill="#382510" stroke="#7d5324" stroke-width="1" />
     <circle cx="792" cy="40" r="4" fill="#ffb267" />
     <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (9)</text>
     <rect x="914" y="26" width="136" height="28" rx="8" fill="#132645" stroke="#2d528a" stroke-width="1" />
     <circle cx="928" cy="40" r="4" fill="#7eb2ff" />
-    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (48)</text>
+    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (47)</text>
     <rect x="1058" y="26" width="172" height="28" rx="8" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
     <circle cx="1072" cy="40" r="4" fill="#c09cff" />
     <text x="1083" y="44" font-size="12" font-weight="600" fill="#c09cff">Known Unknowns (13)</text>
@@ -244,11 +244,11 @@
     <text x="36" y="434" font-size="14" font-weight="700" fill="#f3f5fa">Crude Oil</text>
     <text x="36" y="451" font-size="12" fill="#9aa3b9">Parcels + Financial Close…</text>
     <rect x="36.0" y="460.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="36.0" y="460.0" width="78.9" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="115.7" y="460.0" width="12.5" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="129.0" y="460.0" width="78.9" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="36.0" y="460.0" width="92.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="129.0" y="460.0" width="12.5" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="142.3" y="460.0" width="65.6" height="6.5" rx="2.5" fill="#7eb2ff" />
     <rect x="208.7" y="460.0" width="12.5" height="6.5" rx="2.5" fill="#c09cff" />
-    <text x="36" y="482" font-size="12" fill="#9aa3b9">6 built · 1 flight · 6 next ·…</text>
+    <text x="36" y="482" font-size="12" fill="#9aa3b9">7 built · 1 flight · 5 next ·…</text>
     <rect x="242" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
     <text x="252" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/2 built</text>
     <rect x="336" y="419" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
@@ -260,12 +260,12 @@
     <text x="264" y="466" font-size="12" fill="#d9e0f0">Fixed &amp; Monthly As…</text>
     <text x="264" y="483" font-size="12" fill="#8bb6ff">+1 more area</text>
     <rect x="408" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
-    <text x="418" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/3 built</text>
+    <text x="418" y="432" font-size="12" font-weight="700" fill="#f3f5fa">2/3 built</text>
     <rect x="502" y="419" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
-    <text x="530.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">2 next</text>
+    <text x="530.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
     <rect x="418.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="418.0" y="442.0" width="45.2" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="464.0" y="442.0" width="91.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="418.0" y="442.0" width="91.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="510.0" y="442.0" width="45.2" height="6.5" rx="2.5" fill="#7eb2ff" />
     <circle cx="422" cy="462" r="3" fill="#3dd68c" />
     <text x="430" y="466" font-size="12" fill="#d9e0f0">Crude Forward Curv…</text>
     <text x="430" y="483" font-size="12" fill="#8bb6ff">+2 more areas</text>
@@ -452,7 +452,7 @@
     <polygon points="994.0,761 1000.0,765 994.0,769" fill="#7c869e" />
     <rect x="1000.0" y="732" width="216" height="66" rx="8" fill="#0f2d20" stroke="#246b49" stroke-width="1.2" />
     <text x="1012.0" y="752" font-size="12" font-weight="700" fill="#3dd68c">Built Today</text>
-    <text x="1012.0" y="771" font-size="12" fill="#d9e0f0">49 audited areas</text>
+    <text x="1012.0" y="771" font-size="12" fill="#d9e0f0">50 audited areas</text>
     <text x="1012.0" y="788" font-size="12" fill="#9aa3b9">Stock Postgres 19 ready</text>
   </g>
 </svg>

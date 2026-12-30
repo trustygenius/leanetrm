@@ -58,9 +58,25 @@ test('inventory reservation retains operator-selected lot and exact sale without
 });
 test('operation choices expose only the implemented workflow for the explicitly selected native profile',async()=>{
  const {crudeOperationKinds}=await import('../dist/crude-operations-model.js');
- assert.deepEqual(crudeOperationKinds('physical_crude_sale_cash_v1').map(([kind])=>kind),['invoice','payment','payment_reverse','invoice_void']);
+ assert.deepEqual(crudeOperationKinds('physical_crude_sale_cash_v1').map(([kind])=>kind),['release','invoice','payment','payment_reverse','invoice_void']);
  assert.ok(crudeOperationKinds('physical_crude_receipt_cash_v1').some(([kind])=>kind==='allocation'));
  assert.throws(()=>crudeOperationKinds('unknown'),/profile/i);
+});
+
+test('a late receipt names its agreement and a release names its quantity and policy',async()=>{
+ const {crudeRelease,crudeReleasePolicy}=await import('../dist/crude-operations-model.js');
+ const receipt={quantity:'10',titleTransferred:true,disposition:'owned_inventory'};
+ assert.equal('lateAcceptance' in crudeReceipt(base(),receipt),false);
+ assert.equal('lateAcceptance' in crudeReceipt(base(),{...receipt,lateAcceptance:'  '}),false);
+ assert.equal(crudeReceipt(base(),{...receipt,lateAcceptance:' Signed late acceptance '}).lateAcceptance,'Signed late acceptance');
+ const released=crudeRelease(base(),{quantity:'0',policy:crudeReleasePolicy});
+ assert.equal(released.quantity,'0');assert.equal(released.policy,'crude_release_without_compensation_v1');assert.equal(released.profile,fields.profile);
+ assert.throws(()=>crudeRelease(base(),{quantity:'',policy:crudeReleasePolicy}),/barrels/i);
+ assert.throws(()=>crudeRelease(base(),{quantity:'10',policy:''}),/terms/i);
+});
+test('a release is kept and checked like every other crude operation',async()=>{
+ const {isCrudeOperation,tradeStatusPath}=await import('../dist/trade-requests.js');
+ assert.equal(isCrudeOperation('crude/operations/release'),true);assert.equal(tradeStatusPath('crude/operations/release'),'crude/operations/status');
 });
 
 test('parcel fulfillment preserves the native receipt and only sends explicitly selected plan lines',()=>{

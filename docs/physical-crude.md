@@ -98,11 +98,19 @@ common interactive/queued risk path. Unsupported physical contracts refuse;
 they do not imply a qualified partial report. Automated closes containing crude
 refuse with `crude_close_scope`.
 
-At delivery start the retained contractual program can report
-`crude_delivery_lifecycle`. The Blotter retains the row with null PV, and
-[interactive and queued risk](risk-engine.md#crude-and-lng-base-valuation)
-list the excluded holding. A missing published fixing has its own reason.
-Receipts and title records retain their separate operational meaning.
+## Value after delivery starts
+
+From the start of its delivery window a trade is held as parts (D658): the contract on the
+barrels still to come, the unpaid cash on accepted barrels, and the barrels in store. The
+parts come from the [recorded receipts, dispatches, releases and
+payments](physical-crude-operations.md#value-of-a-started-trade), read at the view's
+knowledge cutoff. The sealed booking program is not changed. The Blotter keeps one row with
+the sum and shows the parts in its details; interactive and queued
+[risk](risk-engine.md#crude-and-lng-base-valuation) reprice each part.
+
+A part without a value says why: a missing published fixing, no price chosen for the
+barrels in store, or a delivery window that ended with barrels undelivered. Closes and
+accounting still refuse such a trade with `crude_delivery_lifecycle`.
 
 ## Independent acceptance gates
 
@@ -114,7 +122,8 @@ Receipts and title records retain their separate operational meaning.
 | Two different grades at one point | Only the exact selected assignment can price the obligation. Missing or conflicting mappings refuse. |
 | Same geometric units, different measurement bases | Observed volume or a different reference temperature cannot silently become standard volume at 60°F. |
 | Quantity 1,000 rather than 1 | Trade scaling multiplies every normalized contribution once; it does not multiply by delivery hours or days. |
-| At or after delivery start; at or after payment due | Structured lifecycle refusal, with no manufactured actual quantity, inventory or discharged cash. |
+| Delivery starts | Only recorded receipts move barrels out of the contract. No actual quantity, inventory or discharged cash is manufactured. |
+| The window ends with barrels missing | Those barrels have no value and the row is incomplete until a release or a late receipt. |
 | Book, inspect, retry and alter the retained request | Inspection preserves terms and exact results; retry creates no second trade; conflicting reuse refuses. |
 | Tampered schedule/reference and revoked reader/writer | Final admission or current authorization refuses, including historical and recovery paths. |
 | Existing populated database upgraded | Existing bookings and sealed programs remain unchanged; no rebuild or automatic rebooking. |

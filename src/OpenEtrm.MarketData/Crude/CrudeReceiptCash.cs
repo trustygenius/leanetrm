@@ -24,7 +24,11 @@ public sealed record CrudePhysicalCashTerms(string Implementation, Guid TradeId,
     };
 }
 public sealed record CrudeAcceptedReceipt(Guid Id, DateTimeOffset AcceptedAt, Quantity Quantity,
-    ReferenceKey Grade, CrudeDeliveryLocation Location, CrudeReceiptTitle Title);
+    ReferenceKey Grade, CrudeDeliveryLocation Location, CrudeReceiptTitle Title)
+{
+    // The agreement to accept these barrels after the delivery window. A receipt inside the window has none.
+    public string? LateAcceptance { get; init; }
+}
 public sealed record CrudeOnwardSale(Guid TradeId, int Revision, Guid SellerLegalEntityId, ReferenceKey Grade,
     CrudeDeliveryLocation Location, ReferenceKey Quantity, Quantity ContractQuantity, CrudeDeliveryWindow Delivery);
 public sealed record CrudeReceiptDisposition(Guid Id, Guid ReceiptId, Quantity Quantity, CrudeDispositionKind Kind,

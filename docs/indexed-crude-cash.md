@@ -104,8 +104,13 @@ mixed provisional/final receipts, concurrent distinct receipts, rational means,
 replayed commands, corrected observations and revoked authority have independent
 checks. Payments and credit applications cannot change owned barrels.
 
-The existing pre-delivery valuation boundary remains in force. In-term physical
-value, inventory costing, generated closes, event-relative pricing, marine
+A started trade keeps its value (D658). Barrels still to come and accepted barrels
+both follow the assessment days that are not yet published, each on its own quantity.
+Payments and credits reduce only the accepted part. The barrels in store follow the
+[price chosen for them](physical-crude-operations.md#the-price-of-barrels-in-store), never
+the purchase index. Missing barrels end with a
+[release or a late receipt](physical-crude-operations.md#barrels-that-never-arrive), as for
+a fixed price. Inventory costing, generated closes, event-relative pricing, marine
 movements, pipeline operations and external invoice dispatch remain open.
 [Fixed-price certified LNG cash](lng-certified-cash.md) is separately implemented;
 in-term valuation and richer logistics are subsequent milestones.

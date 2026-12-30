@@ -64,6 +64,10 @@ BEGIN
    FROM events e JOIN trading.crude_payments p USING(catalog_id,id,trade_id) WHERE e.trade_id=ANY(trades)
   UNION ALL SELECT e.trade_id,'paymentReversals',e.id,e.version,NULL,to_jsonb(e)||to_jsonb(v)
    FROM events e JOIN trading.crude_payment_reversals v USING(catalog_id,id,trade_id) WHERE e.trade_id=ANY(trades)
+  -- A corrected release stays recorded but no longer counts.
+  UNION ALL SELECT e.trade_id,'releases',e.id,e.version,NULL,to_jsonb(e)||to_jsonb(l)||jsonb_build_object('quantity',trim_scale(l.quantity)::text,
+    'in_force',NOT EXISTS(SELECT 1 FROM trading.crude_releases y JOIN events v USING(catalog_id,id) WHERE(y.catalog_id,y.previous_id)=(l.catalog_id,l.id)))
+   FROM events e JOIN trading.crude_releases l USING(catalog_id,id,trade_id) WHERE e.trade_id=ANY(trades)
   UNION ALL SELECT e.trade_id,'invoiceVoids',e.id,e.version,NULL,to_jsonb(e)||to_jsonb(v)
    FROM events e JOIN trading.crude_invoice_voids v USING(catalog_id,id,trade_id) WHERE e.trade_id=ANY(trades)
  ), listed AS(
@@ -104,7 +108,7 @@ BEGIN
  )
  SELECT(SELECT bool_and(complete_terms) FROM readable) AND(SELECT count(*) FROM terms)=cardinality(trades),
   coalesce((SELECT jsonb_agg(CASE t.profile WHEN 'physical_crude_monthly_assessment_v1' THEN security.read_crude_indexed_cash(catalog,t.trade_id)
-   ELSE '{"receipts":[],"allocations":[],"dispatches":[],"invoices":[],"payments":[],"paymentReversals":[],"invoiceVoids":[],"sales":[]}'::jsonb||l.state||
+   ELSE '{"receipts":[],"allocations":[],"dispatches":[],"invoices":[],"payments":[],"paymentReversals":[],"invoiceVoids":[],"releases":[],"sales":[]}'::jsonb||l.state||
     jsonb_strip_nulls(jsonb_build_object('sales',s.facts))||jsonb_build_object('tradeId',t.trade_id,'head',t.head,
      'profile',CASE WHEN(t.head->>'direction')::integer=-1 THEN 'physical_crude_sale_cash_v1' ELSE 'physical_crude_receipt_cash_v1' END) END ORDER BY t.trade_id)
    FROM terms t JOIN listed l ON l.trade_id=t.trade_id LEFT JOIN sales s ON s.trade_id=t.trade_id),'[]'::jsonb)

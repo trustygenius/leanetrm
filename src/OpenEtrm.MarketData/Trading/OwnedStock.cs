@@ -21,6 +21,13 @@ public sealed record OwnedStockInstrument : SidedInstrument
         : base(id, [new(new OwnedStockSide(id, mark, quantity, currency), ExactDecimal.Parse("1"))])
     { Mark = mark; QuantitySpecification = quantity; ValueCurrency = currency; }
 
+    // Everybody who owns stock at one published price holds the same unit definition.
+    public static OwnedStockInstrument At(CurveRequest mark, ReferenceKey quantity, ReferenceKey currency) => new(ContractIdentity.FromCanonical(
+        $"owned_stock_v1:{mark.Curve.Revision.CatalogId:D}:{mark.Curve.Revision.RevisionId:D}:{mark.Curve.Code}:{mark.Contract.Id:D}:" +
+        $"{quantity.Revision.CatalogId:D}:{quantity.Revision.RevisionId:D}:{quantity.Code}:{currency.Code}"), mark, quantity, currency);
+    // The holding of whatever one booked instrument delivered into store, apart from the contract and its cash.
+    public static Guid Holding(Guid booked) => ContractIdentity.FromCanonical($"owned_stock_holding_v1:{booked:D}");
+
     public override void ValidateValuationState(IBindingValuationState? state)
     {
         if (state is not null) throw new MarketDataException("owned_stock_state", "Owned stock takes its quantity from the holding and accepts no other held state.");

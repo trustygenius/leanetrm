@@ -57,6 +57,12 @@ internal static class CrudeReceiptCashChecks
         Reject("crude_receipt_time", () => Value([receipt with { AcceptedAt = start.AddTicks(-10) }], [], [], []));
         Reject("crude_receipt_reference", () => Value([receipt with { Grade = R("other_grade") }], [], [], []));
         Reject("crude_receipt_time", () => Value([receipt with { AcceptedAt = terms.Delivery.To }], [], [], []));
+        // Barrels accepted after the window count only under a named agreement, and one inside the window names none.
+        var late = receipt with { AcceptedAt = terms.Delivery.To, LateAcceptance = "Synthetic late acceptance" };
+        Equal(Value([late], [], [], []).AcceptedQuantity.Amount, "400");
+        Reject("crude_receipt_time", () => Value([late with { LateAcceptance = " " }], [], [], []));
+        Reject("crude_receipt_time", () => Value([late with { AcceptedAt = receipt.AcceptedAt }], [], [], []));
+        Reject("crude_receipt_time", () => Value([late with { AcceptedAt = due.AddDays(2) }], [], [], []));
         var earlierReceipt = receipt with { Id = Guid.NewGuid(), Quantity = Q("100") };
         var backdatedInvoice = invoice with { Id = Guid.NewGuid(), SourceId = earlierReceipt.Id, ComponentOrdinal = 2,
             PriorInvoiceId = invoice.Id, IssuedAt = invoice.IssuedAt.AddTicks(-10) };

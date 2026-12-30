@@ -8,6 +8,9 @@ REVISION = '60000000-0000-0000-0000-000000000051'
 CONTRACT = '50000000-0000-0000-0000-000000000051'
 SERIES = '90000000-0000-0000-0000-000000000051'
 FORECAST_CONTRACT = '50000000-0000-0000-0000-000000000053'
+# The February price of the grade itself. It stops trading before its delivery month, on 20 January.
+NEXT_CONTRACT = "50000000-0000-0000-0000-000000000054"
+NEXT_SERIES = "90000000-0000-0000-0000-000000000054"
 
 
 def prepare(
@@ -16,6 +19,7 @@ def prepare(
     manifest: dict,
     *,
     indexed: bool = False,
+    next_month: bool = False,
     fixing_at: str = "2020-12-31T12:00:00Z",
 ) -> tuple[str, str, dict]:
     """Add the synthetic crude reference data, curve, marks and published fixing to a preview."""
@@ -74,6 +78,15 @@ INSERT INTO market_data.curve_members VALUES({m},'synthetic_crude_{name}','{cont
             "".join(sources) + "UPDATE market_data.revisions SET",
             1,
         )
+    if next_month:
+        statements[0] = statements[0].replace(
+            "UPDATE market_data.revisions SET",
+            f"""INSERT INTO market_data.contracts VALUES({m},'{NEXT_CONTRACT}',{R},'forward','2021-02-01','2021-03-01','2021-01-20T00:00:00Z',NULL);
+INSERT INTO market_data.series VALUES({m},'{NEXT_SERIES}','synthetic_crude_forward_next',{R},'{NEXT_CONTRACT}','synthetic_crude_outright',NULL);
+INSERT INTO market_data.curve_members VALUES({m},'synthetic_crude_forward','{NEXT_CONTRACT}',1);
+UPDATE market_data.revisions SET""",
+            1,
+        )
     frames = []
     for n, frame in enumerate(manifest["frames"]):
         oid = f"70000000-0000-0000-0000-{5100 + n:012d}"
@@ -82,6 +95,13 @@ INSERT INTO market_data.curve_members VALUES({m},'synthetic_crude_{name}','{cont
         )
         pins = [oid]
         curves = {"synthetic_crude_forward": [CONTRACT]}
+        if next_month:
+            following = f"70000000-0000-0000-0000-{5500 + n:012d}"
+            statements.append(
+                f"INSERT INTO market_data.observations VALUES('{CAT}','{following}','{REVISION}','{NEXT_SERIES}',{R},'fixture','synthetic_crude_next_{n}','1','trader_mark','final','{frame['at']}','{datetime.now(UTC).isoformat()}',80.6,NULL);"
+            )
+            pins.append(following)
+            curves["synthetic_crude_forward"].append(NEXT_CONTRACT)
         if indexed:
             forecast = f"70000000-0000-0000-0000-{5300 + n:012d}"
             statements.append(
@@ -115,7 +135,7 @@ UNRELATED_CATALOG = "10000000-0000-0000-0000-000000000173"
 UNRELATED_REVISION = "20000000-0000-0000-0000-000000000173"
 
 
-def prepare_delivery(market, manifest):
+def prepare_delivery(market: str, manifest: dict) -> tuple[str, dict]:
     """A separately maintained delivery catalog; original pricing data stays intact."""
     sql = f"""
 BEGIN;

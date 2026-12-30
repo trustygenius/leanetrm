@@ -6,19 +6,20 @@ import {setupTransportCapacity} from './transport-capacity-view.js';
 import {setupTransportRoutes} from './transport-routes-view.js';
 import {setupDeliveryWorkbench,type DeliveryWorkbenchOptions} from './delivery-workbench-view.js';
 import {setupCrudeParcels} from './crude-parcels-view.js';
+import {setupCrudeStore,type CrudeStoreOptions} from './crude-store-view.js';
 import {setupTabs} from './side-panel.js';
 import {facilityViews,facilityViewSections,facilityViewOf,facilitySectionNames,facilitySectionAvailable,type FacilitySection,type FacilityView} from './facilities-views.js';
 
 type Section=FacilitySection;
-type Options=Parameters<typeof setupFacilityQuantities>[0]&Pick<DeliveryWorkbenchOptions,'nominationContext'|'nativeDeliveryReason'|'openNativeDelivery'>&{permission:(name:string)=>boolean};
+type Options=Parameters<typeof setupFacilityQuantities>[0]&Pick<DeliveryWorkbenchOptions,'nominationContext'|'nativeDeliveryReason'|'openNativeDelivery'>&Pick<CrudeStoreOptions,'closeContext'>&{permission:(name:string)=>boolean};
 type Consumer={load:(id?:string)=>Promise<void>;sync:()=>void;edited:()=>boolean;unconfirmed:()=>boolean;leave:()=>boolean|Promise<boolean>;refresh:()=>void;reset:()=>void};
 
 /** One Facilities entry coordinates independently authorized consumers. Only
  * the chosen view reads; unknown command outcomes remain owned by their source. */
 export function setupFacilities(o:Options){
  const root=document.getElementById('facilities-page')!,navigation=document.createElement('div'),content=document.createElement('div');
- const host=()=>document.createElement('div'),hosts={outlook:host(),trades:host(),quantities:host(),activity:host(),transport:host(),route:host(),'gas-delivery':host(),'crude-delivery':host(),'crude-parcels':host()};
- hosts.quantities.id='facility-quantities-workspace';hosts.activity.id='facility-operations-workspace';hosts.transport.id='transport-capacity-workspace';hosts.route.id='transport-routes-workspace';hosts['gas-delivery'].id='gas-delivery-workspace';hosts['crude-delivery'].id='crude-delivery-workspace';hosts['crude-parcels'].id='crude-parcels-workspace';
+ const host=()=>document.createElement('div'),hosts={outlook:host(),trades:host(),quantities:host(),activity:host(),transport:host(),route:host(),'gas-delivery':host(),'crude-delivery':host(),'crude-store':host(),'crude-parcels':host()};
+ hosts.quantities.id='facility-quantities-workspace';hosts.activity.id='facility-operations-workspace';hosts.transport.id='transport-capacity-workspace';hosts.route.id='transport-routes-workspace';hosts['gas-delivery'].id='gas-delivery-workspace';hosts['crude-delivery'].id='crude-delivery-workspace';hosts['crude-store'].id='crude-store-workspace';hosts['crude-parcels'].id='crude-parcels-workspace';
  navigation.id='facilities-workspace-tabs';navigation.className='side-panel-tabs page-tabs';content.id='facilities-workspace-content';
  hosts.quantities.append(...root.childNodes);content.append(...Object.values(hosts));root.append(navigation,content);
  const has=(...rights:string[])=>rights.every(o.permission);
@@ -36,6 +37,7 @@ export function setupFacilities(o:Options){
  const routes=setupTransportRoutes(hosts.route,{...o,pendingElsewhere:()=>othersPending(routes)});consumers.route=routes;
  const gas=setupDeliveryWorkbench(hosts['gas-delivery'],{...o,pendingElsewhere:()=>othersPending(gas)},'gas-transport');consumers['gas-delivery']=gas;
  const crude=setupDeliveryWorkbench(hosts['crude-delivery'],{...o,pendingElsewhere:()=>othersPending(crude)},'crude-receipt');consumers['crude-delivery']=crude;
+ const crudeStore=setupCrudeStore(hosts['crude-store'],{...o,pendingElsewhere:()=>othersPending(crudeStore)});consumers['crude-store']=crudeStore;
  const crudeParcels=setupCrudeParcels(hosts['crude-parcels'],{...o,pendingElsewhere:()=>othersPending(crudeParcels)});consumers['crude-parcels']=crudeParcels;
  consumers.outlook=setupPipelineOutlook(hosts.outlook,o,next=>void o.act(async()=>{section=next;show();await active().load();o.changed();}));
  consumers.trades=setupFacilityTrades(hosts.trades,o);

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Crude;
@@ -8,13 +9,102 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
 
+// How a run values crude in store: the price named for each book, grade and custody point, without discounting.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CrudeOwnedValuationPolicy([property: JsonRequired] string Implementation, [property: JsonRequired] string Price)
+{
+    public const string Version = "crude_owned_mark_to_market_v1", NamedPrice = "named_price_by_book_grade_and_custody_point_v1";
+    public static CrudeOwnedValuationPolicy Current => new(Version, NamedPrice);
+    public void Validate()
+    {
+        if (this != Current) throw new MarketDataException("portfolio_policy", "Select the supported valuation of crude in store and its price source explicitly.");
+    }
+}
+
+// Every crude position grouped by its exact market, and the owned barrels that no price can value yet.
+internal sealed record CrudePortfolioInputs(ImmutableArray<PhysicalPortfolioInput> Groups, ImmutableArray<ExcludedPosition> Unpriced);
+
 // Authorized retained programs enter the same portfolio/scenario engine as financial holdings.
 internal static class CrudePortfolio
 {
     // The delivery window has ended with barrels that were neither accepted nor released.
     internal const string Unresolved = "crude_delivery_unresolved";
+    // Nobody has named a price for the barrels in store, that price has expired, or it is quoted in another quantity definition.
+    internal const string PriceMissing = "crude_stock_price_missing", PriceExpired = "crude_stock_price_expired", PriceUnit = "crude_stock_price_unit";
 
-    internal static async Task<ImmutableArray<PhysicalPortfolioInput>> Prepare(NpgsqlConnection connection,
+    internal static async Task<CrudePortfolioInputs> Prepare(NpgsqlConnection connection,
+        PreviewDatabase database, InputFrame frame, ImmutableArray<CrudePosition> positions, ImmutableDictionary<Guid, CrudeHeldTrade> held,
+        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
+    {
+        var contracts = await Contracts(connection, database, frame, positions, held, supplied, requirePinnedSources, ct);
+        var store = await Store(connection, database, frame, positions, held, supplied, requirePinnedSources, ct);
+        return new([..contracts, ..store.Groups], store.Unpriced);
+    }
+
+    internal static async Task<CrudePortfolioInputs> Store(NpgsqlConnection connection,
+        PreviewDatabase database, InputFrame frame, ImmutableArray<CrudePosition> positions, ImmutableDictionary<Guid, CrudeHeldTrade> held,
+        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
+    {
+        var owned = positions.Where(p => held.TryGetValue(p.Trade, out var now) && now.Owned.Amount != default)
+            .Select(p => (Position: p, Barrels: held[p.Trade].Owned)).ToImmutableArray();
+        if (owned.IsEmpty) return new([], []);
+        var prices = CrudeStockPriceStore.Current(await CrudeStockPriceStore.Read(connection, database.Manifest.CatalogId, owned.Select(p => p.Position.Book.Id("id")), ct));
+        return await At(connection, database, frame, owned, prices, supplied, requirePinnedSources, ct);
+    }
+
+    // The barrels of each trade at the price given for their place, or the reason that they have none.
+    internal static async Task<CrudePortfolioInputs> At(NpgsqlConnection connection, PreviewDatabase database, InputFrame frame,
+        ImmutableArray<(CrudePosition Position, Quantity Barrels)> owned, ImmutableDictionary<CrudeStockPlace, CrudeStockPrice> prices,
+        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
+    {
+        var unpriced = ImmutableArray.CreateBuilder<ExcludedPosition>();
+        var priced = ImmutableArray.CreateBuilder<(CrudePosition Position, CrudeStockPrice Price, Quantity Barrels)>();
+        foreach (var (position, barrels) in owned)
+        {
+            var price = prices.GetValueOrDefault(position.Place);
+            var reason = price is null ? PriceMissing : price.ExpiryAt <= frame.At ? PriceExpired :
+                price.Currency.Code == position.Currency.Code && await CrudeStockPriceStore.SameQuantity(connection, barrels.Specification, price.Quantity, ct) ? null : PriceUnit;
+            if (reason is null) priced.Add((position, price!, new(barrels.Amount, price!.Quantity)));
+            else unpriced.Add(new(position.Trade, position.StoreBinding, position.Book.Id("id"), TradingReference.Trade(position.Head), CrudePositions.StoreType, reason));
+        }
+        return new(await Owned(connection, database, frame, priced.ToImmutable(), supplied, requirePinnedSources, ct), unpriced.ToImmutable());
+    }
+
+    // Barrels in store are worth the price somebody named for their place. They have no payment, so no discount applies.
+    private static async Task<ImmutableArray<PhysicalPortfolioInput>> Owned(NpgsqlConnection connection, PreviewDatabase database, InputFrame frame,
+        ImmutableArray<(CrudePosition Position, CrudeStockPrice Price, Quantity Barrels)> priced,
+        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
+    {
+        if (priced.IsEmpty) return [];
+        var context = PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection, frame.ContextId!.Value, ct)).Context);
+        var result = ImmutableArray.CreateBuilder<PhysicalPortfolioInput>();
+        foreach (var group in priced.GroupBy(p => p.Price.Definition).OrderBy(g => g.Key))
+        {
+            var source = await PhysicalMarketSelection.Crude.PortfolioSource(database, connection, frame, group.Key,
+                [..group.Select(p => p.Price.Quantity.Revision)], supplied, requirePinnedSources, ct);
+            var snapshot = MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame), context.ContextId!.Value, SchedulePreview.ParseAt(context.KnownAt));
+            var stock = group.Select(p => p.Price).DistinctBy(p => p.Mark).ToImmutableDictionary(p => p.Mark, p => p.Stock());
+            var trades = group.Select(p => new Trade(p.Position.Trade, p.Position.Book.Id("id"),
+                [new(p.Position.StoreBinding, stock[p.Price.Mark], p.Barrels, retainedInstrumentId: p.Position.Binding)])).ToImmutableArray();
+            result.Add(new(source.Data, source.Frame, snapshot, ValuationPortfolio.FromTrades(trades, Setup(ImmutableDictionary<MeasureBinding, IBindingValuationState>.Empty)),
+                [..group.Select(p => Fact(p.Position, p.Position.StoreBinding, stock[p.Price.Mark].Id, group.Key, p.Barrels, CrudePositions.StoreType))],
+                context, static _ => [], Excludable));
+        }
+        return result.ToImmutable();
+    }
+
+    private static ValuationSetup Setup(ImmutableDictionary<MeasureBinding, IBindingValuationState> states) => new(ValuationMeasure.PresentValue,
+        ImmutableDictionary<Guid, FuturesMarketBinding>.Empty, new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted)) { BindingStates = states };
+
+    private static PortfolioPositionEvidence Fact(CrudePosition position, Guid binding, Guid valuation, Guid definition, Quantity quantity, string type) =>
+        new(position.Trade, int.Parse(position.Head.Text("revision"), CultureInfo.InvariantCulture), binding, position.Binding, valuation,
+            position.Book.Id("id"), CrudePositions.Measure, definition, int.Parse(position.Head.Text("publication_order"), CultureInfo.InvariantCulture), quantity)
+        {
+            TradeReference = TradingReference.Trade(position.Head),
+            InstrumentReference = TradingReference.Instrument(position.Head), InstrumentType = type
+        };
+
+    private static async Task<ImmutableArray<PhysicalPortfolioInput>> Contracts(NpgsqlConnection connection,
         PreviewDatabase database, InputFrame frame, ImmutableArray<CrudePosition> positions, ImmutableDictionary<Guid, CrudeHeldTrade> held,
         ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinnedSources, CancellationToken ct)
     {
@@ -60,13 +150,7 @@ internal static class CrudePortfolio
                 {
                     occurrences.Add(new(part.Id, part, amount, retainedInstrumentId: position.Binding));
                     if (state is not null) states.Add(new(position.Trade, part.Id), state);
-                    evidence.Add(new(position.Trade, int.Parse(position.Head.Text("revision"), CultureInfo.InvariantCulture),
-                        part.Id, position.Binding, part.Id, book, CrudePositions.Measure, group.Key,
-                        int.Parse(position.Head.Text("publication_order"), CultureInfo.InvariantCulture), amount)
-                    {
-                        TradeReference = TradingReference.Trade(position.Head),
-                        InstrumentReference = TradingReference.Instrument(position.Head), InstrumentType = type
-                    });
+                    evidence.Add(Fact(position, part.Id, part.Id, group.Key, amount, type));
                 }
                 // Once delivery starts, the contract covers only what is still open and accepted barrels keep their own cash. Fully paid
                 // cash stays as a zero value, so the trade remains part of every run that selects it.
@@ -81,18 +165,38 @@ internal static class CrudePortfolio
                         Hold(cash, accepted, CrudePositions.CashType, new AcceptedCashState(position.Trade, cash.Id, book, accepted, now.Quantities.Settled));
                     }
                 }
-                trades.Add(new(position.Trade, book, occurrences.ToImmutable()));
+                if (occurrences.Count != 0) trades.Add(new(position.Trade, book, occurrences.ToImmutable()));
             }
-            var portfolio = ValuationPortfolio.FromTrades(trades.ToImmutable(), new(ValuationMeasure.PresentValue,
-                ImmutableDictionary<Guid, FuturesMarketBinding>.Empty, new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted)) { BindingStates = states.ToImmutable() });
+            if (trades.Count == 0) continue;
+            var portfolio = ValuationPortfolio.FromTrades(trades.ToImmutable(), Setup(states.ToImmutable()));
             result.Add(new(source.Data, source.Frame, snapshot, portfolio, evidence.ToImmutable(), context,
                 static i => i is CrudeAcceptedCashInstrument cash ? cash.ActivePrices : ((RetainedCrudeInstrument)i).ActivePrices, Excludable));
         }
         return result.ToImmutable();
     }
 
+    // Barrels left over after their delivery window are left out alone. For any other reason the rest of the trade goes with them: its unpaid
+    // cash without the barrels it pays for would look like a loss.
+    internal static ImmutableArray<PhysicalPortfolioInput> WholeTrades(ImmutableArray<PhysicalPortfolioInput> groups,
+        ImmutableArray<ExcludedPosition>.Builder excluded, List<PhysicalPortfolioInput> emptied)
+    {
+        var refused = excluded.Where(e => CrudePositions.Holds(e.InstrumentType) && e.Reason != Unresolved)
+            .GroupBy(e => e.TradeId).ToDictionary(g => g.Key, g => g.First().Reason);
+        if (refused.Count == 0) return groups;
+        var result = ImmutableArray.CreateBuilder<PhysicalPortfolioInput>();
+        foreach (var group in groups)
+        {
+            excluded.AddRange(group.Evidence.Where(e => refused.ContainsKey(e.TradeId))
+                .Select(e => new ExcludedPosition(e.TradeId, e.BindingId, e.BookId, e.TradeReference, e.InstrumentType, refused[e.TradeId])));
+            var kept = group.Portfolio.Positions.RemoveAll(p => refused.ContainsKey(p.TradeId));
+            if (kept.IsEmpty) emptied.Add(group);
+            else result.Add(group.Reduce(kept));
+        }
+        return result.ToImmutable();
+    }
+
     internal static bool Excludable(string reason) =>
-        reason == Unresolved || PhysicalPortfolioInput.MissingPrice(reason);
+        reason is Unresolved or PriceMissing or PriceExpired or PriceUnit || PhysicalPortfolioInput.MissingPrice(reason);
 
     private static MarketDataException Invalid(string message) => new("crude_market_context", message);
 }

@@ -10,7 +10,12 @@ namespace OpenEtrm.Api;
 internal sealed record CrudeOwnedLot(Guid Receipt, DateTimeOffset AcceptedAt, Quantity Owned, Quantity Reserved);
 
 // Where every barrel of one started crude trade is now: still to be delivered, or accepted and then owned or dispatched.
-internal sealed record CrudeHeldTrade(CrudeHeldQuantities Quantities, ImmutableArray<CrudeOwnedLot> Lots);
+internal sealed record CrudeHeldTrade(CrudeHeldQuantities Quantities, ImmutableArray<CrudeOwnedLot> Lots)
+{
+    internal Quantity Owned => new(Lots.Aggregate(default(ExactDecimal), (sum, lot) => sum + lot.Owned.Amount), Quantities.Open.Specification);
+    // Every barrel was released, so the trade has no value and no risk. Accepted barrels keep it held, even once they are sold and paid.
+    internal bool HoldsNothing => Quantities.Open.Amount == default && Quantities.Accepted.Amount == default;
+}
 
 internal static class CrudeHeldStore
 {
@@ -28,8 +33,10 @@ internal static class CrudeHeldStore
         {
             var booked = new Quantity(position.TotalQuantity, position.Quantity);
             var none = new Quantity(default, position.Quantity);
-            result.Add(trade, !recorded.Remove(trade, out var state) ? new(new(booked, none, none, []), []) :
-                state.Text("profile") == CrudeIndexedCash.Implementation ? await Indexed(connection, state, booked, none, at, ct) : Fixed(state, booked, none, at));
+            if (!recorded.Remove(trade, out var state)) { result.Add(trade, new(new(booked, none, none, []), [])); continue; }
+            var released = CrudeReleaseStore.Released(state, position.Quantity);
+            result.Add(trade, state.Text("profile") == CrudeIndexedCash.Implementation
+                ? await Indexed(connection, state, booked, released, at, ct) : Fixed(state, booked, released, at));
         }
         if (recorded.Count != 0) throw new MarketDataException("crude_position_scope", "Recorded crude facts must belong to the selected started trades.");
         return result.ToImmutable();

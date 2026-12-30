@@ -41,14 +41,15 @@ Accepted receipts cannot exceed the booked zero-tolerance quantity. In the fixed
 profile, partial receipts/invoices allocate the original contractual obligation;
 they do not replace it with a smaller actual-volume settlement or release the
 undelivered remainder. Indexed price corrections retain their exact accepted
-receipt coverage. Changes outside those boundaries require another supported
-contract, not an inferred tolerance or waiver.
+receipt coverage. The undelivered remainder ends only with a recorded
+[release](#barrels-that-never-arrive). Other changes outside those boundaries require
+another supported contract, not an inferred tolerance or waiver.
 
 Owned lots, reservations and dispatches conserve physical quantities. They do
 not calculate weighted-average inventory cost, acquisition-cost allocation,
-COGS or cost-based realised margin. Contractual valuation still refuses at or
-after delivery start, even though operational receipts, invoices and payments
-can continue. See [commodity accounting coverage](accounting-policy-boundary.md#power-crude-and-lng-accounting-coverage).
+COGS or cost-based realised margin. The [value of a started
+trade](#value-of-a-started-trade) reads them, but it is a market value for managing the
+book and posts nothing. See [commodity accounting coverage](accounting-policy-boundary.md#power-crude-and-lng-accounting-coverage).
 
 ## Selected contract
 
@@ -60,7 +61,8 @@ multipliers refuse explicitly. It accepts an
 externally certified standard-volume quantity at the booked 60°F basis, grade
 and custody point. The operator supplies a business key, an effective UTC instant,
 evidence and explicit confirmation of title transfer at acceptance. The profile
-requires that acceptance instant to fall within the contractual delivery window.
+requires that acceptance instant to fall within the contractual delivery window, or a
+[late receipt](#barrels-that-never-arrive) to name the agreement that allows it.
 It does not calculate observed-to-standard volume corrections or certify a
 measurement from a typed quantity.
 
@@ -154,10 +156,53 @@ this increment does not introduce backdated receipt corrections, dispatch/title
 reversals, actual bank refunds or inventory returns. Historical contexts before
 the correction continue to show the original active balances.
 
-Retained contractual pricing programs remain unchanged. This operational ledger
-does not introduce post-delivery portfolio valuation, inventory price risk or
-automated close accounting. The existing pre-delivery valuation boundary remains
-explicit.
+## Value of a started trade
+
+From the start of the delivery window the Blotter and risk hold a crude trade as parts
+(D658). The recorded facts say how many barrels are in each, and every barrel counts once:
+
+- **Barrels still to be delivered** are the booked quantity less accepted and released
+  barrels, valued with the booked contract.
+- **Unpaid cash on accepted barrels** is the booked consideration and fee on accepted
+  barrels, less recorded payments. An invoice fixes the due amount and its rounding. A void
+  or a payment reversal opens it again.
+- **Barrels in store** are accepted barrels less dispatched ones. Reserved barrels stay in
+  store until they are dispatched. The cash on the sale belongs to the sale.
+
+For a purchase of 1,000 bbl at 70 with 700 received, unpaid, and a chosen price of 80, the
+store is worth 56,000 and the unpaid cash −49,000. While the other 300 are neither received
+nor released after the window, the trade shows 7,000 and is marked incomplete.
+
+### The price of barrels in store
+
+**Scheduling → Crude → Barrels in store** lists the barrels of each book, grade and tank
+with their price. The price is one published contract of a curve that is assigned to that
+grade and custody point. Someone who holds `RunValuation` chooses it, with the time it
+applies from and a reason. The preview states the value at the current and at the new price,
+and the change that the new price alone causes; that change is kept with the choice.
+
+A place without a price has no value, and so has the trade's row. The page warns 14 days
+before the price expires. After that the barrels have no value until somebody chooses again.
+Nothing rolls to another month by itself.
+
+A repeated request returns its first outcome. The same choice under a new request changes
+nothing. A choice based on a price that somebody else has replaced is refused with
+`crude_stock_price_conflict`. Earlier views keep the price known at their cutoff.
+
+### Barrels that never arrive
+
+When the window ends with barrels missing, a person records what became of them:
+
+- **Release.** Both sides end the obligation for a stated number of barrels, without
+  compensation (`crude_release_without_compensation_v1`). It applies to purchases and sales
+  and can be recorded during the window. A new quantity under the same business reference
+  replaces the earlier one, and zero withdraws it. Released barrels cannot be received, and
+  received barrels cannot be released.
+- **Late receipt.** A receipt at or after the end of the window states the agreement to
+  accept the barrels late. The field is refused for a receipt inside the window.
+
+A release is an operational fact. It creates no invoice, claim or accounting entry. A
+release with compensation and a late dispatch to a sale are not supported.
 
 ## Qualification gates
 

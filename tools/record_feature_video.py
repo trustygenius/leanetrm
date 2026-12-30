@@ -296,11 +296,19 @@ def capture(args: argparse.Namespace, output: Path) -> None:
     build_assets(args.dotnet)
     children: list[subprocess.Popen[bytes]] = []
     crude_costs = args.flow == "crude-parcel-costs"
+    crude = crude_costs or args.flow == "crude-store"
     fixture_factory = None
-    if crude_costs:
+    if crude:
         from check_crude_parcels import fixture as crude_fixture_factory
 
-        fixture_factory = crude_fixture_factory
+        # The store flow values barrels in mid-January, so its month's price is still to be published then.
+        fixture_factory = (
+            crude_fixture_factory
+            if crude_costs
+            else partial(
+                crude_fixture_factory, next_month=True, fixing_at="2021-01-15T08:30:00Z"
+            )
+        )
     elif args.flow == "fx-markets":
         # The FX workspace check's fixture adds the FX curve whose fixing form the flow shows.
         from check_fx_workspace import fixture as fx_fixture_factory
@@ -327,7 +335,7 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         frames.mkdir()
         packet: dict[str, object] = {"frames": str(frames)}
         prepare = None
-        if crude_costs:
+        if crude:
             packet |= prepare_crude_parcel_costs_fixture(query, manifest)
         else:
             if args.flow == "blotter-query":
@@ -383,7 +391,7 @@ def capture(args: argparse.Namespace, output: Path) -> None:
                 packet,
                 flow_script(args.flow),
                 worker_enabled=False,
-                timeout=240 if crude_costs else 180,
+                timeout=240 if crude else 180,
                 prepare=prepare,
                 **provided,
             )

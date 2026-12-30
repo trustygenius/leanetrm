@@ -1055,7 +1055,7 @@
       "status": "built",
       "title": "Crude Forward Curves & Pre-Delivery Contractual Valuation",
       "built": "Outright and spread crude forward curves, multi-currency discounting and pre-delivery contractual PV for booked physical crude.",
-      "gap": "Post-delivery / in-term crude valuation and grade/assay quality-differential pricing remain upcoming.",
+      "gap": "Grade/assay quality-differential pricing remains upcoming.",
       "doc": "docs/physical-crude.md"
     },
     {
@@ -1072,11 +1072,11 @@
       "id": "r-prc-3",
       "asset": "crude",
       "stage": "pricing",
-      "status": "planned",
+      "status": "built",
       "title": "Crude Valuation Through Receipt & Resale",
-      "built": "Pre-delivery pricing, certified receipts and provisional and final cash determinations are available separately.",
-      "gap": "Value undelivered barrels, owned stock and outstanding claims after delivery starts. Price stock independently of the purchase index and retain exposure to unfixed prices through final fixing. Keep late barrels unresolved and totals incomplete until receipt or release.",
-      "doc": "docs/plan.md"
+      "built": "Undelivered barrels, unpaid cash and barrels in store are valued and risked after delivery starts. A person chooses the published price of stored barrels by book, grade and tank. Missing barrels keep the total incomplete until a release or a late receipt.",
+      "gap": "Discounting, closes over started trades and the split of a book's profit between two dates remain upcoming.",
+      "doc": "docs/physical-crude-operations.md"
     },
     {
       "id": "r-rsk-1",

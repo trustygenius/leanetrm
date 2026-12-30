@@ -24,8 +24,12 @@ public sealed record PortfolioValuationPolicy(string CurveNumericalPolicy,string
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]string? PpaPendingActuals=null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]FuturesOptionValuationPolicy? FuturesOptions=null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]FuturesMarginValuationPolicy? NativeFutures=null,
-    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]GasOwnedValuationPolicy? GasOwned=null)
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]GasOwnedValuationPolicy? GasOwned=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]CrudeOwnedValuationPolicy? CrudeOwned=null)
 {
+    // Crude in store needs its valuation named in the policy.
+    internal PortfolioValuationPolicy ForCrudeInStore(bool held)=>this with{CrudeOwned=held?CrudeOwnedValuationPolicy.Current:null};
+
     private HeatRateCallValuationPolicy? heatRateCalls;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public HeatRateCallValuationPolicy? HeatRateCalls {get=>heatRateCalls;init{heatRateCalls=value;HeatRateCallsSpecified=true;}}
@@ -258,6 +262,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
                 "Select the supported exact valuation policies and one to 100 symmetric trading ticks explicitly.");
         policy.FuturesOptions?.Validate();
         policy.GasOwned?.Validate();
+        policy.CrudeOwned?.Validate();
         foreach(var valuation in HostProductModules.Default.ValuationContributions)valuation.ValidatePolicy(policy);
         if(FuturesMarginValuationPolicy.IsNative(policy.FuturesConvention))
             (policy.NativeFutures??throw new MarketDataException("portfolio_policy","Native futures valuation requires explicit cash-discount and timing policies.")).Validate(policy.FuturesConvention);
@@ -634,8 +639,14 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         }
         var crudePositions=await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids);
         var crudeHeld=await CrudeHeldStore.Read(connection,database.Manifest.CatalogId,crudePositions,frame.At,ct);
-        var crude=await Physical(await CrudePortfolio.Prepare(connection,database,frame,crudePositions,crudeHeld,
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct));
+        if(!crudeHeld.IsEmpty&&((operation is null&&retainedGraphs is null)||closePolicy is not null||accounting))
+            throw new MarketDataException("crude_delivery_lifecycle","Closes and accounting do not yet cover crude whose delivery has started.");
+        if(policy.CrudeOwned is null&&crudeHeld.Values.Any(held=>held.Owned.Amount!=default))
+            throw new MarketDataException("crude_owned_policy","The selected scope has crude in store. Choose a pricing policy that includes owned crude.");
+        var crudeInputs=await CrudePortfolio.Prepare(connection,database,frame,crudePositions,crudeHeld,
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+        physicalExclusions.AddRange(crudeInputs.Unpriced);
+        var crude=CrudePortfolio.WholeTrades(await Physical(crudeInputs.Groups),physicalExclusions,refusedSources);
         if(operation is not null)
         {
             if(physicalExclusions.Count!=0)
@@ -786,7 +797,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(optionExclusions.Length!=unvaluedOptions.Length||!optionExclusions.ToHashSet().SetEquals(unvaluedOptions))
             throw optionExclusions.IsEmpty&&retainedGraphs is null&&unvaluedOptions.Length>0?new MarketDataException(unvaluedOptions[0].Reason,"An option position has no value at the selected close.")
                 :new MarketDataException("risk_contract","A risk run leaves out exactly the option positions the selected close cannot value.");
-        if(selection is not null&&!selection.Ids.IsSubsetOf(evidence.Select(p=>p.TradeId).Concat(excluded.Select(p=>p.TradeId)).ToImmutableHashSet()))
+        if(selection is not null&&!selection.Ids.IsSubsetOf(evidence.Select(p=>p.TradeId).Concat(excluded.Select(p=>p.TradeId))
+            .Concat(crudeHeld.Where(h=>h.Value.HoldsNothing).Select(h=>h.Key)).ToImmutableHashSet()))
             throw new MarketDataException("risk_trade_scope","Every selected trade must have its held bindings or explicit valuation exclusions in this retained context.");
         if(materialized.Count==0)throw new MarketDataException("risk_position",excluded.IsEmpty?"The selected books have no financial holdings to revalue.":
             "No held position in the selected scope is qualified for this risk calculation.");

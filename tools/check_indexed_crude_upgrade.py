@@ -6,6 +6,7 @@ from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 from check_booked_side_programs import runtime_query, capture_context
+from check_indexed_crude import name_price
 
 
 def check_lifecycle_guard(query, migration):
@@ -51,6 +52,7 @@ def run_checks(url, query, manifest, migrations):
                 considerationCalendarPolicy=side_calendar_policy(calendar, delivery=True, observation=False, payment=True))
     booked = c.call('crude/book', body)
     trade, cat = booked['tradeId'], manifest['catalogId']
+    untouched = c.call('crude/book', {**body, 'operationId': str(uuid4()), 'quantity': '500'})['tradeId']
     requests = []
     def record(kind, **fields):
         request = dict(context=context, tradeId=trade, expectedRevision=1, expectedVersion=len(requests), operationId=str(uuid4()),
@@ -91,7 +93,13 @@ def run_checks(url, query, manifest, migrations):
             assert query(f"SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM trading.crude_indexed_payments p WHERE catalog_id='{cat}'") == indexed_before
     after = retained_rows()
     for table, rows in before.items():
-        assert all(row in json.loads(after[table]) for row in json.loads(rows)), 'Upgrade changed predecessor facts or retained executable bytes'
+        kept = json.loads(rows)
+        # A column that the upgrade adds is empty for every earlier fact.
+        now = [
+            {k: v for k, v in row.items() if v is not None or k in kept[0]}
+            for row in json.loads(after[table])
+        ]
+        assert all(row in now for row in kept), 'Upgrade changed predecessor facts or retained executable bytes'
     if indexed_retry:
         request, outcome = indexed_retry
         assert c.call('crude/indexed/payment', request) == outcome, 'The typed API changed a predecessor raw command retry'
@@ -108,6 +116,48 @@ def run_checks(url, query, manifest, migrations):
     old = c.call('crude/operations/read', dict(context=dict(snapshotId=frame_after['id'], convention=context['convention'], knowledgeMode='retained', contextId=retained['contextId']), tradeId=trade))
     assert old['balances']['cash'][0]['paid'] == '-60000' and old['balances']['cash'][0]['outstanding'] == '-10000', old['balances']
     print('PASS indexed crude populated upgrade: predecessor receipt/invoice/payment, exact programs, historical cash and command replay preserved', flush=True)
+    check_held_values(c, {**context, 'snapshotId': frame_after['id']}, book, trade, untouched)
+
+
+def check_held_values(
+    c: PreviewClient, context: dict, book: str, received: str, untouched: str
+) -> None:
+    """Trades booked before the upgrade are valued from what was already recorded about them, with no new entry."""
+    view = {
+        "mode": "trades",
+        "bookIds": [book],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+
+    def rows() -> dict[str, dict]:
+        """Return each trade's row, by trade."""
+        scope = {**context, "convention": "trading_workspace_v1"}
+        report = c.call("trading/blotter", {"context": scope, "view": view})
+        return {r["tradeId"]: r for r in report["holdings"]}
+
+    def values(row: dict) -> dict[str, str]:
+        """Return each part's value, or the reason that it has none."""
+        return {
+            p["part"]: p["unavailableReason"] or p["presentValue"]
+            for p in row["held"]["parts"]
+        }
+
+    # 1,000 barrels were accepted at 70 and 60,000 of that was paid. Nobody has named a price for barrels in store yet.
+    held = rows()
+    assert values(held[received]) == {
+        "accepted_cash": "-10000",
+        "in_store": "crude_stock_price_missing",
+    }
+    # Nothing arrived yet on the other trade, inside its window: 500 barrels at 80 against 70.
+    assert values(held[untouched]) == {"undelivered": "5000"}
+    name_price(c, context, book)
+    held = rows()
+    assert values(held[received]) == {"accepted_cash": "-10000", "in_store": "80000"}
+    assert held[received]["presentValue"] == "70000"
+    print("PASS indexed crude populated upgrade: started trades keep their value", flush=True)
 
 
 def indexed_predecessor(c, query, manifest, context, fixed):

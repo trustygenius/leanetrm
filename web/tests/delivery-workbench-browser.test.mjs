@@ -28,7 +28,7 @@ const fixture=`(async()=>{
   if(action==='status')return{profile:view.profile,operationId:original.operationId,scopeId:original.command.scopeId,kind:original.command.kind,command:original.command,effectiveAt:original.effectiveAt,outcome:{changed:true}};
  };
  window.until=async test=>{for(let i=0;i<300&&!test();i++)await new Promise(resolve=>setTimeout(resolve,10));if(!test())throw Error('Delivery controls not ready '+JSON.stringify(errors));};
- window.workspace=(await import('/facilities-workspace.js')).setupFacilities({api,act:async work=>{try{await work();}catch(error){errors.push(error.message);}},busy:()=>false,zone:()=>zone,identity:()=>actor,context:()=>context,permission:()=>true,changed(){},openNativeDelivery:async target=>{window.openedNative=target;},tradeInspection:()=>null,openTrade:async()=>{}});
+ window.workspace=(await import('/facilities-workspace.js')).setupFacilities({api,act:async work=>{try{await work();}catch(error){errors.push(error.message);}},busy:()=>false,zone:()=>zone,identity:()=>actor,context:()=>context,permission:()=>true,changed(){},openNativeDelivery:async target=>{window.openedNative=target;},closeContext:()=>null,tradeInspection:()=>null,openTrade:async()=>{}});
  await workspace.load();
 })()`;
 

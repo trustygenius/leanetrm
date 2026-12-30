@@ -20,9 +20,10 @@ internal static class CrudeBlotter
   {
    if(positions.IsEmpty)yield break;
    var held=await CrudeHeldStore.Read(connection,database.Manifest.CatalogId,positions,frame.At,ct);
-   var groups=await CrudePortfolio.Prepare(connection,database,frame,positions,held,[],false,ct);
-   var values=await PhysicalPortfolioInput.Blotter(connection,database,groups,ct);
-   var parts=groups.SelectMany(g=>g.Evidence).ToLookup(e=>e.TradeId);
+   var inputs=await CrudePortfolio.Prepare(connection,database,frame,positions,held,[],false,ct);
+   var values=await PhysicalPortfolioInput.Blotter(connection,database,inputs.Groups,ct);
+   var parts=inputs.Groups.SelectMany(g=>g.Evidence).ToLookup(e=>e.TradeId);
+   var unpriced=inputs.Unpriced.ToDictionary(e=>e.TradeId,e=>e.Reason);
    foreach(var position in positions)
    {
     var row=position.Holding();
@@ -35,8 +36,9 @@ internal static class CrudeBlotter
     else Fill(row,position,now,[..parts[position.Trade].Select(e=>
     {
      var (value,reason)=values[(e.TradeId,e.BindingId)];
-     return new HeldPart(e.InstrumentType==CrudePositions.CashType?"accepted_cash":"undelivered",e.Quantity,value is null?null:ExactMoney.Parse(value,position.Currency),reason);
-    })]);
+     return new HeldPart(e.InstrumentType switch{CrudePositions.CashType=>"accepted_cash",CrudePositions.StoreType=>"in_store",_=>"undelivered"},
+      e.Quantity,value is null?null:ExactMoney.Parse(value,position.Currency),reason);
+    }),..unpriced.TryGetValue(position.Trade,out var missing)?[new HeldPart("in_store",now.Owned,null,missing)]:ImmutableArray<HeldPart>.Empty]);
     yield return [row];
    }
   }

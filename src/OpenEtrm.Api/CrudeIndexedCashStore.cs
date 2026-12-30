@@ -60,7 +60,7 @@ public sealed class CrudeIndexedCashStore(PreviewDatabase database)
         var heads=all.Where(r=>!all.Any(l=>l.OptionalId("previous_id")==r.Id("id"))).ToImmutableArray();
         if(heads.Any(r=>r.Text("disposition")!="owned_inventory"||!r.GetProperty("title_transferred").GetBoolean())||
             Rows(state,"allocations").Length!=0||Rows(state,"dispatches").Length!=0)throw Invalid();
-        var receipts=heads.Select(r=>new CrudeAcceptedReceipt(r.Id("id"),At(r,"effective_at"),new(Number(r,"quantity"),unit.Quantity),physical.Grade,physical.Location,CrudeReceiptTitle.Transferred)).ToImmutableArray();
+        var receipts=heads.Select(r=>new CrudeAcceptedReceipt(r.Id("id"),At(r,"effective_at"),new(Number(r,"quantity"),unit.Quantity),physical.Grade,physical.Location,CrudeReceiptTitle.Transferred){LateAcceptance=r.OptionalText("late_acceptance")}).ToImmutableArray();
         var determinations=Rows(state,"determinations").Select(d=>
         {
             var receipt=all.Single(r=>r.Id("id")==d.Id("receipt_id"));var price=d.GetProperty("price");
@@ -113,10 +113,11 @@ public sealed class CrudeIndexedCashStore(PreviewDatabase database)
         if(labels.Length!=1)throw Invalid();
         var physical=CrudeReceiptQuantities.Assess(inputs.Physical,inputs.Receipts,scope.At);
         var cash=CrudeIndexedCash.Reconcile(inputs.Terms,inputs.Determinations,inputs.Events,scope.At);
-        var fee=Fees(state,inputs,scope.At);
+        var fee=Fees(state,inputs,scope.At);var released=CrudeReleaseStore.Released(state,physical.Remaining.Specification);
         return new{context=scope.Context,at=scope.At,historical=!scope.Working,state=Presentation(state),
                 display=new{quantityUnit=labels[0].Text("quantity_unit"),currency=labels[0].Text("currency")},
-                physical=new{accepted=physical.Accepted.Amount.ToString(),remaining=physical.Remaining.Amount.ToString(),owned=physical.Accepted.Amount.ToString()},
+                physical=new{accepted=physical.Accepted.Amount.ToString(),released=released.Amount.ToString(),remaining=(physical.Remaining.Amount-released.Amount).ToString(),
+                    windowEnded=At(head,"delivery_to")<=scope.At,owned=physical.Accepted.Amount.ToString()},
                 cash=View(cash,inputs.Terms),fee=fee is null?null:new{invoiced=fee.Cash.Invoiced.Amount.ToString(),paid=fee.Cash.Paid.Amount.ToString(),
                     uninvoiced=fee.Cash.Uninvoiced.Amount.ToString(),invoices=fee.Invoices.Select(i=>new{i.InvoiceId,amount=i.Amount.Amount.ToString(),paid=i.Paid.Amount.ToString(),open=i.Open.Amount.ToString(),i.DueAt})}};
     }
@@ -177,7 +178,8 @@ public sealed class CrudeIndexedCashStore(PreviewDatabase database)
         if(kind=="receipt")
         {
             var prior=calculation.OptionalId("previousEventId");
-            var receipts=input.Receipts.Where(r=>r.Id!=prior).Append(new(id,at,new(Number(data,"quantity"),input.Terms.Unit.Quantity),input.Physical.Grade,input.Physical.Location,CrudeReceiptTitle.Transferred)).ToImmutableArray();
+            var receipts=input.Receipts.Where(r=>r.Id!=prior).Append(new(id,at,new(Number(data,"quantity"),input.Terms.Unit.Quantity),input.Physical.Grade,input.Physical.Location,CrudeReceiptTitle.Transferred)
+                {LateAcceptance=data.TryGetProperty("lateAcceptance",out var late)?late.GetString():null}).ToImmutableArray();
             _=CrudeReceiptQuantities.Assess(input.Physical,receipts,asOf);return;
         }
         if(kind=="determination")

@@ -1,5 +1,6 @@
 import {displayPaymentDate} from './payment-date.js';
-import type {Holding} from './desk-model.js';
+import type {CrudeHeld,Holding} from './desk-model.js';
+import {valuationReason} from './valuation-status.js';
 import type {DetailRead,TermSection} from './position-panel.js';
 import {displayExactInstant,friendly,displayName} from './market-view.js';
 import {standardTemperature} from './crude-selection.js';
@@ -14,10 +15,19 @@ export async function readCrudeView(api:Api,context:Record<string,unknown>,h:Hol
  if(String(detail.head.revision)!==h.revision||detail.head.instrument_id!==h.bindingId)throw Error('The crude position changed. Refresh the Blotter.');
  const composition=requireBoundInstrumentSides(detail.sideGroups,h.bindingId);
  return{amend:{allowed:false,reason:'Crude amendments and custody measurement conversion are not supported. Accepted certified receipts and invoice cash are separate operational facts.'},view:zone=>{
-  const terms:TermSection[]=[{title:'Physical crude trade',rows:[['Trade',h.tradeReference],['Instrument',h.instrumentReference],['Book',h.book],['Value measure','Contractual PV']]},
+  const terms:TermSection[]=[{title:'Physical crude trade',rows:[['Trade',h.tradeReference],['Instrument',h.instrumentReference],['Book',h.book],['Value measure','PV']]},...heldSections(h),
    ...crudeInstrumentSections(detail,zone)];
   return{termsLabel:'Physical overview',terms,termsContent:(host:HTMLElement)=>renderInstrumentSides(host,composition,{zone,retained:true}),history:[{title:`Revision ${h.revision}`,rows:[['Booked',displayExactInstant(h.executedAt,zone)],['Booker',h.trader??''],['Trade date',h.booking.tradeDate??'Unavailable']]}]};
  }};
+}
+
+const partNames:Record<CrudeHeld['parts'][number]['part'],string>={undelivered:'Barrels still to be delivered',accepted_cash:'Unpaid cash on accepted barrels',in_store:'Barrels in store'};
+// Every barrel counts once: still to be delivered, or accepted and then in store or sold. The backend values each part.
+function heldSections(h:Holding):TermSection[]{
+ if(!h.held)return [];
+ const amount=(quantity:string)=>`${quantity} ${h.unit}`;
+ return [{title:'Delivery progress and value',rows:[['Accepted',amount(h.held.accepted)],['Released',amount(h.held.released)],['Still to be delivered',amount(h.held.undelivered)],
+  ...h.held.parts.map(p=>[partNames[p.part],p.unavailableReason!==null?valuationReason(p.unavailableReason,'physical_crude'):`${p.presentValue} ${h.currency}`] as [string,string])]}];
 }
 
 export type CrudeInstrumentFacts={head:{revision:number;instrument_id:string;request:CrudeTerms};physical:Row;profileName:string};

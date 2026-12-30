@@ -4,8 +4,9 @@ import {displayExactInstant} from './market-view.js';
 import {displayPaymentDate,paymentDateInput} from './payment-date.js';
 import {zonedInput} from './user-time.js';
 import type {RequestCommand} from './pending-command.js';
+import {crudeOperationBase,crudeReceiptProfile,crudeRelease,crudeReleasePolicy} from './crude-operations-model.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
-const kinds=[['receipt','Accept receipt into owned inventory'],['determination','Determine provisional or final cash'],['document','Issue invoice or adjustment document'],['payment','Record external payment or refund'],['credit_application','Apply reviewed credit'],['fee_invoice','Issue fixed handling fee'],['fee_payment','Record fixed fee payment']] as const;
+const kinds=[['receipt','Accept receipt into owned inventory'],['release','Release barrels that will not be delivered'],['determination','Determine provisional or final cash'],['document','Issue invoice or adjustment document'],['payment','Record external payment or refund'],['credit_application','Apply reviewed credit'],['fee_invoice','Issue fixed handling fee'],['fee_payment','Record fixed fee payment']] as const;
 
 export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;actor:()=>string;zone:()=>string;
  context:()=>Record<string,unknown>;retained:()=>Record<string,unknown>|undefined;host:()=>HTMLElement;queue:(c:RequestCommand)=>Promise<void>;pending:()=>RequestCommand|undefined;changed:()=>void}){
@@ -15,7 +16,9 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
  <p data-message role="status"></p><div data-ledger></div><form data-command hidden><div class="schedule-fields">
  <label>Operation<select name="kind"><option value="">Choose operation</option></select></label><label>Business reference<input name="businessKey" required></label>
  <label>Effective time · <span data-zone data-user-time-zone></span><input name="effectiveAt" type="datetime-local" step="1" required></label><label>Evidence<input name="evidence" required maxlength="500"></label>
- <label data-for="receipt">Certified received volume<input name="quantity" inputmode="decimal"></label>
+ <label data-for="receipt release">Volume<input name="quantity" inputmode="decimal"></label>
+ <label data-for="receipt" data-late>Agreement to accept barrels after the delivery window<input name="lateAcceptance" maxlength="500"></label>
+ <p data-for="release" class="field-help">A release ends the obligation for barrels that never moved, agreed by both sides without compensation. Record the same business reference with a new volume to correct it, or zero to withdraw it.</p>
  <label data-for="receipt"><input name="title" type="checkbox">Title transferred to the booked legal entity at the booked custody point</label>
  <label data-for="determination fee_invoice">Accepted receipt<select name="receipt"></select></label>
  <label data-for="determination">Price stage<select name="stage"><option value="">Choose stage</option><option value="provisional">Provisional</option><option value="final">Final or correction</option></select></label>
@@ -62,7 +65,7 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
   const locked=o.busy()||!!o.pending();get('[data-zone]').textContent=o.zone();
   for(const f of root.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select'))f.disabled=locked;
   field('businessDate').disabled=locked||historical();get('[data-command]').hidden=!detail||detail.historical||!detail.state.canWrite;
-  const kind=field('kind').value;for(const section of root.querySelectorAll<HTMLElement>('[data-for]')){const show=section.dataset.for!.split(' ').includes(kind);section.hidden=!show;for(const f of section.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select')){f.disabled=locked||!show;f.required=show&&f.name!=='adjusts';}}
+  const kind=field('kind').value;for(const section of root.querySelectorAll<HTMLElement>('[data-for]')){const show=section.dataset.for!.split(' ').includes(kind)&&(!section.hasAttribute('data-late')||!!detail?.physical.windowEnded);section.hidden=!show;for(const f of section.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select')){f.disabled=locked||!show;f.required=show&&f.name!=='adjusts'&&f.name!=='lateAcceptance';}}
   for(const section of root.querySelectorAll<HTMLElement>('[data-payment]')){const show=kind==='payment'&&section.dataset.payment===field('paymentMode').value;section.hidden=!show;for(const f of section.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select')){f.disabled=locked||!show;f.required=show&&!f.hasAttribute('data-allocation');}}
   get<HTMLButtonElement>('[data-record]').disabled=locked||!reviewed;get<HTMLButtonElement>('[data-read] button').disabled=locked;
  }
@@ -78,12 +81,13 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
    if(stage==='provisional'||stage==='final'){due.set(String(detail.state.assessment[stage==='provisional'?'provisional_due_at':'final_due_at']));field('dueAt').value=entered;}
   }
   const ids=(name:string)=>[...(field(name) as HTMLSelectElement).selectedOptions].map(x=>x.value);
-  const fields:Record<string,unknown>=kind==='receipt'?{quantity:field('quantity').value,titleTransferred:(field('title') as HTMLInputElement).checked}:
+  const fields:Record<string,unknown>=kind==='receipt'?{quantity:field('quantity').value,titleTransferred:(field('title') as HTMLInputElement).checked,...(field('lateAcceptance').value.trim()?{lateAcceptance:field('lateAcceptance').value.trim()}:{})}:
    kind==='determination'?{receiptId:field('receipt').value,stage:field('stage').value,dueAt:await due.instant()}:
    kind==='document'?{determinationIds:ids('determinations'),adjusts:ids('adjusts')}:
    kind==='payment'?{amount:field('amount').value,...field('paymentMode').value==='allocated'?{allocations:[...root.querySelectorAll<HTMLInputElement>('[data-allocation]')].filter(i=>i.value!=='').map(i=>({determinationId:i.dataset.allocation!,amount:i.value}))}:{determinationId:field('obligation').value}}:
    kind==='credit_application'?{payableId:field('payable').value,receivableId:field('receivable').value,amount:field('amount').value}:
    kind==='fee_invoice'?{receiptId:field('receipt').value}:kind==='fee_payment'?{invoiceId:field('feeInvoice').value,amount:field('amount').value}:{};
+  if(kind==='release'){await reviewRelease();return;}
   const body={context:context(),tradeId:trade,expectedRevision:detail.state.head.revision,expectedVersion:detail.state.version,operationId:crypto.randomUUID(),
    businessKey:field('businessKey').value,profile:'crude_indexed_receipt_cash_v1',effectiveAt:await time.instant(),evidence:field('evidence').value,...fields};
   if(g!==generation||started!==scope()||zone!==o.zone())return;
@@ -102,7 +106,18 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
     dd.textContent=`${displayExactInstant(String(observation.observedAt),o.zone())} · ${observation.value} · source ${observation.sourceCatalogId}/${observation.observationId}${changed?` · ${rejectedPrice?'previously reviewed':'previously accepted'} ${old.value} · source ${oldCatalog}/${oldId}`:''}`;host.append(dd);}
   }
  });};
- get<HTMLButtonElement>('[data-record]').onclick=()=>void o.act(async()=>{sync();if(!reviewed)throw Error('Review the current operation first.');const body=reviewed,g=generation,started=scope(),price=reviewedPrice;try{await o.queue({path:'crude/indexed/'+field('kind').value,operationId:String(body.operationId),body});}catch(error){if(g===generation&&started===scope()&&['crude_indexed_preview_changed','crude_indexed_context'].includes((error as {code?:string}).code??'')){rejectedPrice=price;reviewed=undefined;get('[data-message]').textContent='The reviewed sources or knowledge context changed. Review again to compare the exact source revisions.';sync();o.changed();}throw error;}});
+ // A release has no price or cash to work out, so the review repeats what will be recorded.
+ async function reviewRelease(){
+  const g=generation,started=scope(),zone=o.zone(),base=crudeOperationBase(o.context(),{tradeId:trade,revision:Number(detail!.state.head.revision),version:detail!.state.version},
+   {profile:crudeReceiptProfile,businessKey:field('businessKey').value,effectiveAt:await time.instant(),evidence:field('evidence').value});
+  if(g!==generation||started!==scope()||zone!==o.zone())return;
+  reviewed={...crudeRelease(base,{quantity:field('quantity').value,policy:crudeReleasePolicy}),profile:'crude_indexed_receipt_cash_v1'};
+  const host=get('[data-preview]');host.replaceChildren();
+  for(const [name,value]of [['Review','Release barrels that will not be delivered'],['Reference',base.businessKey],['Volume',`${field('quantity').value} ${detail!.display.quantityUnit}`],['Terms','Agreed by both sides · no compensation'],['Agreement',base.evidence]]){
+   const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=name;dd.textContent=value;host.append(dt,dd);}
+  sync();o.changed();
+ }
+ get<HTMLButtonElement>('[data-record]').onclick=()=>void o.act(async()=>{sync();if(!reviewed)throw Error('Review the current operation first.');const body=reviewed,g=generation,started=scope(),price=reviewedPrice;try{await o.queue({path:field('kind').value==='release'?'crude/operations/release':'crude/indexed/'+field('kind').value,operationId:String(body.operationId),body});}catch(error){if(g===generation&&started===scope()&&['crude_indexed_preview_changed','crude_indexed_context'].includes((error as {code?:string}).code??'')){rejectedPrice=price;reviewed=undefined;get('[data-message]').textContent='The reviewed sources or knowledge context changed. Review again to compare the exact source revisions.';sync();o.changed();}throw error;}});
  return{async open(id:string,businessDate?:string){trade=id;generation++;detail=undefined;reviewed=undefined;reviewedPrice=undefined;rejectedPrice=undefined;dirty=false;root.hidden=false;o.host().append(root);get<HTMLFormElement>('[data-command]').reset();time.clear();due.clear();get('[data-preview]').replaceChildren();get('[data-ledger]').replaceChildren();field('businessDate').value=o.context().knowledgeMode==='retained'?String(o.retained()?.effectiveOn??''):businessDate??dates.get(key())??'';sync();if(field('businessDate').value)await refresh();else get('[data-message]').textContent='Choose an operating business date to read receipts and cash.';},
  reset(){generation++;readScope='';detail=undefined;reviewed=undefined;reviewedPrice=undefined;rejectedPrice=undefined;dirty=false;root.hidden=true;document.getElementById('editor-shelf')!.append(root);},sync,businessDate:()=>!root.hidden&&detail&&readScope===scope()?String(detail.context.effectiveOn):undefined,unsaved:()=>dirty||!!reviewed};
 }

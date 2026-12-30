@@ -10,7 +10,7 @@ test('crude invoice preview, choice and balances preserve payment dates across d
    const due='2027-02-05T00:00:00Z',at='2027-01-04T12:00:00Z';
    const data={tradeId:'trade',profile:'physical_crude_receipt_cash_v1',head:{revision:1,currency_code:'USD',decimal_places:2,quantity_unit:'bbl',handling_fee:'0.1'},version:1,canWrite:true,
     receipts:[{id:'receipt',business_key:'Synthetic receipt',quantity:'100',effective_at:at,disposition:'owned_inventory',evidence:'Synthetic certificate'}],allocations:[],dispatches:[],
-    invoices:[{id:'fee',business_key:'Synthetic fee',active:true,slot:2,amount:'10',currency_code:'USD',due_at:due,direction:1}],payments:[],paymentReversals:[],invoiceVoids:[],sales:[],
+    invoices:[{id:'fee',business_key:'Synthetic fee',active:true,slot:2,amount:'10',currency_code:'USD',due_at:due,direction:1}],payments:[],paymentReversals:[],invoiceVoids:[],releases:[],windowEnded:false,sales:[],
     balances:{acceptedQuantity:'100',remainingQuantity:'0',ownedInventoryQuantity:'100',ownedQuantity:'100',reservedQuantity:'0',dispatchedQuantity:'0',cash:[],
      invoices:[{invoiceId:'fee',state:'Open',amount:'10',paid:'0',open:'10',dueAt:due}]}};
    window.ui=setupCrudeOperations({api:async(path)=>{
