@@ -96,6 +96,13 @@ Statement 1 immutability, live display time-zone
 switching, read-only historical cutoff replay, and native operator visibility
 separation without `ReadParcelCosts`.
 
+The conflicting roles flow (`role-conflicts`, D651) reuses
+`tests/browser/role-conflicts-flow.mjs` from `tests/browser/administration.mjs` and
+`tests/browser/record-role-conflicts.mjs`. In Users & access it gives a new account the
+trader role, adds the market data editor role, reads what one person could then do,
+is held back without a reason, records one, finds the account in the list of accounts
+with conflicting roles, and takes the role away again.
+
 The ISO virtuals flow (`iso-virtuals`, D574) reuses
 `tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and
 `tests/browser/record-iso-virtuals.mjs`. For this flow the recorder seeds the

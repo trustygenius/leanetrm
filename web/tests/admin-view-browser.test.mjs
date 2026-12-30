@@ -14,7 +14,8 @@ const directory={members:[member],roles:[
  {code:'reserved_access',name:'Reserved access',permissions:null,assignable:true},
  {code:'empty_access',name:'Empty access',permissions:[],assignable:true},
  {code:'agent_only',name:'Agent only',permissions:['ReadTrades'],assignable:false},
-],audit:[{operationId:'synthetic-operation',at:'2026-01-02T12:00:00Z',actor:'Synthetic administrator',action:'create',before:null,after:member}],
+],conflicts:[],accountConflicts:[],
+ audit:[{operationId:'synthetic-operation',at:'2026-01-02T12:00:00Z',actor:'Synthetic administrator',action:'create',conflictReason:null,before:null,after:member}],
  kinds:[{code:'human',name:'Person',creatable:true},{code:'agent',name:'Agent',creatable:false}],canCreate:true};
 
 async function setup(evaluate,reply=directory){
@@ -143,4 +144,80 @@ test('An access review confirms exactly the accounts read, and shows what it con
  assert.equal(await evaluate("document.querySelector('#admin-review-pending').hidden"),true);
  assert.match(await evaluate("document.querySelector('#admin-review-detail tbody').textContent"),/Synthetic personsynthetic_personPersonActiveReserved access/);
  assert.equal(await evaluate("document.querySelector('#admin-review-export').hidden"),false);
+}));
+
+// Two roles that conflict, and one account that already holds both without a reason.
+const deskHolder={...member,roles:['desk','pricer']},conflict={code:'trade_price',description:'book trades and enter the prices that value them',permissions:['BookTrade','ImportObservations']};
+const conflicted={...directory,members:[deskHolder],conflicts:[conflict],accountConflicts:[{id:member.id,conflict:'trade_price',reason:null,by:null,at:null}],
+ roles:[{code:'desk',name:'Desk',permissions:['BookTrade','ReadMarketData'],assignable:true},{code:'pricer',name:'Pricer',permissions:['ImportObservations'],assignable:true},
+  {code:'reader',name:'Reader',permissions:['ReadMarketData'],assignable:true}]};
+const fields=evaluate=>evaluate(`({shown:!document.querySelector('#admin-conflict-fields').hidden,warning:document.querySelector('#admin-conflict-warning').textContent,
+ help:document.querySelector('#admin-conflict-help').textContent,required:document.querySelector('#admin-conflict-reason').required,value:document.querySelector('#admin-conflict-reason').value})`);
+const choose=(evaluate,code)=>evaluate(`document.querySelector('#admin-roles input[value=${code}]').click()`);
+
+test('Accounts lists every account with conflicting roles, and hides the list when there is none',options,()=>withBrowserPage(page,async evaluate=>{
+ await setup(evaluate,conflicted);
+ assert.equal(await evaluate("document.querySelector('#admin-conflicts-card').hidden"),false);
+ const row=()=>evaluate("[...document.querySelectorAll('#admin-conflicts tbody tr')].map(r=>[...r.cells].map(c=>c.textContent))");
+ assert.deepEqual(await row(),[['Synthetic person','Active','book trades and enter the prices that value them','No reason recorded','','']]);
+ await setup(evaluate,{...conflicted,members:[{...deskHolder,enabled:false}],accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}],
+  audit:[{...directory.audit[0],conflictReason:'Two-person desk.'}]});
+ const [[,access,,reason,by,at]]=await row();
+ assert.deepEqual([access,reason,by],['Suspended','Two-person desk.','Synthetic administrator']);assert.match(at,/2026/);
+ assert.match(await evaluate("document.querySelector('#admin-audit tbody').textContent"),/Account created · Reason for conflicting roles: Two-person desk\./);
+ await setup(evaluate);
+ assert.equal(await evaluate("document.querySelector('#admin-conflicts-card').hidden"),true);
+}));
+
+test('Choosing conflicting roles says what one person could do and asks for a reason, which is sent once',options,()=>withBrowserPage('<link rel="stylesheet" href="/app.css">'+page,async evaluate=>{
+ await setup(evaluate,conflicted);
+ assert.deepEqual(await fields(evaluate),{shown:false,warning:'',help:await evaluate("document.querySelector('#admin-conflict-help').textContent"),required:false,value:''});
+ await choose(evaluate,'desk');await choose(evaluate,'reader');
+ assert.equal((await fields(evaluate)).shown,false);
+ await choose(evaluate,'pricer');
+ const asked=await fields(evaluate);
+ assert.equal(asked.shown,true);assert.equal(asked.required,true);
+ assert.equal(asked.warning,'With these roles one person could book trades and enter the prices that value them.');
+ for(const skin of ['daybreak','energy','foundry'])for(const tone of ['light','dark']){
+  const [color,surface,width]=await evaluate(`(()=>{Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'});const n=document.querySelector('#admin-conflict-warning'),style=getComputedStyle(n);
+   return [style.getPropertyValue('--warn').trim(),style.getPropertyValue('--warn-soft').trim(),n.offsetWidth];})()`);
+  assert.ok(width>0&&contrast(color,surface)>=4.5,skin+' '+tone);
+ }
+ await evaluate("document.querySelector('#admin-name').value='Synthetic desk';document.querySelector('#admin-login').value='synthetic_desk';document.querySelector('#admin-kind').value='human';document.querySelector('#admin-form').requestSubmit();action");
+ assert.equal((await evaluate('requests')).filter(r=>r.body).length,0,'The form is not sent without the reason.');
+ await evaluate("(n=>{n.value='   ';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('#admin-conflict-reason'));document.querySelector('#admin-form').requestSubmit();action");
+ assert.equal((await evaluate('requests')).filter(r=>r.body).length,0,'Spaces are not a reason.');
+ await choose(evaluate,'pricer');
+ assert.equal((await fields(evaluate)).shown,false,'Giving up the role withdraws the question.');
+ await choose(evaluate,'pricer');
+ await evaluate("reply.members[0]={...reply.members[0]};(n=>{n.value='  Two-person desk.  ';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('#admin-conflict-reason'));document.querySelector('#admin-form').requestSubmit();action.catch(()=>{})");
+ const writes=(await evaluate('requests')).filter(r=>r.body);
+ assert.equal(writes.length,1);assert.equal(writes[0].path,'admin/create');
+ assert.equal(writes[0].body.conflictReason,'Two-person desk.');assert.deepEqual(writes[0].body.roles,['desk','pricer','reader']);
+}));
+
+test('An account that holds conflicting roles needs a reason to stay active, keeps a recorded one, and is suspended without one',options,()=>withBrowserPage(page,async evaluate=>{
+ await setup(evaluate,conflicted);
+ await evaluate("document.querySelector('#admin-members tbody button').click()");
+ assert.equal((await fields(evaluate)).required,true);
+ await evaluate("document.querySelector('#admin-enabled').click()");
+ const suspended=await fields(evaluate);
+ assert.deepEqual([suspended.shown,suspended.required],[true,false]);
+ await evaluate("document.querySelector('#admin-form').requestSubmit();action");
+ const [write]=(await evaluate('requests')).filter(r=>r.body);
+ assert.equal(write.path,'admin/update');assert.equal(write.body.enabled,false);assert.equal('conflictReason' in write.body,false);
+ await setup(evaluate,{...conflicted,accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}]});
+ await evaluate("document.querySelector('#admin-members tbody button').click()");
+ const recorded=await fields(evaluate);
+ assert.deepEqual([recorded.shown,recorded.required],[true,false]);assert.match(recorded.help,/^Recorded: Two-person desk\. Leave this empty/);
+ // Another conflict needs its own reason, and the form says that it replaces the one recorded.
+ await setup(evaluate,{...conflicted,conflicts:[conflict,{code:'trade_access',description:'book trades and change who has access',permissions:['BookTrade','ManageAccess']}],
+  roles:[...conflicted.roles,{code:'keeper',name:'Keeper',permissions:['ManageAccess'],assignable:true}],
+  accountConflicts:[{...conflicted.accountConflicts[0],reason:'Two-person desk.',by:'Synthetic administrator',at:'2026-01-02T12:00:00Z'}]});
+ await evaluate("document.querySelector('#admin-members tbody button').click()");await choose(evaluate,'keeper');
+ const wider=await fields(evaluate);
+ assert.deepEqual([wider.shown,wider.required],[true,true]);assert.match(wider.help,/^Recorded: Two-person desk\. .*replaces the one recorded\.$/);
+ // A reason typed for one account is not carried to another.
+ await evaluate("document.querySelector('#admin-conflict-reason').value='Typed for this account.';document.querySelector('#admin-new').click()");
+ assert.deepEqual([(await fields(evaluate)).shown,(await fields(evaluate)).value],[false,'']);
 }));

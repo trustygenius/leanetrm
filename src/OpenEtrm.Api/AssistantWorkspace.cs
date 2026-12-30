@@ -445,6 +445,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         if(!AssistantOperations.Permitted(operation,permissions))throw new PreviewDeniedException();
         var request=Input(input);
         if(!AssistantOperations.Permitted(operation,permissions,request.Body as JsonObject))throw new PreviewDeniedException();
+        AssistantOperations.RequireNoPersonGivenField(operation,request.Body);
         if(operation.NeedsFinancialContext)await turn.EnsureContext(ct);
         var certificate=operation.NeedsFinancialContext?await Certificate(turn,ct):null;Validate(operation,request,certificate);
         RequireFacilityContext(operation,request,certificate,true);

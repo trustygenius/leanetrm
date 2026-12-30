@@ -952,6 +952,37 @@ supported, with no intermediate stop.
   refusal also has a field `changedAt`, the time of the latest such change.
 - **Recovery.** Nothing beyond the ordinary release backup.
 
+### Roles that defeat a check need a recorded reason (D651, migration 0579)
+
+Built on branch `segregation-of-duties`, not merged. Any starting release is
+supported, with no intermediate stop.
+
+- **Migration.** `0579_conflicting_roles.sql` adds `security.duty_conflicts`, with
+  seven rows, and the empty `security.duty_exceptions`. It rewrites the installed
+  `security.apply_administration` and `security.administration_directory`, and refuses
+  to run if the text, owner, settings or privileges of either differ from release
+  0578. No account, role or grant changes. It takes the write epoch and the
+  database-wide publication lock, with a five-second lock timeout.
+- **After the upgrade.** An account that already holds conflicting roles keeps them.
+  The owner account that `tools/provision_hosted.py` creates holds six roles, among
+  them **Trader** with both market data roles and **Access administrator**, so it is
+  listed under **Accounts with conflicting roles** with no reason recorded. Record one
+  in Users & access, or move roles to another account.
+- **Prerequisite.** Apply the migration before starting this release's API: its
+  Users & access page needs the two lists the migration adds to the directory. The
+  previous release (migration 0578) runs on the migrated database, but has no field
+  for a reason. A save that needs one stores nothing, and that release answers that
+  the outcome cannot be confirmed (503). Its page then holds the request until it is
+  retried, which fails the same way, or discarded.
+- **Affected interfaces.** `POST /api/admin/create` and `POST /api/admin/update` take
+  an optional `conflictReason`: one line of up to 500 characters with at least one
+  letter or a digit 0–9. They refuse with `conflicting_roles` (422) when a reason is
+  needed, with `conflict_reason_input` (422) when it cannot be recorded as written, and
+  with `conflict_reason_unused` (422) when the roles do not conflict. `GET /api/admin`
+  also returns `conflicts` and `accountConflicts`, and `conflictReason` on each listed
+  change. A script that creates an account with conflicting roles must send a reason.
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

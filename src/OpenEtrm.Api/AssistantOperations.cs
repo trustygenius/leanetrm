@@ -210,6 +210,14 @@ internal static class AssistantOperations
         return required is not null&&permissions.Contains(required);
     }
 
+    // The reason for conflicting roles is recorded as the administrator's own words (D651), so a model is not shown the field
+    // and cannot fill it in. A proposal of such roles is refused when approved, and the person gives the reason themselves.
+    static bool PersonGiven(string field)=>string.Equals(field,nameof(AdminUpdate.ConflictReason),StringComparison.OrdinalIgnoreCase);
+    internal static void RequireNoPersonGivenField(AssistantOperation operation,JsonNode? body)
+    {
+        if(operation.Path is "admin/create" or "admin/update"&&body is JsonObject fields&&fields.Any(f=>PersonGiven(f.Key)))throw new ToolRefusal("tool_arguments_invalid");
+    }
+
     // Schemas describe the actual handler signature. They do not validate or authorize a business operation;
     // the original handler still binds the request and runs all of its ordinary managed/database checks.
     public static JsonObject Schema(MethodInfo handler)
@@ -245,6 +253,7 @@ internal static class AssistantOperations
         var properties=new JsonObject();var required=new JsonArray();
         foreach(var property in type.GetProperties().Where(p=>p.GetMethod is not null&&p.GetCustomAttribute<JsonIgnoreAttribute>() is not {Condition:JsonIgnoreCondition.Always}))
         {
+            if((type==typeof(AdminCreate)||type==typeof(AdminUpdate))&&PersonGiven(property.Name))continue;
             if(property.GetCustomAttribute<JsonRequiredAttribute>() is not null)required.Add(JsonNamingPolicy.CamelCase.ConvertName(property.Name));
             if(type==typeof(GasOperationPreviewRequest)&&property.Name==nameof(GasOperationPreviewRequest.Details)){
                 var variants=new JsonObject();foreach(var entry in GasDeliveryOperationsStore.DetailTypes)variants[entry.Key]=Describe(entry.Value,path.Add(type));

@@ -1239,7 +1239,7 @@ body.assistant-open:not(.assistant-overlay) .side-panel[data-placement=overlay]{
 #admin-new{margin-top:12px}
 .admin-roles>*:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 #dates-form>div:has(>button[type=submit]){margin:0 -20px;border-radius:0}
-#admin-form-title{margin-bottom:16px}#admin-form>#admin-name{margin-bottom:16px}
+#admin-conflict-warning{margin:0 0 12px;padding:8px 14px;background:var(--warn-soft);border:1px solid var(--warn-border);border-radius:var(--radius);color:var(--warn);overflow-wrap:anywhere}#admin-conflict-reason{width:100%}#admin-form-title{margin-bottom:16px}#admin-form>#admin-name{margin-bottom:16px}
 
 /* Curve builder as a desk (markets-desk.md, Curve builder): a header with the curve's state and actions, the saved-curve library, and the
    curve's views as tabs in a dock. Every color is a token. */

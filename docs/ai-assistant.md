@@ -1008,6 +1008,10 @@ The tool set is fixed; each tool is switched on per agent version.
   requests. Saving settings needs `ManageAssistantPrompts`; the assistant reads
   them but never proposes a change to them. Nothing is seeded: an installation
   with no settings behaves as before.
+- **Reason for conflicting roles** (D651): a proposed account change cannot carry
+  `conflictReason`. Discovery leaves the field out and a proposal that names it is
+  refused with `tool_arguments_invalid`. The administrator records it in Users &
+  access.
 
 ### 7.6 Prompt and conversation memory
 

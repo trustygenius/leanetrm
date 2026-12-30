@@ -829,9 +829,9 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
             people.call('profile', {'profile': self.profile})
             return people.call(path, *arguments, **options)
 
-    def persona(name, roles):
+    def persona(name: str, roles: list[str], **fields: str) -> Person:
         people.call('profile', {'profile': 'admin'})
-        people.call('admin/create', {'operationId': str(uuid4()), 'login': login(name), 'name': f'Synthetic turn {name}', 'kind': 'human', 'roles': roles})
+        people.call('admin/create', {'operationId': str(uuid4()), 'login': login(name), 'name': f'Synthetic turn {name}', 'kind': 'human', 'roles': roles, **fields})
         return Person(login(name))
     admin, trader, risk = (client(profile) for profile in ('admin', 'trader', 'risk'))
     analyst, curator = persona('analyst', ['risk_analyst']), persona('curator', ['market_data_editor', 'access_administrator'])
@@ -1433,7 +1433,7 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
 
     # A draft turn runs while its owner manages agents, and a later save never fails it; nor does a later Publish fail a
     # published version's turn.
-    manager = persona('manager', ['trader', 'access_administrator'])
+    manager = persona('manager', ['trader', 'access_administrator'], conflictReason='Synthetic one-person check')
     manager.call(f'{GRANTS}/grant', {'operationId': str(uuid4()), 'agentId': guide['id'], 'version': 2})
     drafted = Turn()
     started = ran(drafted, login('manager'), version=2)

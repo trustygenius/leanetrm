@@ -38,11 +38,11 @@ RUNTIME = "openetrm_runtime"
 SHARED_TABLES = {"lifecycle.action_kinds"}
 # Reads the caller's own bound request context, which its text filters on.
 OWNER_VIEWS = {"security.operation_read_inputs"}
-# The part of each result that lists installation-wide roles or vendor mappings.
+# The parts of each result that list installation-wide roles, conflicting permissions or vendor mappings.
 SHARED_LISTS = {
-    "assistant.agent_directory": "roles",
-    "assistant.provider_directory": "mappings",
-    "security.administration_directory": "roles",
+    "assistant.agent_directory": ("roles",),
+    "assistant.provider_directory": ("mappings",),
+    "security.administration_directory": ("roles", "conflicts"),
 }
 # Security-owner routines an application role can call that check no caller scope.
 UNSCOPED_ROUTINES = {
@@ -520,8 +520,8 @@ def report(cluster: Cluster, database: str, tenant: Tenant, other: Tenant) -> No
         label + f"may add its own row in {inserts} tables", inserts >= MINIMUM_INSERTS
     )
     shared = " ".join(
-        f"WHEN '{name}' THEN (raw::jsonb-'{part}')::text"
-        for name, part in SHARED_LISTS.items()
+        f"WHEN '{name}' THEN (raw::jsonb-ARRAY{list(parts)})::text"
+        for name, parts in SHARED_LISTS.items()
     )
     returned = names(
         "SELECT DISTINCT name FROM probe.routines WHERE ids IN('own','unknown') "
