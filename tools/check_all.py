@@ -247,6 +247,7 @@ CHECK_PROJECTS = (
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-topology",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--perspectives",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--trade-changes",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--document-scanner",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--office-files",)),
     (
@@ -577,6 +578,11 @@ def run_checks(
     )
     check('owned automation database',[sys.executable,'tools/check_automation.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet)], suite='database')
     check('owned operating settings database',[sys.executable,'tools/check_operating_settings.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        'changes to booked trades that a second person approves',
+        [sys.executable, 'tools/check_trade_changes.py', '--pg-bin', str(pg_bin)],
+        suite='database',
+    )
     check('owned issue report database',[sys.executable,'tools/check_issue_reports.py','--pg-bin',str(pg_bin)], suite='database')
     check(
         "populated parcel cost-scope upgrade",
@@ -1091,6 +1097,17 @@ def run_checks(
         suite="physical",
     )
     preview_check('installed role access to REC inventory and owned gas',[*preview,'--inventory-access-check'],suite='physical')
+    preview_check(
+        "trade changes a second person approves",
+        [
+            *preview,
+            "--trade-changes-check",
+            "--browser-check",
+            "--browser",
+            str(browser),
+        ],
+        suite="trading",
+    )
     preview_check('integrated live calculation and browser',[*preview,'--live-calculation-check','--browser-check','--browser',str(browser)])
     preview_check('private inactive reference intake',[*preview,'--reference-import-check'], suite='reference')
     preview_check('standard preview and browser', [*preview, '--browser-check', '--browser', str(browser)], suite='standard')

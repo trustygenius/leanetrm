@@ -12,7 +12,11 @@ public sealed record FuturesEditorRequest(FuturesReadRequest Context,Guid TradeI
 public sealed record FuturesAmendRequest(Guid OperationId,Guid SnapshotId,Guid TradeId,int ExpectedRevision,Guid BookId,string? Curve,Guid ContractId,
     string? Lots,string? ExecutionPrice,string? ExecutedAt,string? EffectiveAt,string? Reason,string? Convention,string? AmendmentConvention,string? KnowledgeMode,Guid? TraderId=null,int? TraderRevision=null,string? Memo=null,string? TradeDate=null,Guid? LegalEntityId=null,int? LegalEntityRevision=null,Guid? CounterpartyId=null,int? CounterpartyRevision=null,
     Guid? ClearingBrokerId=null,int? ClearingBrokerRevision=null,Guid? ExecutingBrokerId=null,int? ExecutingBrokerRevision=null,string? PositionEffect=null,
-    [property:System.Text.Json.Serialization.JsonRequired] Guid DefinitionRevisionId=default);
+    [property:System.Text.Json.Serialization.JsonRequired] Guid DefinitionRevisionId=default):ITradeChangeRequest
+{
+    Guid? ITradeChangeRequest.ChangeOperation=>OperationId;
+    Guid ITradeChangeRequest.ChangeSnapshot=>SnapshotId;
+}
 
 public sealed partial class FuturesStore
 {

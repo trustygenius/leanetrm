@@ -598,6 +598,10 @@ one person act on both sides of a check, unless a reason is recorded, with migra
 0579. [D652](decisions.md#d652--another-administrator-records-the-reason-for-an-administrators-own-account)
 (branch `separate-exception-recorder`, not merged) adds that another administrator
 records the reason for an administrator's own account, with migration 0580.
+[D654](decisions.md#d654--a-second-person-approves-changes-to-booked-trades) (branch
+`second-approvals`, not merged) lets a workspace require that a second person approves
+a change to a booked trade, with migrations 0581 to 0583. Open after it: approval of new
+bookings, and telling the approver that a change waits.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

@@ -105,8 +105,10 @@ public sealed record PpaWriteRequest([property:JsonRequired]Guid OperationId,
     [property:JsonRequired]string Reason,
     [property:JsonRequired]string Memo,
     [property:JsonRequired]PpaBookingInput? Booking,
-    [property:JsonRequired]PpaTermsInput? Terms)
+    [property:JsonRequired]PpaTermsInput? Terms):ITradeChangeRequest
 {
+    Guid? ITradeChangeRequest.ChangeOperation=>OperationId;
+    Guid ITradeChangeRequest.ChangeSnapshot=>SnapshotId;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Admission { get; init; }
 }

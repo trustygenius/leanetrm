@@ -311,6 +311,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             if(invocation is not null)await invocation.Capture(connection,ct);
             var replay=invocation is null?(false,default(T)):(await invocation.Replay<T>(connection,ct));
             var result = replay.Item1?replay.Item2!:await operation(connection, ct);
+            await TradeChanges.TakeBack(connection,Manifest.CatalogId,ct);
             if(invocation is not null&&!replay.Item1)await invocation.Keep(connection,result,ct);
             if(invocation is not null)await invocation.Capture(connection,ct);
             await Hold(connection,permission,ct);

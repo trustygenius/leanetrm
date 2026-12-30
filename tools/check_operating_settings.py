@@ -41,9 +41,10 @@ def run_checks(query, manifest):
     query(f"SELECT security.initialize_operating_policies('{tenant}','{workspace}');")
     directory = json.loads(call('admin', "SELECT security.operating_policy_directory()::text"))
     policies = {p['kind']: p for p in directory['policies']}
-    assert set(policies) == {'assistant', 'access'}
+    assert set(policies) == {'assistant', 'access', 'trade_changes'}
     assert policies['assistant']['current']['values']['workspaceTurns'] == 4
     assert policies['access']['current']['values']['sessionMinutes'] == 30
+    assert policies['trade_changes']['current']['values'] == {'secondPerson': 0, 'freeHours': 0}
     original = policies['assistant']['current']
     operation = str(uuid4())
     changed = {**original['values'], 'workspaceTurns': 2}
@@ -239,7 +240,7 @@ def run_checks(query, manifest):
           f"INSERT INTO security.workspace_memberships VALUES('{tenant}','{workspace}','{access_only}','synthetic_access_only','Synthetic access-only human',true,1);"
           f"INSERT INTO security.role_grants VALUES('{uuid4()}','{access_only}','{role}','{tenant}','{workspace}',clock_timestamp()-interval '1 hour',clock_timestamp()+interval '1 hour',false);")
     only=json.loads(call('synthetic_access_only','SELECT security.operating_policy_directory()::text'))
-    assert [p['kind'] for p in only['policies']]==['access']
+    assert {p['kind'] for p in only['policies']}=={'access','trade_changes'}
     refused(lambda:save(op=str(uuid4()),expected=saved['version'],profile='synthetic_access_only'),'42501')
     own=json.loads(call('synthetic_access_only',"SELECT presentation.user_preferences('api')::text"))
     personal=json.loads(call('synthetic_access_only',f"SELECT presentation.save_user_preferences('api','{uuid4()}',0,'{json.dumps(preferences)}'::jsonb,'{own['ownerId']}')::text"))

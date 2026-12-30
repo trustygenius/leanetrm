@@ -461,8 +461,8 @@ internal static class PowerRoutes
             }, c.RequestAborted);
         });
         api.MapPost("/ppa/book", (HttpContext c, PpaWriteRequest body) => SavePpa(c, body, "booked"));
-        api.MapPost("/ppa/amend", (HttpContext c, PpaWriteRequest body) => SavePpa(c, body, "amended"));
-        api.MapPost("/ppa/terminate", (HttpContext c, PpaWriteRequest body) => SavePpa(c, body, "terminated"));
+        api.MapPost("/ppa/amend", (HttpContext c, PpaWriteRequest body) => SavePpa(c, body, "amended")).WithMetadata(new SavesTradeChange());
+        api.MapPost("/ppa/terminate", (HttpContext c, PpaWriteRequest body) => SavePpa(c, body, "terminated")).WithMetadata(new SavesTradeChange());
         api.MapPost("/ppa/status", (HttpContext c, PpaStatusRequest body) => PpaOperation(c, null, "ReadTrades", (connection, frame, ct) => ppaStore.Status(connection, body.OperationId, ct), async (connection, frame, ct) => { await ppaStore.Status(connection, body.OperationId, ct); }));
         api.MapPost("/ppa/editor", (HttpContext c, PpaEditorRequest body) => PpaOperation(c, body.SnapshotId, "ReadTrades", (connection, frame, ct) => ppaStore.Editor(connection, frame!, body, ct), (connection, frame, ct) => ppaStore.RecheckScope(connection, frame!, body.KnownAt, "trades", [body.TradeId], ppaStore.ReferenceFor(frame!), ct)));
         api.MapPost("/ppa/legs", (HttpContext c, PpaLegsRequest body) => PpaOperation(c, body.SnapshotId, "ReadTrades", (connection, frame, ct) => ppaStore.Legs(connection, frame!, body, ct), (connection, frame, ct) => ppaStore.RecheckScope(connection, frame!, body.KnownAt, "trades", [body.TradeId], ppaStore.ReferenceFor(frame!), ct)));

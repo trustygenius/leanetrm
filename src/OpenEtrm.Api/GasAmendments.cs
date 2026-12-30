@@ -12,7 +12,11 @@ namespace OpenEtrm.Api;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TicketAmendRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]TicketDraft Draft,
  [property:JsonRequired]Guid TradeId,[property:JsonRequired]Guid BindingId,[property:JsonRequired]int ExpectedRevision,[property:JsonRequired]Guid DefinitionRevisionId,
- [property:JsonRequired]string Reason,[property:JsonRequired]string Policy,Guid? OperationId=null,string? EffectiveDay=null,TicketSwingSplit? SwingSplit=null);
+ [property:JsonRequired]string Reason,[property:JsonRequired]string Policy,Guid? OperationId=null,string? EffectiveDay=null,TicketSwingSplit? SwingSplit=null):ITradeChangeRequest
+{
+    Guid? ITradeChangeRequest.ChangeOperation=>OperationId;
+    Guid ITradeChangeRequest.ChangeSnapshot=>Context.SnapshotId;
+}
 
 // The limits each binding states for its own days of the swing period an effective day cuts (D503), as the person entered
 // them: the kept binding's from the period's first day, and the successor's for its first period. Shared chooses instead to

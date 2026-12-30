@@ -179,6 +179,7 @@ def run_checks(url,query,manifest,run_worker):
     check_hidden_head_elsewhere(c,query,manifest,shared,trade,successor['instrumentId'])
     check_restrictions(c,query,manifest,terms,context)
     check_concurrency(url,c,terms,context)
+    check_second_person(url,c,query,terms,context)
     print('PASS gas amendment: multi-month correction, immutable original facts, historical head, exact retry/status after successor, unchanged publication, owned occurrences, denied latest binding and generic risk/worker parity',flush=True)
     return {**successor,'tradeReference':c.call('trading/position',selected)['holding']['tradeReference']}
 
@@ -257,6 +258,50 @@ def check_restrictions(c,query,manifest,terms,context):
     finally:
         query("DELETE FROM security.role_permissions WHERE permission IN('ReadFacilityQuantities','RecordFacilityQuantities') AND role_id=(SELECT id FROM security.roles WHERE code='trader');")
     print('PASS gas amendment refusals: started delivery and later operational facts refuse the whole replacement; facility origin and target trades refuse it too and are offered an amendment from a later day',flush=True)
+
+
+def check_second_person(url: str, c: PreviewClient, query: Callable[[str], str], terms: dict, context: dict) -> None:
+    """Hold a gas change for a second person while the workspace asks for one (D654)."""
+    from check_trade_changes_api import approving
+
+    saved = c.call("gas/composition/book", {**terms, "operationId": str(uuid4())})
+    opened = {
+        "context": context,
+        "tradeId": saved["tradeId"],
+        "bindingId": saved["instrumentId"],
+    }
+    draft = deepcopy(c.call("tickets/trade", {**opened, "revision": 1})["draft"])
+    next(s for s in draft["sides"] if s["code"] == "payment")["values"]["cash_price"] = (
+        "3.3"
+    )
+    change = {
+        **opened,
+        "draft": draft,
+        "expectedRevision": 1,
+        "definitionRevisionId": terms["definitionRevisionId"],
+        "reason": "Synthetic price correction",
+        "policy": "future_gas_composition_replace_v1",
+        "operationId": str(uuid4()),
+    }
+    with approving(url) as approvals:
+        approvals.carry(
+            c,
+            "tickets/amend",
+            change,
+            lambda: int(
+                query(
+                    f"SELECT count(*) FROM trading.gas_trade_revisions WHERE trade_id='{saved['tradeId']}';"
+                )
+            ),
+        )
+        listed = approvals.listed(approvals.approver, change["operationId"])
+        assert [(v["from"], v["to"]) for v in listed["changes"]["values"]] == [
+            ("3", "3.3")
+        ], listed["changes"]
+    print(
+        "PASS gas amendment: a change waits for a second person where the workspace asks for one, and is saved once",
+        flush=True,
+    )
 
 
 def check_concurrency(url,c,terms,context):

@@ -68,7 +68,11 @@ public sealed record AmendExchangeExecutionRequest(
     [property: JsonRequired] string CurveCode,
     [property: JsonRequired] Guid ContractId,
     [property: JsonRequired] string Reason,
-    string? Memo);
+    string? Memo):ITradeChangeRequest
+{
+    Guid? ITradeChangeRequest.ChangeOperation=>RequestId;
+    Guid ITradeChangeRequest.ChangeSnapshot=>SnapshotId;
+}
 
 public sealed record ExchangeAccountMappingView(
     Guid Id,

@@ -13,6 +13,7 @@ if(args is ["--display-amounts"]){var json=new JsonSerializerOptions(JsonSeriali
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--product-modules"]){ProductModuleRegistryChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
+if(args is ["--trade-changes"]){await TradeChangeChecks.Run();return;}
 if(args is ["--assistant-panels"]){AssistantPanelScopeChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}

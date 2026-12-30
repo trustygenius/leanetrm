@@ -132,6 +132,6 @@ public static class ExchangeIntakeRoutes
                     context.Items["exchange_intake_attempted"] = true;
                     var replayed = await new ExchangeIntakeStore(database, futuresStore, syntheticImportEnabled).ReplayExecutionAmendment(connection, request, ct);
                     return replayed is { } hit ? Results.Ok(hit) : null;
-                }));
+                })).WithMetadata(new SavesTradeChange());
     }
 }

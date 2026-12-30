@@ -4,6 +4,7 @@ import type {TicketStatus} from './deal-ticket.js';
 import type {ExerciseGroup,ImbalanceReportRow,TicketScheduleEntry,ScheduleView,TicketLink,TicketPreview,TicketSummary} from './ticket-types.js';
 import {requireInstrumentSideGroups,type InstrumentSideGroup} from './instrument-sides.js';
 import {requireSideGroupMappings,type TicketFieldGroup} from './ticket-field-groups.js';
+import {sentCode} from './trade-requests.js';
 
 // What a preview answer makes of the ticket's schedule panel (docs/deal-ticket.md, Live preview): the schedule it draws, or the last good
 // one kept, marked stale, with the refusal's reason on the field it names.
@@ -12,6 +13,8 @@ export type SchedulePanel={swingContract?:SwingContract;swingRights?:SwingReport
 
 /** Why an attempt was refused or failed, in the words it gives. */
 export const reasonOf=(error:unknown)=>error instanceof Error?error.message:String(error);
+/** What a ticket says of a request that did not return a saved trade; `kept` while its outcome is not known. */
+export const bookingNote=(error:unknown,kept:boolean):string=>(error as {code?:string}|null)?.code===sentCode?reasonOf(error):kept?`The booking is not confirmed: ${reasonOf(error)}`:`Booking refused: ${reasonOf(error)}`;
 
 /** The field a refusal names, keyed as the ticket keys fields ("<side code>.<field id>", or the field id on the trade), or null. */
 export function refusedField(error:unknown):string|null{

@@ -127,6 +127,11 @@ def main():
     parser.add_argument('--gas-billing-check',action='store_true',help='Qualify final daily gas cash and retained corrections')
     parser.add_argument('--settlement-statements-check',action='store_true',help='Qualify settlement terms and counterparty statements over issued gas bills')
     parser.add_argument('--document-register-check',action='store_true',help='Qualify the document routes and the scan gate with the scanner stand-in')
+    parser.add_argument(
+        '--trade-changes-check',
+        action='store_true',
+        help='Qualify changes to booked trades that a second person approves',
+    )
     parser.add_argument('--gas-billing-benchmark',action='store_true',help='Measure 7,440 synthetic billing candidates and a separate four-child execution sample')
     parser.add_argument('--curve-marks-check',action='store_true',help='Qualify atomic curve mark batches and certified market history')
     parser.add_argument('--gas-swing-workload-check',action='store_true',help='Measure the marked seasonal and annual swing through booking and leased risk jobs')
@@ -1761,6 +1766,31 @@ def main():
                     for suite in ('--structured-power','--structured-trading'):
                         browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),suite],cwd=ROOT,env=env,start_new_session=True)
                         if browser_process.wait(timeout=300):raise RuntimeError('Owned structured power browser checks failed: '+suite)
+            elif args.trade_changes_check:
+                from check_trade_changes_api import run_checks as check_trade_changes
+
+                check_trade_changes(url, query)
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {"suite": "business_browser_v1", "url": url, "runId": run_id}
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--trade-changes",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=300):
+                        raise RuntimeError("Owned trade change browser checks failed.")
             elif args.inventory_access_check:
                 from check_inventory_access_http import run_checks as check_inventory_access
                 check_inventory_access(url,query,manifest)

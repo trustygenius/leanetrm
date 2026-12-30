@@ -1,3 +1,5 @@
+import {askForApproval} from './trade-changes.js';
+import {sentCode} from './trade-requests.js';
 import './appearance.js';
 import {hostProductModules} from './host-modules.js';
 import {attachReadReferences,readReferenceHeaders,retainedKnowledge} from './read-references.js';
@@ -50,15 +52,18 @@ const can=(permission:string)=>permissions.includes(permission);
 const knowledge=()=>navigation?.live?'live' as const:applied?.knowledgeMode==='retained'?'historical' as const:'working' as const;
 function notice(message:string){const shown=$('notice');text('notice',withNotice(shown.hidden?'':shown.textContent??'',publicText(message)));shown.hidden=false;}
 function noticeCleared(){$('notice').hidden=true;}
-function failed(error:unknown){text('error',error instanceof Error?error.message:'Something went wrong in this window.');$('error').hidden=false;text('status','Please check the message above.');}
+function failed(error:unknown){if((error as {code?:string}).code===sentCode){notice((error as Error).message);text('status','The trade has not changed.');return;}text('error',error instanceof Error?error.message:'Something went wrong in this window.');$('error').hidden=false;text('status','Please check the message above.');}
 
-async function responseFor(path:string,body?:unknown,signal?:AbortSignal):Promise<Response>{
+async function responseFor(path:string,body?:unknown,signal?:AbortSignal,approval?:Readonly<Record<string,string>>):Promise<Response>{
   let response:Response;
-  try{response=await fetch(apiRoot+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{...readReferenceHeaders(body),'X-OpenETRM-View':workspaceView(true),...(body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':csrf})},
+  try{response=await fetch(apiRoot+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{...readReferenceHeaders(body),'X-OpenETRM-View':workspaceView(true),...(body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':csrf}),...approval},
     body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(deadlines.milliseconds(path))]):AbortSignal.timeout(deadlines.milliseconds(path))});}
   catch{throw Object.assign(Error(body!==undefined?'We could not confirm the result. Check the Blotter before trying again.':'This window could not connect.'),{code:'response_unknown'});}
   if(response.status===401){end('Signed out · sign in again in the main window');throw Object.assign(Error('Sign in to continue.'),{code:'sign_in_required'});}
-  if(!response.ok)throw await apiRefusal(path,response,hosted);
+  if(!response.ok){
+    const error=await apiRefusal(path,response,hosted);if(approval)throw error;
+    return askForApproval(error,headers=>responseFor(path,body,signal,headers));
+  }
   return response;
 }
 async function transport<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{

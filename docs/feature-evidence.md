@@ -105,6 +105,14 @@ with conflicting roles, and takes the role away again. It then makes that accoun
 administrator and shows that the administrator signed in is not asked for a reason for
 their own account, and that saving it without one is refused (D652).
 
+The trade changes flow (`trade-changes`, D654) reuses
+`tests/browser/trade-changes-flow.mjs` from `tests/browser/run.mjs` with
+`--trade-changes` and from `tests/browser/record-trade-changes.mjs`. In Users & access
+it gives a new account the approver role and turns the rule on. A trader books a
+future, which needs no approval, changes its lots and sends the change; the trade stays
+as it was and the trader cannot approve it. The approver reads the lots now and after the
+change and approves it, the trader applies it once, and the rule is turned off.
+
 The ISO virtuals flow (`iso-virtuals`, D574) reuses
 `tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and
 `tests/browser/record-iso-virtuals.mjs`. For this flow the recorder seeds the

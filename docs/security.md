@@ -350,6 +350,15 @@ P&L and risk operations have current permission checks; full settlement PV and
 financial approval workflows remain work. Storage sealing is not financial approval
 or publication. Maker/checker approval rules remain part of those future commands.
 
+A workspace can require that another person approves a change to a booked trade
+([D654](decisions.md#d654--a-second-person-approves-changes-to-booked-trades), migrations
+0581 to 0583; [guide](trade-changes.md)). The database refuses the later version of a trade at
+commit unless an active holder of `ApproveTradeChanges`, other than its sender,
+approved that exact request on that exact version of that trade within three days. Services and
+agents can neither ask nor approve. The runtime login reaches the proposals and
+decisions only through functions. The rule is off until an access administrator turns
+it on, and does not cover new bookings.
+
 Users & access refuses to save an active account whose roles together defeat a check,
 such as booking trades and entering the prices that value them, unless a reason is
 recorded for it ([D651](decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason),

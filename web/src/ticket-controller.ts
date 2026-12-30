@@ -9,7 +9,7 @@ import {renderTicket,type TicketEntry,type TicketEvents,type TicketView} from '.
 import {quantityRecord,quantityRecordChoices,quantityRecordFields,recordedBy,type GasQuantityReceipt,type GasQuantityView} from './gas-daily-quantities.js';
 import {actorTransport,PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {fieldVisible,acceptOffer,acceptPreview,addSide,applyLookup,draftOf,dropLookup,termFieldVisible,newTicket,nextPreview,removeSide,resolveChoice,setValue,setCalendarPolicy,ticketOf,type FieldValue,type TicketState,type TicketSide} from './ticket-model.js';
-import {previewed,reasonOf,type SchedulePanel} from './ticket-preview.js';
+import {bookingNote,previewed,reasonOf,type SchedulePanel} from './ticket-preview.js';
 import {retainedDays} from './gas-retained-days.js';
 import {renderSwingSplit,suggestedEntry,swingSplitTerms,type SwingSplitEntry,type SwingSplitRead} from './gas-swing-split.js';
 import type {GasMeasures} from './lifecycle-text.js';
@@ -31,7 +31,7 @@ export type TicketHandle={unsaved():boolean;pending():boolean;reviewed?():{draft
 const settleMs=300;
 const keyOf=(side:string|null,field:string)=>side===null?field:`${side}.${field}`;
 // A booking refused with one of these codes wrote nothing; any other failure leaves its outcome unknown.
-export const definiteTicketRefusal=(code:string|undefined)=>isCalendarAuthoringRefusal(code)||!!code&&(code.startsWith('gas_')||code.startsWith('ticket_')||['swing_right','swing_model_scope','swing_numerical_scope','swing_feasibility','swing_determination','swing_conflict','access_denied','historical_read_only','numeric_format','request_format','swap_context','trade_party'].includes(code));
+export const definiteTicketRefusal=(code:string|undefined)=>isCalendarAuthoringRefusal(code)||!!code&&(code.startsWith('gas_')||code.startsWith('ticket_')||code.startsWith('trade_change_')||['swing_right','swing_model_scope','swing_numerical_scope','swing_feasibility','swing_determination','swing_conflict','access_denied','historical_read_only','numeric_format','request_format','swap_context','trade_party'].includes(code));
 
 // A booking request outlives the ticket that sent it, per product and person, until its outcome is known.
 const transports=new Map<string,ReturnType<typeof actorTransport<RequestCommand>>>();
@@ -575,7 +575,7 @@ export function setupTicket(host:HTMLElement,o:TicketOptions):TicketHandle{
   try{const r=await o.api<TicketReceipt>(command.path,{...command.body,operationId:command.operationId});sending=false;receipt(command,r);}
   catch(error){
    sending=false;if(!current())return;pending.failed((error as {code?:string}).code,uncertain);retain();
-   say(pending.command?`The booking is not confirmed: ${reasonOf(error)}`:`Booking refused: ${reasonOf(error)}`);
+   say(bookingNote(error,!!pending.command));
   }
  }
  async function check(){

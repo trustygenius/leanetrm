@@ -36,7 +36,7 @@ export function inspectionRows(rows:InspectionRow[],zone:string,label:(reference
 // A reviewed body is copied once. An uncertain write cannot be changed or silently replaced.
 type CommandStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 export class ReviewedPpaCommand{
- private readonly pending=new PendingCommand(code=>!!code&&(code.startsWith('ppa_')||['access_denied','request_too_large','trade_party'].includes(code)));
+ private readonly pending=new PendingCommand(code=>!!code&&(code.startsWith('ppa_')||code.startsWith('trade_change_')||['access_denied','request_too_large','trade_party'].includes(code)));
  constructor(private readonly storage?:CommandStorage,private readonly key=''){
   try{const saved=JSON.parse(storage?.getItem(key)??'null');if(saved&&['ppa/book','ppa/amend','ppa/terminate'].includes(saved.path)&&typeof saved.operationId==='string'&&saved.body&&typeof saved.body==='object'&&!Array.isArray(saved.body))this.pending.command={...saved,uncertain:true};}catch{/* Browser drafts never grant authority. */}
  }

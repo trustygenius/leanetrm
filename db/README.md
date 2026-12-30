@@ -24,8 +24,21 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (580 contiguous migrations on this branch):
+Recent schema groups and their contracts (583 contiguous migrations on this branch):
 
+- [0583](migrations/0583_gas_change_approval.sql) and
+  [0582](migrations/0582_power_purchase_change_approval.sql) have physical gas trades
+  and power purchases join the rule of 0581: each adds the function that reads its own
+  trade versions and the constraint on its own table (D654, `-- module: gas` and
+  `-- module: power`).
+- [0581](migrations/0581_trade_change_approval.sql) lets a workspace require that a
+  second person approves a change to a booked trade. It adds the operating policy
+  `trade_changes`, off in every workspace, `security.trade_change_proposals` and
+  `security.trade_change_decisions`, the permission `ApproveTradeChanges` with its
+  opt-in role, `security.trade_version_readers`, where each kind of trade names the
+  function that reads its versions, and a deferred constraint on the versions of
+  futures and swaps. It rewrites the four operating policy functions, only from their
+  earlier text, and changes no trade, account or grant (D654, `-- module: core`).
 - [0580](migrations/0580_own_conflict_reason.sql) refuses an administrator's reason for
   their own conflicting roles while another person administers the workspace. It
   replaces `security.settle_duty_exceptions`, `security.account_conflicts` and

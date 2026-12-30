@@ -71,6 +71,7 @@ const pageTitles:Record<string,string>={
   'configuration':'Contract pricing',
   'parties':'Entities & counterparties',
   'document-register':'Document register',
+  'trade-changes':'Trade changes',
   'end-of-day':'End of day',
   'jobs':'Jobs',
   'power':'Power TOUs',

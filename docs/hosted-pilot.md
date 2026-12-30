@@ -1009,6 +1009,32 @@ no other stop.
   and otherwise null, and `own` on each entry of `accountConflicts`.
 - **Recovery.** Nothing beyond the ordinary release backup.
 
+### A second person approves changes to booked trades (D654, migrations 0581 to 0583)
+
+Built on branch `second-approvals`, not merged. It needs migration 0580 and no other
+stop.
+
+- **Migrations.** `0581_trade_change_approval.sql` adds three tables, the permission
+  `ApproveTradeChanges`, the role **Trade change approver** and a deferred constraint
+  on the versions of futures and swaps. It rewrites the four operating policy
+  functions and refuses to run if the text or owner of any differs from the one it was
+  written against. `0582_power_purchase_change_approval.sql` and
+  `0583_gas_change_approval.sql` add the same constraint to power purchases and gas
+  trades. No trade, account or grant changes. Apply all three together: until 0583 is
+  in, the rule would not cover gas.
+- **After the upgrade.** The rule is off. To use it, give another person the role
+  first, then turn it on under Users & access ([guide](trade-changes.md)).
+- **Prerequisite.** Apply the migrations before starting this release's API, which
+  reads the new functions. An earlier API runs on the migrated database while the rule
+  is off. With it on, that API reports a change that needs approval as a failure, and
+  nothing is stored.
+- **Affected interfaces.** `GET /api/settings/operating-policies` returns the policy
+  `trade_changes` to an access administrator. New: `GET /api/trade-changes`,
+  `POST /api/trade-changes/decide` and the request header `X-OpenETRM-Trade-Change` on
+  the routes that change a trade, which then refuse with `trade_change_needs_approval`
+  (409).
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

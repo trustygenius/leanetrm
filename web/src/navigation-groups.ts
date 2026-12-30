@@ -21,7 +21,7 @@ export const schedulingDesks:readonly Desk[]=[
 ];
 const baseNavigationGroups:readonly NavigationGroup[]=[
  {id:'overview',label:'Overview',pages:['dashboard']},
- {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','document-register','physical-power'],opened:['gas','crude']},
+ {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','trade-changes','document-register','physical-power'],opened:['gas','crude']},
  {id:'markets',label:'Markets',pages:['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']},
  {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']},
  {id:'scheduling',label:'Scheduling',pages:['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']},
@@ -61,6 +61,8 @@ export function pageAvailable(page:string,permissions:string[]):boolean{
   case 'parties':return has('ReadMarketData','ReadTradeParties');
   // Each kind of filed document has its own reader permission; the page opens for a holder of any of them.
   case 'document-register':return has('ReadMarketData','ReadTrades','ReadTradeParties')&&['ReadAgreementDocuments','ReadTermSheets','ReadConfirmationDocuments'].some(p=>has(p));
+  // Those who change trades and those who approve it. The changes name a trade's parties.
+  case 'trade-changes':return has('ReadMarketData','ReadTrades','ReadTradeParties')&&['AmendTrade','ApproveTradeChanges'].some(p=>has(p));
   case 'risk':case 'risk-pnl':case 'risk-scenarios':case 'risk-var':case 'margin':case 'risk-runs':return has('ReadMarketData','ReadTrades','RunScenario');
   // Statements and counterparty documents read trades and their parties under the statements' own permission (D515, D523).
   case 'settlement-statements':case 'settlement-documents':return has('ReadMarketData','ReadTrades','ReadTradeParties','ReadSettlementStatements');

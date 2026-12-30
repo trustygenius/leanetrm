@@ -16,6 +16,7 @@ TRADE_READERS = (
     "credit_officer",
     "trade_confirmations",
     "trade_supervisor",
+    "trade_change_approver",
     "parcel_cost_operator",
     "parcel_cost_recorder",
     "accounting_policy_editor",

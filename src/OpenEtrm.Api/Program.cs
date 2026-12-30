@@ -105,6 +105,8 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="42501" && p.MessageText.StartsWith("commission_",StringComparison.Ordinal)=>(403,p.MessageText,"Your current authority does not allow this commission operation."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("commission_",StringComparison.Ordinal)
         =>(p.MessageText is "commission_stale" or "commission_request_conflict"?409:422,p.MessageText,CommissionSchedule.Error(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && TradeChanges.Owns(p.MessageText)
+        =>(TradeChanges.Conflict(p.MessageText)?409:422,p.MessageText,TradeChanges.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && SettlementStatementStore.Owns(p.MessageText)
         =>(SettlementStatementStore.Conflict(p.MessageText)?409:422,p.MessageText,SettlementStatementStore.Refusal(p.MessageText)),
     MarketDataException m when SettlementStatementStore.Conflict(m.Code)=>(409,m.Code,m.Message),
@@ -746,6 +748,7 @@ if(exchangeDatabase is not null)MapPreview(app.MapGroup("/examples/exchange/api"
 app.MapGet("/api/examples",()=>new[]{new {id="baseline",name=hosted is null?"Original synthetic example":"Private pilot workspace",url="/"},new {id="exchange",name="CME & ICE futures · synthetic prices",url="/?example=exchange"}}.Where(e=>e.id=="baseline"||exchangeDatabase is not null));
 void MapPreview(RouteGroupBuilder api,PreviewDatabase database,string cookieName,string turnScope,CalculationChanges changes)
 {
+var scopeRoot=turnScope=="exchange"?"/examples/exchange/api":"/api";
 var sessions=new PageSessionRegistry(processLimits.PageSessions);
 pageRegistries.Add(sessions);
 api.AddEndpointFilter(async(invocation,next)=>
@@ -766,12 +769,15 @@ api.AddEndpointFilter(async(invocation,next)=>
     try{WorkspaceReadContext.Page.Value=Session(http);ReadReferences.Operation.Value=reads;return await next(invocation);}
     finally{WorkspaceReadContext.Page.Value=prior;ReadReferences.Operation.Value=priorReads;}
 });
+api.AddEndpointFilter((invocation,next)=>TradeChanges.Ask(invocation,next,scopeRoot,(http,proposal)=>
+    Locked(http,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
+        Results.Accepted(null,await TradeChanges.Propose(connection,database.Manifest.CatalogId,proposal,HeaderPpaFrame(session,proposal.Snapshot),ct)),http.RequestAborted))));
 var marketReads=new MarketReads(database);
 var scheduleReads=new ScheduleReads(database);
 var partyReads=new PartyReads(database);
 var tradeReads=new TradeReads(database);
 var liveContexts=new LiveContexts(database,changes,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase});
-var assistantWorkspace=new AssistantWorkspace(database,turnScope,turnScope=="exchange"?"/examples/exchange/api":"/api",app.Services,
+var assistantWorkspace=new AssistantWorkspace(database,turnScope,scopeRoot,app.Services,
     AssistantWorkspace.Routes(app.Services),app.Services.GetRequiredService<IHttpContextAccessor>());
 database.AssistantRequest=()=>app.Services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Features.Get<AssistantInvocation>();
 async Task<string[]> CurrentPermissions(NpgsqlConnection connection,CancellationToken ct)
@@ -1756,6 +1762,15 @@ foreach(var (path,permission,directory,commands) in new[]{
             },c.RequestAborted);
         }));
 }
+// Changes to booked trades that a second person approves (D654). The change itself is sent to its own route, which the filter
+// at the top of this group runs and takes back.
+api.MapGet("/trade-changes",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",
+    async(connection,ct)=>Results.Ok(await TradeChanges.Directory(connection,database.Manifest.CatalogId,[..session.Frames.Values],ct)),c.RequestAborted))));
+api.MapPost("/trade-changes/decide",(HttpContext c,DecideTradeChangeRequest body)=>Locked(c,session=>{
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before deciding a trade change.");
+    return database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+        Results.Ok(await TradeChanges.Decide(connection,database.Manifest.CatalogId,body,ct)),c.RequestAborted);
+}));
 api.MapPost("/desk/eligibility",(HttpContext c,DeskEligibility body)=>Locked(c,session=>{
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Select working data to check a proposed booking.");
     return database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
@@ -2294,7 +2309,7 @@ api.MapPost("/futures/amend",(HttpContext c,FuturesAmendRequest body)=>Locked(c,
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct)||!await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
         return Results.Ok(await futuresStore.Amend(connection,await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct),await HydrateFrame(connection,session,body.SnapshotId,ct),body,ct));
     },c.RequestAborted);
-}));
+})).WithMetadata(new SavesTradeChange());
 api.MapPost("/futures/blotter",(HttpContext c,FuturesBlotterRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("blotter_view","Supply the selected context."),(connection,data,frame,ct)=>futuresStore.Blotter(connection,data,frame,body.View,ct)));
 api.MapPost("/futures/holdings",(HttpContext c,FuturesReadRequest body)=>FuturesRead(c,body,futuresStore.Holdings));
 var swapStore=new SwapStore(database);
@@ -2877,7 +2892,7 @@ api.MapPost("/tickets/amend",(HttpContext c,TicketAmendRequest body)=>Locked(c,a
  if(body.OperationId is not {} operation||operation==Guid.Empty)throw new MarketDataException("gas_amendment_input","Supply the amendment request identity.");
  var terms=await gasTicket.RetriedRequest(Profile(session),body.Draft,operation,true,(draft,retained)=>GasAmendments.Terms(body with{Draft=draft},operation,retained),c.RequestAborted);
  return await BookGasComposition(c,session,terms);
-}));
+})).WithMetadata(new SavesTradeChange());
 // Booking maps the draft against the definition revision its booking read resolves for the selected frame.
 api.MapPost("/tickets/book",(HttpContext c,TicketBookRequest body)=>Locked(c,async session=>{
  var context=TicketContext(body.Context);RequireGasBooking(session,context.KnowledgeMode,context.ContextId);RequireConvention(context,PhysicalGasStore.Convention);
@@ -3075,7 +3090,7 @@ Task<IResult> SaveSwap(HttpContext c,SwapWriteRequest body,bool amend)=>Locked(c
  return Results.Ok(await new SwapBookingOperations(database).Save(profile,frame,body,amend,c.RequestAborted));
 });
 api.MapPost("/swaps/book",(HttpContext c,SwapWriteRequest body)=>SaveSwap(c,body,false));
-api.MapPost("/swaps/amend",(HttpContext c,SwapWriteRequest body)=>SaveSwap(c,body,true));
+api.MapPost("/swaps/amend",(HttpContext c,SwapWriteRequest body)=>SaveSwap(c,body,true)).WithMetadata(new SavesTradeChange());
 api.MapPost("/swaps/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await swapStore.Status(connection,body.OperationId,ct)),c.RequestAborted)));
 api.MapPost("/futures/price",(HttpContext c,FuturesDraftRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("draft_context","Choose the draft market context."),(connection,data,frame,ct)=>futuresStore.PriceDraft(connection,data,frame,body,ct)));
 api.MapPost("/futures/draft-risk",(HttpContext c,FuturesDraftRiskRequest body)=>FuturesRead(c,body.Draft?.Context??throw new MarketDataException("draft_context","Choose the draft and market context."),(connection,data,frame,ct)=>futuresStore.RiskDraft(connection,data,frame,body,ct),dealRisk:true));

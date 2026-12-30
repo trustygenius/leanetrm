@@ -3,6 +3,8 @@ export const crudeOperationPaths=['crude/operations/allocation','crude/operation
 export const isCrudeOperation=(path:string):boolean=>(crudeOperationPaths as readonly string[]).includes(path);
 export const lngCashPaths=['lng/cash/certificate','lng/cash/determination','lng/cash/document','lng/cash/payment','lng/cash/credit_application'] as const;
 export const isLngCash=(path:string):boolean=>(lngCashPaths as readonly string[]).includes(path);
+/** The code of a change that was sent for approval: the request it answers is finished and is not retried. */
+export const sentCode='trade_change_sent';
 export const isLifecycleCommand=(path:string):boolean=>path==='gas/billing/determine'||path==='gas/bills/issue'||path==='gas/payments/record'||path==='gas/operations/record'||path==='gas/operations/configure'||path==='gas/quantities/record'||isCrudeOperation(path)||isLngCash(path);
 export const tradeStatusPath=(path:string)=>path.startsWith('gas/operations/')?'gas/operations/status':path==='gas/quantities/record'?'gas/quantities/status':path==='gas/billing/determine'?'gas/billing/status':path==='gas/bills/issue'?'gas/bills/status':path==='gas/payments/record'?'gas/payments/status':isCrudeOperation(path)?'crude/operations/status':isLngCash(path)?'lng/cash/status':path.startsWith('swaps/')?'swaps/status':'futures/status';
 
@@ -11,7 +13,7 @@ export const tradeStatusPath=(path:string)=>path.startsWith('gas/operations/')?'
 const knownRejections=new Set(['trade_operation_conflict','futures_revision_conflict','futures_amendment','futures_no_change','futures_trade','futures_conflict','futures_input','futures_lots','futures_execution','futures_convention','futures_book','futures_definition','futures_execution_policy','futures_limit','historical_read_only','access_denied','request_format','request_too_large','request_token','numeric_format','price_domain','quote_specification']);
 
 export function knownTradeRejection(code:string|undefined):boolean{
-  return !!code&&((code.startsWith('swap_')||code.startsWith('scheduled_')||code.startsWith('quantity_factor')||code==='quantity_mapping'||code==='quantity_conversion'||code==='cross_commodity_swap'||code.startsWith('settlement_')||code.startsWith('gas_billing_')||code.startsWith('gas_bill_')||code.startsWith('gas_payment_')||code==='gas_settlement_conflict'||code.startsWith('gas_operations_')||code.startsWith('gas_quantity_')||code.startsWith('crude_')||code.startsWith('lng_'))&&!code.endsWith('outcome_unknown')||knownRejections.has(code));
+  return !!code&&((code.startsWith('swap_')||code.startsWith('trade_change_')||code.startsWith('scheduled_')||code.startsWith('quantity_factor')||code==='quantity_mapping'||code==='quantity_conversion'||code==='cross_commodity_swap'||code.startsWith('settlement_')||code.startsWith('gas_billing_')||code.startsWith('gas_bill_')||code.startsWith('gas_payment_')||code==='gas_settlement_conflict'||code.startsWith('gas_operations_')||code.startsWith('gas_quantity_')||code.startsWith('crude_')||code.startsWith('lng_'))&&!code.endsWith('outcome_unknown')||knownRejections.has(code));
 }
 
 // Refusals that say nothing of a retried original: of the caller rather than of the request (its access, its request token, or a
@@ -24,10 +26,11 @@ const replaysFirst=(path:string)=>path.startsWith('swaps/');
 
 /**
  * Whether a refusal releases the retained request it answers: a refusal for good means nothing was written, on a first send, and on a
- * retry where the backend replays the original's outcome before it refuses, unless the refusal says nothing of the original.
+ * retry where the backend replays the original's outcome before it refuses, unless the refusal says nothing of the original. A change
+ * that needs approval is refused only once its new version is written in the transaction that is taken back, so it was not saved before.
  */
 export function releasesRetained(path:string,code:string|undefined,retrying:boolean):boolean{
-  return knownTradeRejection(code)&&(!retrying||replaysFirst(path)&&!unprovenOnRetry.has(code!));
+  return knownTradeRejection(code)&&(!retrying||code!.startsWith('trade_change_')||replaysFirst(path)&&!unprovenOnRetry.has(code!));
 }
 
 /** What the page says of a request whose outcome it does not know: which request it is, and what can be done about it. */
