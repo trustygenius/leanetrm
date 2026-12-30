@@ -82,7 +82,7 @@ through the Report an issue dialog and inspects the retained report in the
 administrator table.
 
 The crude parcel operational landed-cost flow (`crude-parcel-costs`, D573 merged
-in PR #565; extended in F6 D599 on branch `codex/parcel-f6-20261214`) reuses
+in PR #565, extended in F6 D599 in PR #600) reuses
 `tests/browser/crude-parcel-costs-flow.mjs` from
 `tests/browser/crude-parcel-costs-ui.mjs` and
 `tests/browser/record-crude-parcel-costs.mjs`. It exercises book-coverage

@@ -81,7 +81,8 @@ inventory below means that a feature works within the limits its guide states.
 
 Not in this version:
 
-- **Accounting:** journals, a general ledger and period close.
+- **Credit** still needs monetary limits, exposure monitoring and pre-trade headroom checks.
+- **Accounting** still needs a trade subledger, journals, ledger reconciliation and period close.
 - **Regulatory reporting:** no reports for any jurisdiction.
 - **Power market settlement:** processing of ISO statements and charge codes.
 - **Physical operations:** natural gas liquids (NGLs), and full voyage, terminal and
@@ -94,6 +95,11 @@ installation needs its own qualification before production use. The
 for each desk and commodity, and the [verified release](docs/hosted-pilot.md#verified-release-baseline)
 records what has been checked in a controlled hosted deployment.
 
+The [next front-to-back priority](docs/plan.md#shared-settlements-first) is
+[shared settlements](docs/shared-settlements-plan.md). Reconcile cash, open items
+and overdue amounts across products before using them for
+[counterparty credit](docs/credit-plan.md) or [financial close](docs/accounting-close.md).
+
 ## How it is built
 
 Most of the code is written and maintained by AI under the direction of the project's
@@ -103,10 +109,10 @@ being tested. [Local verification and CI](docs/verification.md) lists the checks
 
 ## Feature inventory
 
-Inventory checked against this source tree on **2026-12-08**, alongside the
-graphical capability and roadmap matrix audited on **2026-12-08**. Implemented
-capabilities are grouped below. Hosted activation is qualified separately; each
-linked guide defines the supported contract and limits.
+The inventory was checked on **2026-12-08** and the graphical roadmap
+was audited on **2026-12-14**. The December 30 update sets the priority
+for settlements and credit. Each guide describes the supported scope.
+Hosted activation requires separate qualification.
 
 [![LeanETRM front-to-back capability and roadmap heatmap](docs/images/capability-roadmap.svg)](docs/roadmap.md)
 
@@ -252,7 +258,8 @@ linked guide defines the supported contract and limits.
   net statement, which a settlement officer previews and issues exactly as
   reviewed, with adjustments for later bills; a **Settlements → Documents** page
   lists and prints them. A document records the bills it covers and creates no
-  payable. Remittance instructions, full credit notes and dispatch are not built.
+  payable. A second person approves changes to the printed remittance instructions.
+  Full credit notes and dispatch remain planned.
   See [counterparty documents](docs/settlement-documents.md).
 - **Document register (D607, merged, not deployed):** agreement files, agreement supporting documents, term sheets and
   trade confirmation files in one filterable list, each a revisioned record with
@@ -476,9 +483,9 @@ linked guide defines the supported contract and limits.
   inside **Parcels & movements** (strictly hidden from native operators without
   `ReadParcelCosts`) and operating-date `crude_parcels` assistant operations;
   F6 operational cost-phase qualification (D599, CP01–CP26, populated
-  `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing) is
-  implemented on branch `codex/parcel-f6-20261214`, pending integration; accruals,
-  AP/AR matching, financial journals and book close remain F7–F11 work.
+  `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing)
+  merged in PR #600. Accruals, AP/AR matching, financial journals and book
+  close remain F7–F11 work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -605,8 +612,8 @@ statement reconciliation and financial-accounting work for each.
   settlements, unified ISO interval power and reference capture, and CME/ICE
   clearing statement reconciliation, plus margin methodology adapters for native
   `RiskEngine` futures PV scenario scans (`NativeScenarioScanMarginAdapter`),
-  legacy SPAN risk arrays, CME SPAN 2, ICE IRM 1/2, ISDA SIMM and BCBS–IOSCO
-  standardized schedule—each paired with explicitly labelled synthetic loopback
+  legacy risk arrays, cleared and bilateral margin, and standardized
+  schedules. The adapters use explicitly labelled synthetic loopback
   proxies (`SyntheticProxy`), an offline CLI demo (`tools/OpenEtrm.ExchangeDemo`),
   and zero proprietary SDKs or parameter files. `Markets → Exchange intake`
   (`0478_exchange_intake.sql`, D527) persists CME/ICE settlement revisions and
@@ -1092,7 +1099,7 @@ bridges, embedded **Parcels & movements** operational cost UI and operating-date
 [D544, D554, D566, D573](docs/crude-parcel-cost.md), merged through PR #565)
 are merged on `master`; F6 operational cost-phase qualification (D599, CP01–CP26,
 populated `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing)
-is implemented on branch `codex/parcel-f6-20261214`, pending integration.
+merged in PR #600.
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
 and linefill, tank blending, accruals/AP/AR/journals/COGS/close and consolidated
 cross-asset settlement/close UI (F7–F11), voyage/charter charges,
@@ -1195,8 +1202,8 @@ separate identities; an IM result is not proof of collateral movement.
 **Inventory costing and financial accounting:** WACOG means **weighted
 average cost of gas**. Owned-gas quantity lots exist, but WACOG cost pools,
 withdrawal/COGS allocation and cost-based realized margins do not. Crude F1–F5
-(merged through PR #565, with F6 cost-phase qualification D599 on branch
-`codex/parcel-f6-20261214`, pending integration) delivers operational parcel
+(merged through PR #565, with F6 cost-phase qualification D599 merged in
+PR #600) delivers operational parcel
 landed-cost allocation, late freight revision bridges, embedded workspace UI and
 operating-date assistant parity, while accrual accounting journals, AP/AR
 matching, COGS recognition, accounting-period close (F7–F11), financial
@@ -1293,6 +1300,8 @@ automatically enrolled or ready to net.
 
 - [Graphical capability and roadmap map](docs/roadmap.md) (generated from [roadmap-data.json](docs/roadmap-data.json))
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
+- [Shared settlements delivery plan](docs/shared-settlements-plan.md)
+- [Counterparty credit design](docs/counterparty-credit.md) and [delivery gates](docs/credit-plan.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md), [parcel landed costs](docs/crude-parcel-cost.md) and [parcel delivery plan](docs/crude-parcel-plan.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
 - [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)

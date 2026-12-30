@@ -12,7 +12,7 @@ remains separate); F5 shared workspace components and assistant parity (D573,
 migrations `0536`–`0537`) merged in PR #565 (deployment qualification remains
 separate); F6 operational cost-phase qualification (D599, CP01–CP26, populated
 `0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E and CI
-routing) is implemented on branch `codex/parcel-f6-20261214`, pending integration;
+routing) merged in PR #600.
 F7–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
@@ -296,9 +296,9 @@ finance application, parallel inventory screen or new automatic role grants.
 
 ## F6 operational cost-phase qualification (D599)
 
-Implemented on branch `codex/parcel-f6-20261214` (pending integration; no new
-database migrations), F6 qualifies the complete F1–F5 operational landed-cost
-phase across CP01–CP26 and wires it into repository CI routing without claiming
+Merged in PR #600 without new database migrations, F6 qualifies the complete
+F1–F5 operational landed-cost phase across CP01–CP26 and wires it into
+repository CI routing without claiming
 F7–F11 back-office accounting, accruals, AP/AR matching, journals, financial
 close or production-book activation:
 

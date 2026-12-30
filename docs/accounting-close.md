@@ -7,7 +7,7 @@ migrations `0492`, `0522`, `0532`, `0536`–`0537`) are merged on `master` (depl
 qualification remains separate) for exact cost arithmetic, shared book
 coverage/enrollment, source adoption, operational cost statements, late
 freight adjustment bridges and the parcel cost workspace. F6 qualification
-(D599) is pending integration. F7–F11 (consolidated workspace UI, accruals,
+(D599) merged in PR #600. F7–F11 (consolidated workspace UI, accruals,
 matching, AP/AR, journals, COGS, inventory measurement and financial close)
 remain planned. The first qualification is the
 [crude parcel increment](crude-parcel-plan.md). Shared contracts and presentation
@@ -33,14 +33,14 @@ children. P46 C/D/E and P47 remain proposed; their cross-product adapters and
 received matching are not installed APIs. Existing selected commercial correction,
 netting, remittance and numbering rules remain in force.
 
-F7 delivers the shared P46 C/P47 adapter and authorized-read contracts needed here,
-with fixed crude and the independently specified unlike-source oracle. F8 delivers
-the required P46 C open-item, D cash-application and E received-document/matching
-slices once in that shared boundary, plus the freight service-claim consumer.
-These are required work within F7/F8, not assumed prerequisite APIs or a second
-crude implementation. Reuse an equivalent merged slice if delivered first, with
-its acceptance evidence. Broader P47 rollout and its selected futures/swaps first
-read remain their own gates; this plan does not claim to complete all of P47.
+[Shared settlements](shared-settlements-plan.md) comes first under D653.
+Start P47 on futures and swaps, then reuse the same reads for P46 C open
+items and [counterparty credit](counterparty-credit.md). Financial close
+still needs its own independent evidence. F7 must qualify fixed crude and the
+unlike-source checks on the shared contract. F8 must cover P46 C open items,
+D cash application, E received-document matching and freight service claims.
+Reuse each qualified slice with its tests and supply any missing behavior
+once. A credit result grants no authority to recognize a financial amount.
 
 Shared source interfaces preserve native grain: crude purchase invoice per receipt,
 sale invoice per `dispatch_id`, freight supplier document line per service claim,

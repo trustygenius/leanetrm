@@ -8,8 +8,8 @@ in PR #554 (deployment qualification remains separate); F5 shared workspace
 components and assistant parity (D573, migrations `0536`–`0537`) merged in PR
 #565 (deployment qualification remains separate); F6 operational cost-phase
 qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
-live `crude_parcels` assistant E2E and CI routing) is implemented on branch
-`codex/parcel-f6-20261214`, pending integration; F7–F11 remain planned.
+live `crude_parcels` assistant E2E and CI routing) merged in PR #600.
+F7–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
@@ -61,7 +61,7 @@ asset classes and markets; this parcel is their first accounting consumer.
 | Fiscal corrections and measurement | Explicit estimate/error/subsequent-event classification and selected recognition population/period. Genuine estimate changes affect applicable current/future periods; earlier-period treatment requires controlled adjustment/reopen. Retain annual basis and eligible same-inventory/year interim layers. AC20 is an explicit unsupported accounting exception that blocks affected close. No arrival-date, materiality-percent or automatic current-expense rule. |
 | Authority and operations | Use the capability separation below; independent approval for policy publication and close/reopen. Native schedulers/document/cash operators retain native authority; system-derived participation approves no finance. Financial admissions require complete current scope. Withdrawn finance rights/policy and closed periods leave recognition pending without suppressing native facts. |
 | Supported transitions and limits | Freight estimates may be revised, actualized and corrected with nonnegative replacement totals, including decreases and unchanged actualization. Pin initial claim coverage/no-freight election; unsupported claim-set, scope or monetary acquisition changes refuse. Select 100 lifetime distinct freight claims and 10,000 accepted freight revisions total per parcel, with the counting and technical-budget rules below. |
-| Shared delivery dependencies | F7 delivers required P46 C/P47 shared adapter/read contracts; F8 delivers required P46 C/D/E open-item/cash/received-matching slices once. Reuse equivalent merged work if available. Service vendors use exact counterparty revisions with explicit role and no commodity agreement; retain receipt/dispatch/claim-line grain. |
+| Shared delivery dependencies | Begin with the [shared settlements plan](shared-settlements-plan.md). F7 qualifies P46 C/P47 reads for fixed crude. F8 completes the required P46 C/D/E open items, cash and received matching for crude and freight. Reuse qualified slices with their evidence. Service vendors use exact counterparty revisions with explicit role and no commodity agreement. Retain receipt, dispatch and claim-line grain. |
 | Human/assistant acceptance | Adopt the shared list/detail/review and book-close interaction prototype in the close contract. Physical views embed/link the same finance detail. Plain factual copy, accessible interactions, backend totals, complete scope, typed operations and first-outcome recovery are required. Visual refinement and live browser checks are F5/F11 work. |
 | Close and external boundary | Reconciled internal book close is required. Valid unpaid AP/AR may remain; unresolved recognition, unreadable or unsupported activity blocks completeness. Immutable close/reopen/reclose needs independent approval. External GL integration awaits a named destination and acknowledged reconciliation; bank execution and entity-wide reporting are excluded. |
 
@@ -168,9 +168,8 @@ PR #531, F4 late freight revisions and adjustment bridges merged in PR #554
 (D566, migration `0532`; deployment qualification remains separate), and F5
 shared workspace components and operating-date `crude_parcels` assistant parity
 merged in PR #565 (D573, migrations `0536`–`0537`; deployment qualification
-remains separate). Branch `codex/parcel-f6-20261214` implements F6 operational
-cost-phase qualification (D599), pending integration. Full financial
-qualification continues through F7–F11.
+remains separate). F6 operational cost-phase qualification (D599) merged
+in PR #600. Full financial qualification continues through F7–F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -341,8 +340,7 @@ and no quantity/cost duplication after retries.
 
 ### F6 — Qualify the cost phase and preserve the integration boundary
 
-Implemented on branch `codex/parcel-f6-20261214`, pending integration (D599; no new
-database migrations). The
+Merged in PR #600 (D599) without new database migrations. The
 [F6 qualification summary](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
 and [verification record](verification.md) document the executed CP01–CP26 SQL/
 HTTP/concurrency/UI/assistant checks, populated `0491`→`HEAD` upgrade
@@ -378,12 +376,11 @@ Local qualification does not imply merge, deployment, activation or publication.
   exact source-purpose uniqueness, balanced/source-derived amounts, period/policy
   pins, current authority and atomic request receipts. F9 extends its recognition
   cases; it does not create another journal engine.
-- Deliver the required P46 C/P47 shared typed adapter and authorized-read contracts
-  here (currently unimplemented), preserving native source grain without requiring
-  gas agreement/month. Distinguish accounting accruals from commercial obligations;
-  prove crude and unlike-source correction semantics without claiming the latter's
-  journal support or completion of broader P47 rollout. Reuse equivalent merged
-  work if it arrives first; never build a second adapter for the same source.
+- Extend the first P46 C/P47 authorized reads to fixed crude, preserving native
+  source grain without requiring a gas agreement or delivery month. Distinguish
+  accounting accruals from commercial obligations. Prove crude corrections and
+  those of an unlike source independently. This gives the other source no
+  journal coverage. Keep one adapter per source.
 - Extend atomic native source participation to invoice issue/void and payment/
   reversal paths, preserving authorized commercial inputs/results and hiding
   additional cost/accounting/close state. Fence complete book coverage/source
@@ -522,8 +519,8 @@ are visible. No implementation is qualified by this planning review alone.
 
 The [financial acceptance matrix](accounting-close.md#financial-acceptance-matrix)
 adds AC01–AC30 for shared back office, accounting and close. CP01–CP26 are
-qualified for the operational cost phase on branch `codex/parcel-f6-20261214`
-(D599, pending integration; see [verification](verification.md)); AC01–AC30
+qualified for the operational cost phase in PR #600
+(D599, see [verification](verification.md)). AC01–AC30
 remain future F7–F11 implementation evidence gates, not claims of executed
 application checks. Note on CP24: `0485`'s `trading.crude_parcel_state_version`
 intentionally excludes `trading.crude_parcel_cost_enrollments` to preserve

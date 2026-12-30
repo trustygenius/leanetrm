@@ -1,5 +1,31 @@
 # Delivery plan and acceptance criteria
 
+## Shared settlements first
+
+The next front-to-back priority is to answer **what is still owed, by whom,
+in which currency, and why**. Start with the [shared settlements plan](shared-settlements-plan.md).
+Use the same evidence for credit decisions and the accounting subledger.
+[D653](decisions.md#d653--shared-settlements-before-credit-and-financial-close)
+sets the order. The new work below is planned.
+
+| Order | Deliverable | Evidence needed to advance |
+| --- | --- | --- |
+| 1 | [Settlements](#settlements-view-d507) across products, then counterparty open items and aging | Close S0 first. Prove the S1 cash view on futures margin, option premiums, commissions and swaps. Reconcile the bilateral open items in P46 C to the same sources, including net applications, corrections and reversals. |
+| 2 | [Credit administration and current exposure](credit-plan.md) (C1–C2) | Show limits, usage, headroom and breaches for a complete bilateral scope. Prove the transition from remaining trade value to an unpaid claim. Add delivered gas only with independent quantity, price and billing evidence. |
+| 3 | [Subledger foundations and matching](accounting-close.md) (F7–F8) | Extend the shared reads to fixed crude and freight. Reconcile accruals, invoice matching, payables and cash to native facts. |
+| 4 | [Pre-trade credit](counterparty-credit.md) (C3) | Recheck the proposed change against every limit at admission. Concurrent bookings cannot spend the same headroom. |
+| 5 | [Financial close](crude-parcel-plan.md) (F9–F11) | Prove revenue, cost of sales, receivables, inventory measurement and the whole-book close. Reconcile any selected external ledger separately. |
+| 6 | [Credit mitigation](cross-trade-netting-margin-plan.md) (C4) | Trace eligible security to custody or enforceable support and reconcile allocations across exposures. |
+| 7 | [Advanced credit analytics](credit-plan.md) (C5) | Qualify each requested measure against independent scenarios, a named use and a selected model. |
+
+This is a priority order. Only the stated evidence dependencies block a
+consumer. A complete swap population can support a bounded credit read while
+unrelated source families await adapters. An incomplete population cannot
+release credit or certify a close. Broader physical and market work remains
+on the plan.
+
+## Other delivery work
+
 Implemented on this branch · [Mixed crude and LNG books](risk-engine.md#crude-and-lng-base-valuation).
 The Blotter preserves unavailable holdings. Interactive and queued risk
 identify the same exclusions. Valuing the remaining contract, titled stock,
@@ -339,8 +365,8 @@ roles. Runtime qualification and live-book activation remain separate gates.
 | F4 | Merged (PR #554, D566; deployment qualification remains separate): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
 | F5 | Merged (PR #565, D573, migrations `0536`–`0537`; deployment qualification remains separate): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
 | F6 | Merged in PR #600 (D599). Qualifies the complete operational cost phase across CP01–CP26, populated `0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E, UI reload-recovery/historical-cutoff hardening, independent adversarial review and CI routing (`tools/check_crude_parcel_cost_f6.py`, `tools/check_all.py`, `tests/test_ci_impact.py`). This alone is not back-office completion. |
-| F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
-| F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
+| F7 | Extend F2 book coverage with journals, accruals and fresh openings. Qualify the shared P46 C/P47 reads for fixed crude and record native source participation once. |
+| F8 | Extend P46 C/D/E open items, cash and matching through freight. Qualify service-vendor claims, accrual clearing and AP reconciliation after acquisition void and evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
 | F10 | Coupled gross/contra/COGS withdrawal rounding, annual/interim measurement, fiscal-year profit partition, pinned clock captures, complete book reconciliation and controlled reopen/reclose. |
 | F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP26 and AC01–AC30, populated upgrades, browser/accessibility and independent adversarial review. |
@@ -635,8 +661,7 @@ explicit. Planned delivery areas include:
   Reviewed STP booking for options/swaps, scheduled polling workers, persistent
   FIX sessions and live venue qualification remain planned.
 - Market-data vendor interfaces (D556, revised 2026-12-14): direct connectors
-  for licensed commercial market-data vendors (Bloomberg, LSEG, S&P Global
-  Commodity Insights / Platts, Argus) depend on each installation's vendor
+  for commercial price and assessment feeds depend on each installation's
   licenses and entitlements and are outside this repository's plan; CSV and
   retained settlement-file intake handle exported feeds
   ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
@@ -645,10 +670,9 @@ explicit. Planned delivery areas include:
   implements the managed adapter interfaces, centralized `MarginAssessment`
   facade, native `RiskEngine` futures PV scenario-scan adapter
   (`NativeScenarioScanMarginAdapter` and offline `tools/OpenEtrm.ExchangeDemo`),
-  clean-room local SPAN risk-array / BCBS–IOSCO schedule / SIMM evaluators,
-  external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
-  proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
-  IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
+  local risk-array, standardized schedule and bilateral margin evaluators,
+  external margin clients and synthetic loopback proxies. D527 (merged in
+  PR #471) exposes local synthetic clearing statement reconciliation inside `Markets → Exchange intake` (gated off in
   hosted mode); D532 (merged in PR #490) adds
   the hosted-safe **`Risk → Margin`** workbench (`POST /api/margin/catalog`,
   `POST /api/margin/evaluate`) evaluating real booked native futures across
@@ -656,10 +680,14 @@ explicit. Planned delivery areas include:
   `InternalEstimate` provenance and certified D375 `known_from` cutoffs; and
   D567 (merged in PR #554) adds `IsoPjmFtrCredit` and `IsoErcotCrrCredit`.
   Persisted bilateral/cleared margin sets, calls and collateral remain
-  planned; certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
+  planned. Certification against official methodologies requires licensed
+  materials and remains outside the plan. Installations supply the licensed engine.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.
+- [Counterparty credit](credit-plan.md) uses [shared settlements](shared-settlements-plan.md)
+  for open claims. Limit monitoring precedes pre-trade enforcement, eligible
+  mitigation and advanced analytics.
 - [Financial accounting](accounting-policy-boundary.md) and
   [currency workflows](currency-and-price-units.md#front-to-back-currency-workflows):
   selected recognition/cost policies, journals, periods, FX, AP/AR and GL reconciliation.
@@ -1874,8 +1902,10 @@ Composition booking shares the existing 1–1200 operating-day bound and require
 exact native monthly coverage. Whole-term fixed cash keeps its explicit payment
 date and is never allocated into monthly payments. The future-delivery profile
 still does not book the separate indexed-purchase paid/unpaid lifecycle.
-Counterparty master agreements and credit terms remain planned; their ticket
-placeholders are collapsed and admit no financial behavior. Filed legal documents
+The [bilateral desk](gas-facility-desk.md#set-up-a-bilateral-desk) already
+checks executed agreements and product clearance. Master-agreement clauses
+and [monetary credit terms](counterparty-credit.md) remain planned. Their
+ticket placeholders admit no financial behavior. Filed legal documents
 are the [document register](document-register.md): its first part (agreement
 supporting documents, term sheets, confirmation files and the scan gate, PDF
 only, D607) is merged, not deployed; macro-free office files (R1b) are
@@ -4654,8 +4684,9 @@ This read belongs to the Settlements workspace of the
 (P46). Its implemented gas documents are per counterparty and agreement/month;
 proposed open-item/matching adapters preserve each source's native grain, including
 crude receipt/dispatch and freight service claims without a commodity agreement.
-The [parcel delivery](crude-parcel-plan.md) implements its required shared slices
-in F7/F8 once; the P47 rollout and first sources below remain separate gates.
+The [first shared reads](shared-settlements-plan.md) precede credit and
+financial close. The [parcel delivery](crude-parcel-plan.md) extends those
+reads in F7/F8 for its own sources. Each product still needs qualification.
 This read is across counterparties and products. They share one set of typed
 product adapters: P46 Phase C presents them as one counterparty's open items
 with aging, and this read presents them as cash in and out. Neither builds a
@@ -4838,10 +4869,17 @@ its source before it is written.
 | Crude, indexed | `trading.crude_indexed_determinations`, provisional and final, by contribution | Documents and their lines | `trading.crude_indexed_payments`, signed, with allocations; `crude_indexed_credit_applications` are non-cash applications | Trade |
 | LNG | `trading.lng_cash_determinations`, by contribution | Documents and their lines | `trading.lng_cash_payments` with allocations; `lng_cash_credit_applications` are non-cash applications | Trade |
 
+Since that inventory, [gas storage](gas-storage-contract.md#recorded-actuals-and-settlement)
+has gained reviewed monthly postings in `trading.gas_storage_settlements`
+(D600–D601). Sum the signed changes or take the current net once. A posting alone proves
+no payment. S0 must also inventory newer [ISO generation](iso-generation.md#generation-settlement),
+[virtual bids](iso-virtuals-and-utc.md) and [transmission rights](iso-ftr-obligations.md)
+before publishing coverage. These additions do not expand S1.
+
 Families believed to have no determination or cash store, to be confirmed in S0
 and then named in every coverage statement: PPA (previews and payment
 lineages only), REC forwards, thermal toll, battery and solar rights, heat-rate
-calls, gas storage contracts, gas transport capacity and routes, projected
+calls, gas transport capacity and routes, projected
 owned-gas cash-outs, swaps before their first determination and futures without
 margin adoption.
 
