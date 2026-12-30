@@ -325,8 +325,8 @@ qualification remains separate): late freight revisions and adjustment bridges
 separate): shared workspace components and operating-date `crude_parcels`
 assistant parity (D573, migrations `0536`–`0537`). F6 operational cost-phase
 qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
-live `crude_parcels` assistant E2E and CI routing) is implemented on branch
-`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned. PR #511
+live `crude_parcels` assistant E2E and CI routing) merged in PR #600.
+F7–F11 remain planned. PR #511
 merged #499's F0 design. PR #492 integrated the earlier #493 design. F0
 selections are approved for the explicit synthetic book/profile, account map and
 roles. Runtime qualification and live-book activation remain separate gates.
@@ -338,7 +338,7 @@ roles. Runtime qualification and live-book activation remain separate gates.
 | F3 | Merged (PR #531, D554; deployment qualification remains separate): reviewed acquisition/freight adoption, exact retained costs, native void participation and equal acquisition evidence repair. |
 | F4 | Merged (PR #554, D566; deployment qualification remains separate): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
 | F5 | Merged (PR #565, D573, migrations `0536`–`0537`; deployment qualification remains separate): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
-| F6 | Implemented on branch `codex/parcel-f6-20261214`, pending integration (D599): qualifies the complete operational cost phase across CP01–CP26, populated `0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E, UI reload-recovery/historical-cutoff hardening, independent adversarial review and CI routing (`tools/check_crude_parcel_cost_f6.py`, `tools/check_all.py`, `tests/test_ci_impact.py`). This alone is not back-office completion. |
+| F6 | Merged in PR #600 (D599). Qualifies the complete operational cost phase across CP01–CP26, populated `0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E, UI reload-recovery/historical-cutoff hardening, independent adversarial review and CI routing (`tools/check_crude_parcel_cost_f6.py`, `tools/check_all.py`, `tests/test_ci_impact.py`). This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
@@ -593,8 +593,7 @@ explicit. Planned delivery areas include:
 - [Parcel/cargo accounting](parcel-cargo-accounting.md): shared physical identity
   and allocations (Slice 1 D533 merged), custody/title, inventory cost and
   landed-cost true-ups (F1–F5 D544/D554/D566/D573 merged through PR #565; F6
-  qualification D599 implemented on branch `codex/parcel-f6-20261214`, pending
-  integration; F7–F11 planned), realised
+  qualification D599 merged in PR #600, F7–F11 planned), realised
   margin, and commodity-specific LNG balance and NGL processing consumers.
 - [Counterparty statements and invoices](superpowers/specs/2026-12-02-counterparty-statements-design.md)
   (P46): effective-dated settlement terms per agreement, monthly statements over
@@ -725,6 +724,94 @@ explicit. Planned delivery areas include:
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
 policies must be selected with independent synthetic acceptance cases.
+
+### Physical inventory, hourly power and accruals
+
+The [capability map](roadmap.md) tracks work by desk. The first end-to-end
+example is a crude purchase. Once corrections and replay work reliably,
+the LNG, power and accounting work can proceed in parallel. The checks below
+describe planned behavior with synthetic data.
+
+1. **Establish what was known.** Keep the original receipt and each correction,
+   with its effective time and when it became known. After Wednesday's correction
+   from 40 barrels to 38, a Tuesday cutoff must still show 40. The corrected
+   view shows 38. Replaying a receipt must leave balances unchanged. Apply
+   current access rights to both views. The grid, API, assistant and queued
+   risk run must agree.
+2. **Value the contract and the stock.** Separate custody, title, open delivery,
+   fixed and still-floating amounts, invoices and cash. Preserve price exposure
+   on a delivered quantity while its index is still open. A missing due fixing
+   or unresolved shortage leaves affected totals incomplete. If only 9,990
+   of 10,000 barrels arrive by expiry at a purchase price of $70 and a mark of
+   $71, show $9,990 of economic profit with 10 barrels unresolved. An
+   approved release without compensation makes the $9,990 subtotal complete.
+   Deduct nothing further.
+3. **Follow the movement.** Reconcile opening stock, receipts, transfers,
+   measured losses, sales and closing stock by owner and location. Track the
+   same lot in transit and at destination. Separate free and committed stock.
+   Distinguish energy aboard an [LNG cargo](lng-certified-cash.md) from the
+   quantities used for certification and payment.
+4. **Connect inventory to the books.** Apply each book's approved treatment to
+   the same events. Reconcile cost pools, cost of sales, later price and freight
+   corrections, receivables, payables and journals through
+   [accounting close](accounting-close.md). Keep the desk's economic hedge links
+   separate from any formal hedge designation. Show physical, freight and
+   hedge contributions to margin and risk.
+
+#### Mark to intent by commodity
+
+Mark to intent (MTI) shows what an owned quantity would be worth at the
+intended sale market and date, net of remaining costs and losses. Show it
+beside mark to market (MTM). Record quantity, grade, destination, sale window,
+who changed the plan, when and why. Split changes in intent from market moves.
+A proposal leaves physical balances, MTM and journals unchanged. Count a
+charge once as it moves from forecast to payable. Show how a change of
+destination affects the desk’s exposure when its existing hedge stays in place.
+
+| Scope | What the desk needs to see |
+| --- | --- |
+| Owned crude first | A plan reserves nothing. With 0.2% loss on shipped volume, committing to deliver 9,980 barrels reserves 10,000 at origin. Those barrels stay owned until title passes. |
+| LNG after loading and title tracking | Compare a diversion for 985 MMBtu from $9 to $10 per MMBtu with $300 extra freight. The gain is $685 if all arrive, or $635 if another 5 MMBtu are expected to boil off. The measured balance stays at 985 until evidence changes it. |
+| Refined products after blending | Value the intended grade only with supported component quantities, specifications, yields, processing and delivery costs. |
+| NGLs, open design | Distinguish selling Y-grade as received from processing it for sale as purity products. For 100 mass units, reconcile 30 ethane, 50 propane, 15 other liquids and 5 loss. Require explicit assays, yields, ownership shares, fees and recovery elections. Never count both the feed and its products, or count rejected ethane again as recovered product. |
+
+Keep [owned gas](gas-owned-holdings.md) tied to its own location. A delivery
+plan alone cannot authorize a different market for that gas.
+The [parcel, cargo and NGL plan](parcel-cargo-accounting.md) sets out the
+measurement and processing prerequisites. An intended sale can be assessed
+for management purposes before a reporting book is ready to post.
+
+#### Three different power workflows
+
+- **Hourly financial swaps.** Add an explicit alternative to the existing
+  [period price applied to energy](financial-swap-quantities.md). For 10 and
+  30 MWh at $20 and $80 per MWh, receiving hourly prices and paying $50 gives
+  $2,600 less $2,000, or $600 before discounting. The same volumes under an
+  equal-hour average give zero net. Keep the agreed rule on each trade. Test
+  negative prices and 23- and 25-hour days. A $1 per MWh rise in projected
+  prices adds $40 before either hour is final, $30 once the first hour is
+  final and zero after both are final. Retain each final day-ahead price
+  known at the cutoff, settle monthly and account for later corrections
+  once. These swaps create no delivery obligation.
+- **Contract classification.** Keep the economic mark visible. Record the
+  entity, reporting basis, book, contract version, supporting evidence and
+  effective dates for any delivery-based recognition or fair value treatment.
+  Reassess when terms or settlement behavior change. A book label alone
+  cannot establish eligibility.
+- **Delivered but unbilled power.** Reconcile metered intervals and estimates
+  by service period. In a simulated purchase close, accrue $5,000 for 100 MWh
+  delivered in March at an estimated $50 per MWh. Clear the estimate against
+  an approved April bill of $5,120. A $30 credit brings total cost to $5,090
+  and the April change to $90. Test reversal and matching paths separately
+  so neither duplicates expense. For a sale with $3,000 earned and an
+  unconditional right to payment, hold the unsupported $20 on a $3,020
+  invoice for review. Billing alone earns no extra revenue.
+
+Before widening coverage, test each new contract, accounting basis and market
+rule with a dated example and an independent counterexample. Identify the
+applicable entity, product, jurisdiction and reporting period for US, Canadian,
+UK and EU cases. Leave the affected operation unavailable when required
+evidence or authority is missing.
 
 ## Active modeling and compute workstreams
 
