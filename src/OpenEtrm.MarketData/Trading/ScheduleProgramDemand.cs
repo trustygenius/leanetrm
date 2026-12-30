@@ -24,6 +24,8 @@ public sealed record ScheduleInputDemand(int Instruction,ImmutableArray<Schedule
 public sealed class ScheduleInputDemandSet
 {
     internal bool CashAutomatic { get; init; }
+    // The holding states what is undelivered and what is owed, so a started delivery and a due payment both keep their value.
+    internal bool Held { get; init; }
     internal BookedSideProgram Program { get; }
     public ResolvedCalculationContext Context { get; }
     public DeliveryCoverage? Coverage { get; }
@@ -54,8 +56,11 @@ public sealed partial class BookedSideProgram
     internal ScheduleInputDemandSet CashExerciseInputs(ResolvedCalculationContext context,CancellationToken cancellation)
         =>InputsCore(context,cancellation,null,null,cashAutomatic:true);
 
+    internal ScheduleInputDemandSet HeldInputs(ResolvedCalculationContext context,CancellationToken cancellation)
+        =>InputsCore(context,cancellation,null,null,held:true);
+
     private ScheduleInputDemandSet InputsCore(ResolvedCalculationContext context,CancellationToken cancellation,DeliveryCoverage? coverage,
-        ImmutableArray<ScheduleQuantityDemand>? quantities,bool cashAutomatic=false)
+        ImmutableArray<ScheduleQuantityDemand>? quantities,bool cashAutomatic=false,bool held=false)
     {
         if(context is null)throw Error("Select one resolved context before binding dynamic input values.");
         cancellation.ThrowIfCancellationRequested();
@@ -104,16 +109,21 @@ public sealed partial class BookedSideProgram
                 if(EndedWholeGasDay(guard,cell,context.ValuationAt))selected[cell]=false;
             contributions.Add(guard.Ordinal,[..selected]);
             if(guard.Parameters["pricePolicy"]!="selected_context_v1")throw Error("The output price policy is unsupported.");
-            if(guard.Parameters["lifecycle"]=="undue_payment_v1"&&PaymentDatePolicy.IsOverdue(guard.ValueAt!.Value,context.ValuationAt))
+            if(!held&&guard.Parameters["lifecycle"]=="undue_payment_v1"&&PaymentDatePolicy.IsOverdue(guard.ValueAt!.Value,context.ValuationAt))
                 throw new MarketDataException("side_payment_due","A due dated payment requires its explicit lifecycle treatment.");
             if(guard.Parameters["lifecycle"]==OperatingContractScheduleSource.DeliveryLifecycle&&guard.Interval!.Start<=context.ValuationAt)
                 throw new MarketDataException("operating_delivery_lifecycle","A started operating delivery requires a separately qualified lifecycle.");
             if(guard.Parameters["lifecycle"]=="future_gas_delivery_v1"&&
                 Document.Grids[guard.Grid!.Value].Interval(0).Start<=context.ValuationAt)
                 throw new MarketDataException("gas_delivery_lifecycle","A started gas delivery requires its separately supported physical lifecycle and actuals policy.");
-            if(guard.Parameters["lifecycle"]=="future_crude_delivery_v1"&&
-                Document.Grids[guard.Grid!.Value].Interval(0).Start<=context.ValuationAt)
-                throw new MarketDataException("crude_delivery_lifecycle","A started crude delivery requires a separately supported custody and actuals lifecycle.");
+            if(guard.Parameters["lifecycle"]=="future_crude_delivery_v1")
+            {
+                var window=Document.Grids[guard.Grid!.Value].Interval(0);
+                if(!held&&window.Start<=context.ValuationAt)
+                    throw new MarketDataException("crude_delivery_lifecycle","A started crude delivery is valued from its recorded receipts, never from the booked quantity.");
+                if(window.End<=context.ValuationAt)
+                    throw new MarketDataException("crude_delivery_unresolved","The delivery window has ended with barrels still undelivered. Record their late receipt or an authorized release.");
+            }
             if(guard.Parameters["lifecycle"]=="future_lng_cargo_v1"&&
                 Document.Grids[guard.Grid!.Value].Interval(0).Start<=context.ValuationAt)
                 throw new MarketDataException("lng_delivery_lifecycle","A cargo whose loading has started requires a separately supported operational lifecycle.");
@@ -123,7 +133,7 @@ public sealed partial class BookedSideProgram
                 if(!selected[cell])continue;
                 var holding=guard.Parameters["lifecycle"]=="certificate_holding_v1"&&Document.Grids[guard.Grid!.Value].EndTicks(cell)<=context.ValuationAt.Ticks;
                 var future=ScheduleLifecycles.IsFutureValue(guard,context.ValuationAt);
-                var lane=cashAutomatic||holding||future||ScheduleLifecycles.IsPaymentDay(guard,context.ValuationAt)?ScheduleInputLanes.Scenario:ScheduleInputLanes.Base;
+                var lane=cashAutomatic||held||holding||future||ScheduleLifecycles.IsPaymentDay(guard,context.ValuationAt)?ScheduleInputLanes.Scenario:ScheduleInputLanes.Base;
                 var amount=instruction.Inputs["amount"][0];var discounted=instruction.Inputs["discounted"][0];
                 Add(amount,needed[amount].Length==1?0:cell,lane);
                 if(!holding&&future)Add(discounted,needed[discounted].Length==1?0:cell,ScheduleInputLanes.Scenario);
@@ -158,7 +168,7 @@ public sealed partial class BookedSideProgram
             {
                 result.Add(new(instruction.Output.Ordinal,frozen[instruction.Output.Ordinal]));
             }
-        return new(this,context,result.ToImmutable(),coverage,quantities is null?["pv"]:[..quantities.Value.Select(output=>output.Output)],quantities??[],frozen,contributions.ToImmutable()){CashAutomatic=cashAutomatic};
+        return new(this,context,result.ToImmutable(),coverage,quantities is null?["pv"]:[..quantities.Value.Select(output=>output.Output)],quantities??[],frozen,contributions.ToImmutable()){CashAutomatic=cashAutomatic,Held=held};
     }
 
     // Whether this contribution cell is a gas day the whole-gas-day lifecycle has taken out of the measure at the instant.

@@ -123,6 +123,7 @@ if(args is ["--facility-quantities"]){FacilityQuantityChecks.Run();return;}
 if(args is ["--crude-inventory-sales"]){CrudeInventorySalesChecks.Run();return;}
 if(args is ["--crude-receipt-cash"]){CrudeReceiptCashChecks.Run();return;}
 if(args is ["--physical-crude-side"]){PhysicalCrudeSideChecks.Run();return;}
+if(args is ["--crude-held-value"]){CrudeHeldValueChecks.Run();CrudeHeldFloatingChecks.Run();return;}
 if(args is ["--lng-cargo"]){LngCargoChecks.Run();return;}
 if(args is ["--lng-certified-cash"]){LngCertifiedCashChecks.Run();return;}
 if(args is ["--gas-delivery-operations"]){GasDeliveryOperationsChecks.Run();return;}
@@ -287,6 +288,8 @@ PetroleumMeasurementChecks.Run();
 CrudeParcelChecks.Run();
 CrudeParcelCostChecks.Run();
 PhysicalCrudeSideChecks.Run();
+CrudeHeldValueChecks.Run();
+CrudeHeldFloatingChecks.Run();
 LngCargoChecks.Run();
 LngCertifiedCashChecks.Run();
 await ScheduleInputBatchChecks.Run();

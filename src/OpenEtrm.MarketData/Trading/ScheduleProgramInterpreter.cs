@@ -79,12 +79,12 @@ public sealed partial class BookedSideProgram
                     var holding=row.Parameters["lifecycle"]=="certificate_holding_v1"&&Document.Grids[row.Grid!.Value].EndTicks(cell)<=context.ValuationAt.Ticks;
                     var future=ScheduleLifecycles.IsFutureValue(row,context.ValuationAt);
                     var paymentDay=ScheduleLifecycles.IsPaymentDay(row,context.ValuationAt);
-                    var lane=demand.CashAutomatic||holding||future||paymentDay?ScheduleInputLanes.Scenario:ScheduleInputLanes.Base;
+                    var lane=demand.CashAutomatic||demand.Held||holding||future||paymentDay?ScheduleInputLanes.Scenario:ScheduleInputLanes.Base;
                     var amount=Arg("amount",lane);var index=Index(amount,cell);
                     if(amount.Presence[index]!=ScheduleCellPresence.Resolved)throw Error("A contribution is missing its demanded cash amount.");
                     var state=amount.States[index];cash.Add(amount.Values[index]);states.Add(state);
-                    classifications.Add(Classify(row,cell,state,context.ValuationAt,holding,demand.CashAutomatic));
-                    if(holding||paymentDay){pv.Add(amount.Values[index]);presence.Add(ScheduleCellPresence.Resolved);}
+                    classifications.Add(Classify(row,cell,state,context.ValuationAt,holding,demand.CashAutomatic,demand.Held));
+                    if(holding||paymentDay||demand.Held&&!future){pv.Add(amount.Values[index]);presence.Add(ScheduleCellPresence.Resolved);}
                     else if(future)
                     {
                         var discounted=Arg("discounted",ScheduleInputLanes.Scenario);var n=Index(discounted,cell);
@@ -189,7 +189,7 @@ public sealed partial class BookedSideProgram
     }
 
     private static int Index(ScheduleValueColumn column,int cell)=>column.Values.Length==1?0:cell;
-    private ScheduleContributionState Classify(ScheduleDefinitionRow row,int cell,ScheduleCellState state,DateTimeOffset valuation,bool holding,bool cashAutomatic)
+    private ScheduleContributionState Classify(ScheduleDefinitionRow row,int cell,ScheduleCellState state,DateTimeOffset valuation,bool holding,bool cashAutomatic,bool held)
     {
         var modeled=(state.Prices&SchedulePriceFacts.Modeled)!=0;
         if(row.Parameters["lifecycle"]==ScheduleLifecycles.AccruedPayment&&PaymentDatePolicy.IsOverdue(row.ValueAt!.Value,valuation))
@@ -203,7 +203,7 @@ public sealed partial class BookedSideProgram
         }
         if(row.Parameters["lifecycle"]==OperatingContractScheduleSource.DeliveryLifecycle)
             return new(ComponentKind.Delivery,EconomicClass.Unrealised,null,ValueCoverage.Discounted,modeled,null);
-        if(row.Grid is null)return new(ComponentKind.Payment,null,null,ValueCoverage.Discounted,modeled,null);
+        if(row.Grid is null)return new(ComponentKind.Payment,null,null,held&&PaymentDatePolicy.IsOverdue(row.ValueAt!.Value,valuation)?ValueCoverage.OverdueBalance:ValueCoverage.Discounted,modeled,null);
         var delivered=Document.Grids[row.Grid.Value].EndTicks(cell)<=valuation.Ticks;
         var payment=row.Parameters["lifecycle"]=="interval_payment_v1";
         var knownQuantity=state.Quantity is VolumeState.Contractual or VolumeState.Metered;

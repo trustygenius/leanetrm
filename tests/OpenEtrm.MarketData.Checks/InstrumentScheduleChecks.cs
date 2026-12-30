@@ -21,7 +21,9 @@ internal static class InstrumentScheduleChecks
             for (var slot = 0; slot < instrument.Sides.Length; slot++)
             {
                 var membership = instrument.Sides[slot];
-                var sideVal = membership.Side.PV(context);
+                // A held delivery fixes one amount per membership, so each Side is read through its own occurrence.
+                var occurrence = context.RetainedPrograms is { Held: not null } ? context.ForHeldOccurrence(slot, (RetainedProgramSide)membership.Side) : context;
+                var sideVal = membership.Side.PV(occurrence);
                 var value = sideVal.PresentValue;
                 if (membership.QuantityRatio is {} ratio) value = value.Scale(ratio);
                 var scaled = value.Scale(membership.Coefficient);
@@ -42,6 +44,7 @@ internal static class InstrumentScheduleChecks
         PhysicalGasSideChecks.Run(Inspect);
         PhysicalCrudeSideChecks.Run(Inspect);
         CrudeAssessmentSideChecks.Run(Inspect);
+        CrudeHeldValueChecks.InspectSchedules(Inspect);
         LngCargoChecks.Run(Inspect);
         LngCertifiedCashChecks.Run(Inspect);
         OperatingBookChecks.Run(Inspect);
