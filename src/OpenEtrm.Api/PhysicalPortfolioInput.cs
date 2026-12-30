@@ -41,7 +41,6 @@ internal sealed record PhysicalPortfolioInput(PreviewData Data, InputFrame Frame
         ImmutableArray<ExcludedPosition>.Builder excluded, CancellationToken ct,
         Dictionary<(Guid Trade, Guid Binding), ExactMoney>? values = null)
     {
-        var product = Evidence[0].InstrumentType;
         var facts = Evidence.ToDictionary(p => (p.TradeId, p.BindingId));
         var instruments = Portfolio.Instruments.ToDictionary(i => i.Id);
         PhysicalPortfolioInput? kept = null;
@@ -49,7 +48,7 @@ internal sealed record PhysicalPortfolioInput(PreviewData Data, InputFrame Frame
         async Task Value(ImmutableArray<RiskPosition> block)
         {
             var group = block.Length == Portfolio.Positions.Length ? this : this with {
-                Portfolio = new([..block.Select(p => p.ValuationId).Distinct().Select(id => instruments[id])], block, Portfolio.Setup),
+                Portfolio = new([..block.Select(p => p.ValuationId).Distinct().Select(id => instruments[id])], block, Portfolio.Setup.ForPositions(block)),
                 Evidence = [..block.Select(p => facts[(p.TradeId, p.BindingId)])]
             };
             priced = await group.Base(connection, database, ct);
@@ -60,7 +59,7 @@ internal sealed record PhysicalPortfolioInput(PreviewData Data, InputFrame Frame
         foreach (var (position, reason) in failures)
         {
             var fact = facts[(position.TradeId, position.BindingId)];
-            excluded.Add(new(fact.TradeId, fact.BindingId, fact.BookId, fact.TradeReference, product, reason));
+            excluded.Add(new(fact.TradeId, fact.BindingId, fact.BookId, fact.TradeReference, fact.InstrumentType, reason));
         }
         if (failures.Length == Portfolio.Positions.Length) return null;
         if (kept is null || kept.Evidence.Length + failures.Length != Evidence.Length ||

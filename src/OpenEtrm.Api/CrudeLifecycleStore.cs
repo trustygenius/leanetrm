@@ -141,7 +141,7 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   if(value.ReceiptInput is null)throw new MarketDataException("delivery_workbench_profile","Choose an existing purchase receipt profile for transfer delivery.");
   return new CrudeReceiptDeliveryBehavior().Assess(value.ReceiptInput);
  }
- static (CrudeReceiptCashResult Balances,CrudeInventoryCashResult? Inventory,CrudeReceiptDeliveryInput? ReceiptInput) Reconcile(JsonElement state,DateTimeOffset at)
+ internal static (CrudeReceiptCashResult Balances,CrudeInventoryCashResult? Inventory,CrudeReceiptDeliveryInput? ReceiptInput) Reconcile(JsonElement state,DateTimeOffset at)
  {
   var(terms,unit)=Terms(state.GetProperty("head"));var sale=terms.Implementation==CrudeSaleCash.Implementation;
   if(state.Text("profile")!=terms.Implementation)throw Invalid("Operational profile must match retained physical and cash directions.");

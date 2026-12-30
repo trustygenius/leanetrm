@@ -50,6 +50,9 @@ internal sealed record CrudePosition(JsonElement Head,JsonElement Book,JsonEleme
 internal static class CrudePositions
 {
  internal const string Type="physical_crude";
+ // The unpaid cash on barrels already accepted, held apart from the contract that is still to be delivered.
+ internal const string CashType="crude_accepted_cash";
+ internal static bool Holds(string type)=>type is Type or CashType;
  internal const string Measure="crude_contractual_present_value";
  private static MarketDataException Missing()=>new("position_facts","Every retained crude position requires its exact visible grade, custody, booking and quote metadata.");
  internal static async Task<ImmutableArray<CrudePosition>> Read(NpgsqlConnection connection,PreviewManifest manifest,

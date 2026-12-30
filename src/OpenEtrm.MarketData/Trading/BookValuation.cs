@@ -30,7 +30,7 @@ public sealed record ValuationSetup(ValuationMeasure Measure,
     public ImmutableDictionary<Guid,Fx.FxValuationBinding> InstrumentFxBindings{get;init;}=ImmutableDictionary<Guid,Fx.FxValuationBinding>.Empty;
     // A lifecycle component keeps one held consumer from a source portfolio;
     // unrelated instruments and bindings cannot travel into its ordinary PV.
-    internal ValuationSetup ForPositions(ImmutableArray<RiskPosition> positions)
+    public ValuationSetup ForPositions(ImmutableArray<RiskPosition> positions)
     {
         if(positions.IsDefaultOrEmpty||positions.Any(p=>p is null))throw new MarketDataException("valuation_context","Select the exact nonempty held position subset.");
         return ForInputs(positions.Select(p=>p.ValuationId).ToHashSet(),positions.Select(p=>new MeasureBinding(p.Owner,p.BindingId)).ToHashSet());

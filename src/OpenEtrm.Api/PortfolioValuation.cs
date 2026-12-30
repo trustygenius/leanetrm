@@ -467,7 +467,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(excluded.IsDefault||excluded.Any(e=>e is null||(e.InstrumentType==FuturesOptionPositions.Type?!FuturesOptionMarket.Excludable(e.Reason):
             FxTradePositions.IsFxType(e.InstrumentType)?!FxTradePortfolio.Excludable(e.Reason):
             e.InstrumentType==GasStoragePositions.Type?!GasStoragePortfolio.Excludable(e.Reason):
-            e.InstrumentType==CrudePositions.Type?!CrudePortfolio.Excludable(e.Reason):
+            CrudePositions.Holds(e.InstrumentType)?!CrudePortfolio.Excludable(e.Reason):
             e.InstrumentType==LngPositions.Type?!LngPortfolio.Excludable(e.Reason):
             !ValuationStatus.PositionSpecific(e.Reason))))
             throw new MarketDataException("risk_contract","A risk run leaves out only held positions, each with a position-specific valuation reason.");
@@ -632,8 +632,9 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,market.Measure));
             evidence.AddRange(market.Evidence);
         }
-        var crude=await Physical(await CrudePortfolio.Prepare(connection,database,frame,
-            await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
+        var crudePositions=await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids);
+        var crudeHeld=await CrudeHeldStore.Read(connection,database.Manifest.CatalogId,crudePositions,frame.At,ct);
+        var crude=await Physical(await CrudePortfolio.Prepare(connection,database,frame,crudePositions,crudeHeld,
             MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct));
         if(operation is not null)
         {
@@ -641,7 +642,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
                 excluded=[..excluded.Concat(physicalExclusions).OrderBy(e=>e.TradeReference,StringComparer.Ordinal).ThenBy(e=>e.BindingId)];
         }
         else PhysicalPortfolioInput.RequireReplay(
-            [..excluded.Where(e=>e.InstrumentType is CrudePositions.Type or LngPositions.Type)],physicalExclusions.ToImmutable());
+            [..excluded.Where(e=>CrudePositions.Holds(e.InstrumentType)||e.InstrumentType==LngPositions.Type)],physicalExclusions.ToImmutable());
         foreach(var market in crude)
         {
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,CrudePositions.Measure));

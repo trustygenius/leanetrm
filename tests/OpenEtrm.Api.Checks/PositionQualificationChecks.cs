@@ -50,8 +50,8 @@ internal static class PositionQualificationChecks
             return Task.CompletedTask;
         },default));
         foreach(var (product,reason,other) in new[]{
-            ("physical_crude","crude_delivery_lifecycle","lng_delivery_lifecycle"),
-            ("physical_lng","lng_delivery_lifecycle","crude_delivery_lifecycle")})
+            ("physical_crude",CrudePortfolio.Unresolved,"lng_delivery_lifecycle"),
+            ("physical_lng","lng_delivery_lifecycle",CrudePortfolio.Unresolved)})
         {
             Func<string,bool> isLocal=product=="physical_crude"?CrudePortfolio.Excludable:LngPortfolio.Excludable;
             foreach(var code in new[]{other,"delivery_mark_final_settlement","side_payment_due","crude_market_context",

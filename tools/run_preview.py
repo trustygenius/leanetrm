@@ -1933,6 +1933,8 @@ def main():
                 if check_started_crude:
                     from check_started_physical import run_checks as check_started
                     check_started(url,query,manifest,crude_receipt,'crude',crude_risk_worker)
+                    from check_crude_held_value import run_checks as check_crude_held
+                    check_crude_held(url, query, manifest, crude_receipt, crude_risk_worker)
             elif args.physical_assistant_check:
                 from check_physical_assistant import run_checks as check_physical_assistant
                 physical_assistant=check_physical_assistant(url,query,manifest,fake_provider,gas_demo_fixture,dotnet,app_env,temporary)

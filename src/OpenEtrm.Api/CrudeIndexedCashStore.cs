@@ -208,7 +208,7 @@ public sealed class CrudeIndexedCashStore(PreviewDatabase database)
         };
         if(fact is not null)_=CrudeIndexedCash.Reconcile(input.Terms,input.Determinations,input.Events.Add(fact),asOf);
     }
-    private static CrudeReceiptFeeState? Fees(JsonElement state,Inputs input,DateTimeOffset asOf,JsonElement? candidate=null)
+    internal static CrudeReceiptFeeState? Fees(JsonElement state,Inputs input,DateTimeOffset asOf,JsonElement? candidate=null)
     {
         var h=state.GetProperty("head");var native=Rows(state,"invoices");var nativePayments=Rows(state,"payments");
         if(h.OptionalText("handling_fee") is null)

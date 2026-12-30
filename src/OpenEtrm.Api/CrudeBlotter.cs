@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Npgsql;
+using OpenEtrm.MarketData;
 
 namespace OpenEtrm.Api;
 
@@ -18,16 +19,45 @@ internal static class CrudeBlotter
   public async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct)
   {
    if(positions.IsEmpty)yield break;
-   var groups=await CrudePortfolio.Prepare(connection,database,frame,positions,[],false,ct);
+   var held=await CrudeHeldStore.Read(connection,database.Manifest.CatalogId,positions,frame.At,ct);
+   var groups=await CrudePortfolio.Prepare(connection,database,frame,positions,held,[],false,ct);
    var values=await PhysicalPortfolioInput.Blotter(connection,database,groups,ct);
+   var parts=groups.SelectMany(g=>g.Evidence).ToLookup(e=>e.TradeId);
    foreach(var position in positions)
    {
-    var (value,reason)=values[(position.Trade,position.Binding)];
     var row=position.Holding();
-    row["presentValue"]=value;
-    row["unavailableReason"]=reason;
+    if(!held.TryGetValue(position.Trade,out var now))
+    {
+     var (value,reason)=values[(position.Trade,position.Binding)];
+     row["presentValue"]=value;
+     row["unavailableReason"]=reason;
+    }
+    else Fill(row,position,now,[..parts[position.Trade].Select(e=>
+    {
+     var (value,reason)=values[(e.TradeId,e.BindingId)];
+     return new HeldPart(e.InstrumentType==CrudePositions.CashType?"accepted_cash":"undelivered",e.Quantity,value is null?null:ExactMoney.Parse(value,position.Currency),reason);
+    })]);
     yield return [row];
    }
   }
+ }
+
+ // One part of a started trade: the contract still to be delivered, the unpaid cash on accepted barrels, or the barrels in store.
+ internal sealed record HeldPart(string Part,Quantity Quantity,ExactMoney? Value,string? Reason);
+
+ // The trade stays one row whose value is the sum of its parts. Barrels left over after the delivery window cannot be valued until
+ // someone records what happened to them; the rest of the trade keeps its value, and the row says that it is incomplete. Any other
+ // missing part leaves the row without a value, because a sum without it would look complete.
+ internal static void Fill(JsonObject row,CrudePosition position,CrudeHeldTrade held,ImmutableArray<HeldPart> parts)
+ {
+  var missing=parts.FirstOrDefault(p=>p.Reason is not null&&p.Reason!=CrudePortfolio.Unresolved)??
+   (parts.Any(p=>p.Value is not null)?null:parts.FirstOrDefault(p=>p.Reason is not null));
+  row["unavailableReason"]=missing?.Reason;
+  row["presentValue"]=missing is not null?null:parts.Where(p=>p.Value is not null)
+   .Aggregate(ExactMoney.Parse("0",position.Currency),(sum,p)=>sum.Add(p.Value!)).ToExactString();
+  row["incomplete"]=missing is null&&parts.Any(p=>p.Reason is not null);
+  row["held"]=new JsonObject{["accepted"]=held.Quantities.Accepted.Amount.ToString(),["released"]=held.Quantities.Released.Amount.ToString(),
+   ["undelivered"]=held.Quantities.Open.Amount.ToString(),["parts"]=new JsonArray([..parts.Select(p=>new JsonObject{
+    ["part"]=p.Part,["quantity"]=p.Quantity.Amount.ToString(),["presentValue"]=p.Value?.ToExactString(),["unavailableReason"]=p.Reason})])};
  }
 }

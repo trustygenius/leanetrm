@@ -38,6 +38,108 @@ def browser_prices(query):
     finally:server.shutdown();server.server_close();thread.join(timeout=5)
 
 
+def check_received_value(client, command, indexed_run, body, run_worker) -> None:
+    """Value a floating purchase after 400 of its 1,000 barrels arrived and 20,000 was paid on them."""
+    client.call("profile", {"profile": "trader"})
+    partial = client.call("crude/book", {**body, "operationId": str(uuid4())})["tradeId"]
+    receipt, _ = command(
+        "receipt",
+        "2021-01-14",
+        "synthetic_partial_delivery",
+        target=partial,
+        quantity="400",
+        titleTransferred=True,
+    )
+    owed, _ = command(
+        "determination",
+        "2021-01-14",
+        "synthetic_partial_price",
+        target=partial,
+        receiptId=receipt["eventId"],
+        stage="provisional",
+        dueAt="2021-02-02T00:00:00Z",
+    )
+    command(
+        "document",
+        "2021-01-14",
+        "synthetic_partial_invoice",
+        target=partial,
+        determinationIds=[owed["eventId"]],
+        adjusts=[],
+    )
+    command(
+        "payment",
+        "2021-01-14",
+        "synthetic_partial_cash",
+        target=partial,
+        determinationId=owed["eventId"],
+        amount="-20000",
+    )
+    # The price is the month's average plus 2: 14 days are published at 74 and 17 are still forecast at 80.
+    price = Fraction(14 * 74 + 17 * 80, 31) + 2
+    undelivered, cash = 600 * (80 - price), 20000 - 400 * price
+    current = {k: v for k, v in indexed_run["context"].items() if k != "contextId"}
+    current["knowledgeMode"] = "current"
+    view = {
+        "mode": "trades",
+        "bookIds": [body["bookId"]],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    report = client.call("trading/blotter", {"context": current, "view": view})
+    (row,) = [r for r in report["holdings"] if r["tradeId"] == partial]
+    assert row["unavailableReason"] is None, row["unavailableReason"]
+    assert {p["part"]: Fraction(p["presentValue"]) for p in row["held"]["parts"]} == {
+        "undelivered": undelivered,
+        "accepted_cash": cash,
+    }
+    assert Fraction(row["presentValue"]) == undelivered + cash
+    client.call("profile", {"profile": "risk"})
+    scope = {**indexed_run, "context": current, "tradeIds": [partial]}
+    names = ("bookIds", "portfolioIds", "tradeIds", "context")
+    catalog = client.call("portfolio/risk/catalog", {k: scope[k] for k in names})
+    client.select_inputs(catalog["context"])
+    scope["context"] = {
+        **current,
+        "knowledgeMode": "retained",
+        "contextId": catalog["context"]["contextId"],
+    }
+    curves = {
+        name: next(f["factor"] for f in catalog["factors"] if name in f["curves"])
+        for name in ("synthetic_crude_forward", "synthetic_crude_forecast")
+    }
+    scope["bumps"] = [
+        {"factor": f, "size": "1", "convention": catalog["bumpConvention"]}
+        for f in curves.values()
+    ]
+    live = client.call("portfolio/risk", scope)
+    # Only barrels still to come follow the crude price. Every barrel's cash follows the unpublished days.
+    unpublished = Fraction(17, 31)
+    for factor, contract, unpaid in zip(
+        live["factors"], (600, -600 * unpublished), (0, -400 * unpublished), strict=True
+    ):
+        assert {
+            p["instrumentType"]: (
+                Fraction(p["values"]["base"]),
+                Fraction(p["values"]["delta"]),
+            )
+            for p in factor["positions"]
+        } == {
+            "physical_crude": (undelivered, contract),
+            "crude_accepted_cash": (cash, unpaid),
+        }
+    job = client.call(
+        "portfolio/risk/jobs", {"requestId": str(uuid4()), "request": scope}
+    )
+    run_worker()
+    replay = client.call("portfolio/risk/jobs/" + job["id"])
+    assert replay["state"] == "completed", replay.get("errorCode")
+    assert replay["result"]["factors"] == live["factors"]
+    print("PASS indexed crude: received barrels keep their floating cash", flush=True)
+
+
 def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assistant=None):
     c = PreviewClient(url)
     c.bootstrap()
@@ -129,8 +231,9 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
       'fixture','synthetic_assessment_{n}','1','trader_mark','final','2021-01-{n:02d}T12:00:00Z',clock_timestamp(),74,NULL
       FROM market_data.series WHERE(catalog_id,revision_id,id)=('{CAT}','{REVISION}','{actual['seriesId']}');"""
       for n, oid in enumerate(observation_ids, 1))+'COMMIT;')
-    # Two indexed holdings use the same 14 published days, but only one can
-    # still be valued. A correction after enqueue must not change that sample.
+    # Two indexed holdings use the same 14 published days. One is already inside its delivery window with
+    # nothing received yet, so all of it is still to be delivered and both hold the same value. A correction
+    # after enqueue must not change that sample.
     mixed = PreviewClient(url)
     mixed.bootstrap()
     mixed.call("profile", {"profile": "trader"})
@@ -153,9 +256,7 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         "tradeIds": [booked["tradeId"], later["tradeId"]],
     }
     catalog = mixed.call("portfolio/risk/catalog", scope)
-    assert [(x["tradeId"], x["reason"]) for x in catalog["excludedPositions"]] == [
-        (booked["tradeId"], "crude_delivery_lifecycle")
-    ]
+    assert not catalog["excludedPositions"]
     mixed.select_inputs(catalog["context"])
     indexed_run = {
         **scope,
@@ -181,11 +282,13 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         contextId=catalog["context"]["contextId"],
     )
     before = mixed.call("portfolio/risk", indexed_run)
-    (remaining,) = before["factors"][0]["positions"]
-    assert remaining["tradeId"] == later["tradeId"]
-    assert Fraction(remaining["values"]["base"]) == 1000 * (
-        80 - 2 - Fraction(14 * 74 + 17 * 80, 31)
-    )
+    remaining = before["factors"][0]["positions"]
+    assert {p["tradeId"] for p in remaining} == {booked["tradeId"], later["tradeId"]}
+    assert len(remaining) == 2
+    for position in remaining:
+        assert Fraction(position["values"]["base"]) == 1000 * (
+            80 - 2 - Fraction(14 * 74 + 17 * 80, 31)
+        )
     pending = mixed.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': indexed_run})
     stale_request = {**provisional_request, 'operationId': str(uuid4()), 'context': {**operating, 'effectiveOn': '2021-02-01'},
                      'expectedVersion': read()['state']['version'], 'businessKey': 'synthetic_stale_final', 'effectiveAt': '2021-02-01T15:00:00Z',
@@ -208,6 +311,7 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         refused = cash.call('crude/indexed/determination', {**stale_request, 'previewHash': stale_review['previewHash']}, expected=409)
         assert refused['code'] == 'crude_indexed_preview_changed'
     observation_ids[0] = latest
+    check_received_value(mixed, command, indexed_run, body, run_worker)
     final, _ = command('determination', '2021-02-01', 'synthetic_final', receiptId=receipt['eventId'], stage='final', dueAt='2021-02-05T00:00:00Z')
     assert Decimal(final['calculation']['data']['contribution']) == -1000
     final_document, _ = command('document', '2021-02-01', 'synthetic_final_invoice', determinationIds=[final['eventId']], adjusts=[document['eventId']])
