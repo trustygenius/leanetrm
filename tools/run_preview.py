@@ -988,6 +988,10 @@ def main():
                 from check_role_conflicts import check_upgrade as check_roles_upgrade
 
                 check_roles_upgrade(query, migration.read_text())
+            if args.check and migration.name == "0580_own_conflict_reason.sql":
+                from check_role_conflicts import check_own_upgrade
+
+                check_own_upgrade(query, migration.read_text())
             if args.assistant_check and migration.name=='0062_provider_tests.sql':
                 from check_provider_tests import check_upgrade as check_tests_upgrade
                 check_tests_upgrade(query,migration.read_text())

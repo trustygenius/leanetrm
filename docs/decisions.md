@@ -18553,8 +18553,7 @@ the earlier close would show terms that the close does not have.
 
 ## D651 — Roles that defeat a check need a recorded reason
 
-Requested by the owner on 2026-12-30; built on branch `segregation-of-duties`, not
-merged. It extends the fixed roles of Users & access; no role or grant changes.
+Requested by the owner on 2026-12-30; merged on `master` in PR #681. It extends the fixed roles of Users & access; no role or grant changes.
 
 **Problem.** Users & access granted any combination of roles. One person could book
 trades and enter the prices that value them, and nothing refused it, asked why or
@@ -18603,7 +18602,7 @@ that books trades.
 **Remaining.**
 
 - An administrator can record the reason for their own account, even where another
-  administrator could do it.
+  administrator could do it. D652 refuses that.
 - Roles that amend trades without booking them, such as **Trade supervisor**, are
   not in the list.
 - An operator who grants roles in SQL is not refused; the account is then listed
@@ -18612,3 +18611,48 @@ that books trades.
 - The access log and access reviews show the roles, not the reasons. Replaced and
   ended reasons are kept in storage and shown only while their change is among the
   latest 100.
+
+## D652 — Another administrator records the reason for an administrator's own account
+
+Requested by the owner on 2026-12-30; built on branch `separate-exception-recorder`,
+on top of D651, not merged.
+
+**Problem.** D651 lets an account hold conflicting roles for a recorded reason, and an
+administrator could write that reason for their own account. The person it excuses
+then approved it, even where someone else could have.
+
+**Decision.** While another administrator exists, a change to one's own account
+records no reason and replaces none.
+
+- Another administrator is another person whose current roles let them change
+  accounts, and who has accepted their invitation where they were sent one. A suspended
+  administrator is not one, and neither is a service: it may run on the word of the
+  same person.
+- The refusal says what one person could do and that another administrator has to
+  record why. Users & access does not ask for the reason in that case.
+- A workspace with one administrator still works. That administrator records their own
+  reason, and the list shows who recorded it with **for their own account**.
+- A reason in force stays in force when a second administrator arrives, and its holder
+  can save the account without a new one. The second administrator can replace it, in
+  the same words as well, and the list then names them.
+- An administrator can still give up conflicting roles of their own, except
+  **Access administrator**. An administrator's account that held conflicting roles
+  before D651 without a reason needs another administrator at its next save.
+
+**Rejected alternatives.** Always requiring a second person would stop a one-person
+company. Counting services would let an administrator approve through one. Ending an
+own reason as soon as a second administrator exists would leave a working account
+unexplained without anyone having decided so; the list shows it instead.
+
+**Remaining.**
+
+- An administrator can suspend the others, record their own reason and restore them.
+  Every step is in the change history, and the list keeps showing that the reason is
+  their own.
+- The rule knows accounts, not people. One person with two administrator accounts, or
+  two administrators who agree, can still approve each other.
+- The database would take a reason from a service that holds **Access administrator**
+  as another administrator's. No service can sign in to give one, and a release that
+  let one administer access would have to refuse it.
+- Nobody is told that an own reason waits for a second look once another administrator
+  exists.

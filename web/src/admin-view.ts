@@ -15,12 +15,14 @@ type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Audit={operationId:string;at:string;actor:string;action:string;conflictReason:string|null;before:Member|null;after:Member};
 // Two permissions one person should not hold together, and what holding both allows; the description completes "One person could".
 type Conflict={code:string;description:string;permissions:string[]};
-type AccountConflict={id:string;conflict:string;reason:string|null;by:string|null;at:string|null};
+// own marks a reason the account's holder recorded.
+type AccountConflict={id:string;conflict:string;reason:string|null;by:string|null;own:boolean;at:string|null};
+// reasonNeedsAnother is the reader's own account while another administrator can record its reason.
 // Every role and kind is listed so each account can be named; only assignable roles and creatable kinds are offered.
-type Directory={members:Member[];roles:{code:string;name:string;permissions:string[]|null;assignable:boolean}[];conflicts:Conflict[];accountConflicts:AccountConflict[];audit:Audit[];kinds:{code:string;name:string;creatable:boolean}[];canCreate?:boolean};
+type Directory={members:Member[];roles:{code:string;name:string;permissions:string[]|null;assignable:boolean}[];conflicts:Conflict[];accountConflicts:AccountConflict[];reasonNeedsAnother:string|null;audit:Audit[];kinds:{code:string;name:string;creatable:boolean}[];canCreate?:boolean};
 
 export function knownAdministrationRejection(code:string|undefined):boolean{
-  return !!code&&['admin_conflict','admin_input','last_administrator','self_access_change','admin_limit','agent_managed','conflicting_roles','conflict_reason_input','conflict_reason_unused',
+  return !!code&&['admin_conflict','admin_input','last_administrator','self_access_change','admin_limit','agent_managed','conflicting_roles','own_conflict_reason','conflict_reason_input','conflict_reason_unused',
     'access_denied','request_format','request_too_large','request_token','definition_rejected'].includes(code);
 }
 // The workspace's agent grants follow its members (docs/ai-assistant.md §7.1).
@@ -62,21 +64,32 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   }
   const chosenRoles=()=>[...get('admin-roles').querySelectorAll<HTMLInputElement>('input:checked')].map(box=>box.value);
   // What the chosen roles would let one person do, from the served conflicts. The server decides; this asks for the reason
-  // before it refuses. A suspended account is saved without one.
+  // before it refuses. A suspended account is saved without one, and another administrator records it for the reader's own.
   function renderConflictFields(){
     const held=new Set(directory?.roles.filter(role=>chosenRoles().includes(role.code)).flatMap(role=>role.permissions??[])??[]);
     const conflicts=directory?.conflicts.filter(conflict=>conflict.permissions.every(permission=>held.has(permission)))??[];
     get('admin-conflict-fields').hidden=!conflicts.length;
     const reason=get<HTMLInputElement>('admin-conflict-reason');
-    if(!conflicts.length)reason.value='';
+    const byAnother=!!selected&&selected.id===directory?.reasonNeedsAnother;
+    get('admin-conflict-entry').hidden=byAnother;
+    if(!conflicts.length||byAnother)reason.value='';
     const recorded=new Map(directory?.accountConflicts.filter(c=>c.id===selected?.id&&c.reason!==null).map(c=>[c.conflict,c.reason!]));
     const unexplained=conflicts.some(conflict=>!recorded.has(conflict.code)),active=!selected||get<HTMLInputElement>('admin-enabled').checked;
-    reason.required=unexplained&&active;
+    reason.required=unexplained&&active&&!byAnother;
     get('admin-conflict-warning').textContent=conflicts.length?publicText(`With these roles one person could ${conflicts.map(c=>c.description).join('; ')}.`):'';
     const inForce=[...new Set(conflicts.flatMap(c=>recorded.get(c.code)??[]))].join(' · ');
-    get('admin-conflict-help').textContent=publicText((inForce?`Recorded: ${inForce} `:'')+(!unexplained?'Leave this empty to keep it, or enter a new reason to replace it.'
+    get('admin-conflict-help').textContent=publicText((inForce?`Recorded: ${inForce} `:'')+(byAnother?unexplained?'Another administrator has to record the reason for your own account.':'Another administrator can replace it.'
+      :!unexplained?'Leave this empty to keep it, or enter a new reason to replace it.'
       :'The reason is kept with your name and the time, and stays on record.'+(inForce?' It covers all of these roles and replaces the one recorded.':'')));
     checkConflictReason();
+  }
+  // Other administrators can come and go after the directory was read, and a refusal says whether one can record the reason.
+  function correctReasonNeedsAnother(account:unknown,code:string|undefined){
+    if(!directory||typeof account!=='string')return;
+    if(code==='own_conflict_reason')directory.reasonNeedsAnother=account;
+    else if(code==='conflicting_roles'&&account===directory.reasonNeedsAnother)directory.reasonNeedsAnother=null;
+    else return;
+    renderConflictFields();
   }
   // Spaces alone fill a required field but record no reason.
   function checkConflictReason(){
@@ -149,7 +162,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
     renderRegularTable(get('admin-conflicts'),'admin-conflicts',profile(),['Account','Access','One person could','Reason','Recorded by','Recorded'],held.map(c=>{
       const member=directory!.members.find(m=>m.id===c.id),conflict=directory!.conflicts.find(d=>d.code===c.conflict);
       if(!member||!conflict)throw Error('The account directory is inconsistent. Refresh accounts.');
-      return [displayName(member.name),member.enabled?'Active':'Suspended',conflict.description,c.reason??'No reason recorded',c.by??'',c.at===null?'':displayInstant(c.at,zone())];
+      return [displayName(member.name),member.enabled?'Active':'Suspended',conflict.description,c.reason??'No reason recorded',c.by===null?'':c.own?`${c.by}, for their own account`:c.by,c.at===null?'':displayInstant(c.at,zone())];
     }),[],busy);
   }
   // Read-only: each person grants and revokes their own.
@@ -187,6 +200,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
       if(owner!==profile()||pending.command!==command)return;
       const code=(error as {code?:string}).code;
       if(code==='access_denied')clearDirectory();
+      correctReasonNeedsAnother(command.body.id,code);
       pending.failed(code,previouslyUncertain);store();pendingNote();throw error;
     }
     pending.clear();store();selected=member;await updated();await load();

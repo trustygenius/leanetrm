@@ -38,7 +38,7 @@ CHECK_ROLES = ("preview_", "synthetic_")
 class Accounts:
     """The account changes these checks make, as one signed-in administrator."""
 
-    def __init__(self, client: PreviewClient) -> None:
+    def __init__(self, client: "PreviewClient | SignedIn") -> None:
         """Keep the administrator's session."""
         self.client = client
 
@@ -108,6 +108,40 @@ def check_upgrade(query: Callable[[str], str], migration: str) -> None:
     )
 
 
+def changed_text(signature: str) -> str:
+    """Return the statement that redefines a function with one more comment in its text."""
+    return (
+        "DO $change$BEGIN EXECUTE regexp_replace("
+        f"pg_get_functiondef('{signature}'::regprocedure),'(AS \\$[a-z]*\\$)','\\1/* changed */');END$change$;"
+    )
+
+
+def check_own_upgrade(query: Callable[[str], str], migration: str) -> None:
+    """Before 0580 applies: refuse to replace a function of the rule that is not the one it was written against."""
+    directory = "security.administration_directory()"
+    settle = (
+        "security.settle_duty_exceptions(uuid,uuid,uuid,uuid,text,jsonb,jsonb,boolean)"
+    )
+    listed = "security.account_conflicts(uuid,uuid)"
+    login = "openetrm_runtime"
+    check_guard(
+        query,
+        migration,
+        "0580",
+        "own_conflict_reason",
+        (
+            (f"ALTER FUNCTION {settle} SET work_mem='64kB';", settle),
+            (changed_text(settle), settle),
+            (changed_text(listed), listed),
+            (changed_text(directory), directory),
+            (f"GRANT EXECUTE ON FUNCTION {settle} TO {login};", settle),
+            (f"ALTER FUNCTION {listed} SECURITY DEFINER;", listed),
+            (f"ALTER FUNCTION {directory} SECURITY INVOKER;", directory),
+            (f"REVOKE EXECUTE ON FUNCTION {directory} FROM {login};", directory),
+        ),
+    )
+
+
 def run_checks(
     client: Callable[[], PreviewClient],
     check: Callable[..., None],
@@ -124,6 +158,26 @@ def run_checks(
     check_changed_roles(accounts, check, query)
     check_earlier_conflicts(accounts, check, query)
     check_storage(accounts, check, query)
+    check_own_account(admin, check, query)
+    check_sole_administrator(admin, check, query)
+    suspend_administrators(Accounts(SignedIn(admin, "admin")), check)
+
+
+def suspend_administrators(accounts: Accounts, check: Callable[..., None]) -> None:
+    """Suspend the administrators these checks created, so the installed one is again the only one."""
+
+    def created() -> list[dict[str, Any]]:
+        return [
+            member
+            for member in accounts.client.call("admin")["members"]
+            if member["login"].startswith("conflict_")
+            and member["enabled"]
+            and "access_administrator" in member["roles"]
+        ]
+
+    for member in created():
+        accounts.update(member, enabled=False)
+    check("the administrators these checks created are suspended again", not created())
 
 
 def check_conflicting_pairs(accounts: Accounts, check: Callable[..., None]) -> None:
@@ -433,8 +487,227 @@ def check_storage(
         == "0"
         and query(
             "SELECT count(*) FROM pg_proc WHERE oid IN('security.settle_duty_exceptions(uuid,uuid,uuid,uuid,text,jsonb,jsonb,boolean)'::regprocedure,"
-            "'security.account_conflicts(uuid,uuid)'::regprocedure,'security.role_conflicts(jsonb)'::regprocedure) "
+            "'security.account_conflicts(uuid,uuid)'::regprocedure,'security.role_conflicts(jsonb)'::regprocedure,"
+            "'security.another_administrator(uuid,uuid,uuid)'::regprocedure) "
             "AND has_function_privilege('openetrm_runtime',oid,'EXECUTE');"
         ).strip()
         == "0",
     )
+
+
+class SignedIn:
+    """One person of a shared session, which can sign in only as the accounts it created."""
+
+    def __init__(self, session: PreviewClient, login: str) -> None:
+        """Keep the shared session and the person's login."""
+        self.session = session
+        self.login = login
+
+    def call(self, path: str, *arguments: object, **options: object) -> dict[str, Any]:
+        """Sign in as this person, then make the request."""
+        self.session.call("profile", {"profile": self.login})
+        return self.session.call(path, *arguments, **options)
+
+
+def recorded(accounts: Accounts, account: dict[str, Any]) -> list[tuple[Any, ...]]:
+    """Return who recorded each reason of the account, and whether it was the account's own holder."""
+    return [
+        (c["reason"], c["by"], c["own"])
+        for c in accounts.client.call("admin")["accountConflicts"]
+        if c["id"] == account["id"]
+    ]
+
+
+def check_own_account(
+    session: PreviewClient, check: Callable[..., None], query: Callable[[str], str]
+) -> None:
+    """Refuse an administrator's reason for their own account while another administrator can record it."""
+    could = CONFLICTS["access_administrator", "trader"]
+    accounts = Accounts(SignedIn(session, "admin"))
+    first = accounts.create("conflict_first_admin", ["access_administrator"])
+    second = accounts.create("conflict_second_admin", ["access_administrator"])
+    as_first = Accounts(SignedIn(session, "conflict_first_admin"))
+    as_second = Accounts(SignedIn(session, "conflict_second_admin"))
+    both = ["access_administrator", "trader"]
+    for name, given in (
+        ("without a reason", {}),
+        ("with one", {"conflictReason": "Synthetic own reason"}),
+    ):
+        refused = as_first.update(first, roles=both, expected=422, **given)
+        check(
+            f"an administrator cannot give their own account conflicting roles {name}",
+            refused["code"] == "own_conflict_reason"
+            and could in refused["message"]
+            and "Another administrator" in refused["message"]
+            and accounts.read("conflict_first_admin") == first,
+        )
+    check(
+        "each administrator is told that another has to record the reason for their own account",
+        as_first.client.call("admin")["reasonNeedsAnother"] == first["id"]
+        and as_second.client.call("admin")["reasonNeedsAnother"] == second["id"],
+    )
+    approved = as_second.update(
+        first, roles=both, conflictReason="Synthetic second opinion"
+    )
+    by_second = [("Synthetic second opinion", second["name"], False)]
+    check(
+        "another administrator records the reason",
+        recorded(accounts, first) == by_second,
+    )
+    renamed = as_first.update(approved, name="Synthetic renamed administrator")
+    check(
+        "the account's holder can save it without a reason and keeps the one recorded",
+        recorded(accounts, first) == by_second,
+    )
+    refused = as_first.update(renamed, conflictReason="Synthetic own", expected=422)
+    check(
+        "the account's holder cannot replace the reason another administrator recorded",
+        refused["code"] == "own_conflict_reason"
+        and recorded(accounts, first) == by_second,
+    )
+    as_first.update(renamed, roles=["access_administrator"])
+    check("the account's holder can give the role up", recorded(accounts, first) == [])
+    # Roles held from before the rule, with no reason.
+    query(
+        "INSERT INTO security.role_grants(id,principal_id,role_id,tenant_id,workspace_id,granted_from,granted_to,revoked) "
+        f"SELECT gen_random_uuid(),'{first['id']}',(SELECT id FROM security.roles WHERE code='trader'),tenant_id,workspace_id,"
+        "clock_timestamp()-INTERVAL '1 minute','9999-12-31',false FROM security.workspace_memberships "
+        f"WHERE principal_id='{first['id']}';"
+    )
+    held = accounts.read("conflict_first_admin")
+    assert held is not None
+    refused = as_first.update(held, expected=422)
+    check(
+        "an administrator with earlier conflicting roles is sent to another administrator",
+        refused["code"] == "own_conflict_reason",
+    )
+    as_second.update(held, conflictReason="Synthetic earlier roles")
+    check(
+        "who records the reason for them",
+        recorded(accounts, first)
+        == [("Synthetic earlier roles", second["name"], False)],
+    )
+
+
+def counted_administrator(query: Callable[[str], str], sole: str) -> dict[str, bool]:
+    """Return whether the trader counts as another administrator, by what they hold and whether they can sign in.
+
+    Every change is made in one transaction, which is rolled back.
+    """
+    role = str(uuid4())
+    trader = "(SELECT principal_id FROM security.workspace_memberships WHERE login_handle='trader')"
+    grant = f"UPDATE security.role_grants SET granted_to={{}} WHERE role_id='{role}';"
+    enabled = f"UPDATE security.principals SET enabled={{}} WHERE id={trader};"
+    steps = {
+        "one administration permission": (
+            f"INSERT INTO security.roles(id,code,name) VALUES('{role}','synthetic_partial','Synthetic partial');"
+            f"INSERT INTO security.role_permissions VALUES('{role}','ManageAccess');"
+            "INSERT INTO security.role_grants(id,principal_id,role_id,tenant_id,workspace_id,granted_from,granted_to,revoked) "
+            f"SELECT gen_random_uuid(),principal_id,'{role}',tenant_id,workspace_id,"
+            "clock_timestamp()-INTERVAL '1 hour','9999-12-31',false "
+            f"FROM security.workspace_memberships WHERE principal_id={trader};"
+        ),
+        "both": f"INSERT INTO security.role_permissions VALUES('{role}','ManageIdentities');",
+        "both, expired": grant.format("clock_timestamp()-INTERVAL '1 minute'"),
+        "both, disabled": grant.format("'9999-12-31'") + enabled.format("false"),
+        "both, invited": enabled.format("true")
+        + "INSERT INTO security.hosted_accounts(principal_id,issuer,tenant_id,workspace_id) "
+        "SELECT principal_id,'https://synthetic.invalid',tenant_id,workspace_id "
+        f"FROM security.workspace_memberships WHERE principal_id={trader};",
+        "both, invitation accepted": "UPDATE security.hosted_accounts "
+        f"SET login='synthetic_trader',password_hash='synthetic' WHERE principal_id={trader};",
+    }
+    answer = (
+        "SELECT 'counted '||security.another_administrator(tenant_id,workspace_id,principal_id) "
+        f"FROM security.workspace_memberships WHERE principal_id='{sole}';"
+    )
+    output = query(
+        f"BEGIN;{''.join(step + answer for step in steps.values())}ROLLBACK;"
+    )
+    counted = [
+        line.endswith("true")
+        for line in output.splitlines()
+        if line.startswith("counted")
+    ]
+    return dict(zip(steps, counted, strict=True))
+
+
+def check_sole_administrator(
+    session: PreviewClient, check: Callable[..., None], query: Callable[[str], str]
+) -> None:
+    """Let the only administrator record their own reason, listed as their own until another replaces it."""
+    accounts = Accounts(SignedIn(session, "admin"))
+    sole = accounts.create("conflict_sole_admin", ["access_administrator"])
+    other = accounts.create("conflict_other_admin", ["access_administrator"])
+    accounts.create("conflict_admin_service", ["access_administrator"], kind="service")
+    as_sole = Accounts(SignedIn(session, "conflict_sole_admin"))
+    as_other = Accounts(SignedIn(session, "conflict_other_admin"))
+    # Every other person who administers access stands down for this check, and is restored after it.
+    others = (
+        "FROM security.workspace_memberships m JOIN security.principals p ON p.id=m.principal_id "
+        "WHERE m.enabled AND p.kind='human' AND security.principal_has_permission("
+        "m.principal_id,m.tenant_id,m.workspace_id,'ManageAccess',clock_timestamp()) "
+        f"AND m.principal_id NOT IN('{sole['id']}','{other['id']}')"
+    )
+    standing_down = query(
+        f"SELECT string_agg(quote_literal(m.principal_id),',') {others};"
+    )
+    change = (
+        "UPDATE security.workspace_memberships SET enabled={} "
+        f"WHERE principal_id IN({standing_down.strip()});"
+    )
+    query(change.format("false"))
+    try:
+        both = ["access_administrator", "trader"]
+        refused = as_sole.update(
+            sole, roles=both, conflictReason="Synthetic one-person desk", expected=422
+        )
+        suspended = as_sole.update(other, enabled=False)
+        check(
+            "one other administrator is enough to refuse, and a suspended one or a service is not",
+            refused["code"] == "own_conflict_reason"
+            and as_sole.client.call("admin")["reasonNeedsAnother"] is None,
+        )
+        check(
+            "only someone who can sign in and change accounts counts, not before their invitation is accepted",
+            counted_administrator(query, sole["id"])
+            == {
+                "one administration permission": False,
+                "both": True,
+                "both, expired": False,
+                "both, disabled": False,
+                "both, invited": False,
+                "both, invitation accepted": True,
+            },
+        )
+        operation = str(uuid4())
+        own = as_sole.update(
+            sole,
+            roles=both,
+            conflictReason="Synthetic one-person desk",
+            operationId=operation,
+        )
+        by_holder = [("Synthetic one-person desk", sole["name"], True)]
+        check(
+            "the only administrator records their own reason, listed as their own",
+            recorded(as_sole, sole) == by_holder,
+        )
+        as_sole.update(suspended, enabled=True)
+        retried = as_sole.update(
+            sole,
+            roles=both,
+            conflictReason="Synthetic one-person desk",
+            operationId=operation,
+        )
+        check(
+            "a second administrator leaves that reason in force and a retry returns its outcome",
+            recorded(as_other, sole) == by_holder and retried == own,
+        )
+        as_other.update(own, conflictReason="Synthetic one-person desk")
+        check(
+            "another administrator who gives the same reason replaces it with their own record",
+            recorded(as_other, sole)
+            == [("Synthetic one-person desk", other["name"], False)],
+        )
+    finally:
+        query(change.format("true"))

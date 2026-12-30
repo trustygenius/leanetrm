@@ -566,10 +566,12 @@ refuses a close-out or adjustment draft at a close after which the future or swa
 is known to change, or a period of the swap to settle, with migration 0578. Open
 after it: a future finally settled after the close is still drafted, and nothing
 links a booked close-out to the position it closes.
-[D651](decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason) (built on
-branch `segregation-of-duties`, not merged) has Users & access refuse roles that let
+[D651](decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason) (merged on
+`master` in PR #681) has Users & access refuse roles that let
 one person act on both sides of a check, unless a reason is recorded, with migration
-0579. Open after it: an administrator can record the reason for their own account.
+0579. [D652](decisions.md#d652--another-administrator-records-the-reason-for-an-administrators-own-account)
+(branch `separate-exception-recorder`, not merged) adds that another administrator
+records the reason for an administrator's own account, with migration 0580.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and

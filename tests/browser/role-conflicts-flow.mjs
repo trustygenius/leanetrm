@@ -1,4 +1,5 @@
-// Run as an administrator on Users & access. Creates one account whose roles conflict and gives one up again.
+// Run as an administrator on Users & access. Creates one account whose roles conflict and gives one up again, then makes it
+// an administrator for as long as it takes to show that the one signed in cannot record a reason for their own account.
 export async function checkRoleConflicts({evaluate,wait,click,set,submit,check,idle},stamp,step=async()=>{}){
  const q=selector=>`document.querySelector(${JSON.stringify(selector)})`,shown=selector=>`!!${q(selector)}?.offsetParent`;
  const name='Synthetic desk '+stamp,could='book trades and enter the prices that value them',reason='The desk has two people. Risk checks the marks each month.';
@@ -30,4 +31,18 @@ export async function checkRoleConflicts({evaluate,wait,click,set,submit,check,i
  await submit('#admin-form');await wait(idle);
  await check('an account without conflicting roles leaves the list',`!${listed}&&${q('#admin-audit')}.textContent.includes(${JSON.stringify(reason)})`);
  await step('Taking the role away ends the conflict. The recorded reason stays in the change history.','#admin-audit');
+ const administrator=await evaluate(`${q('#admin-audit')}.querySelector('tbody tr').cells[1].textContent`);
+ const open=async account=>{
+  await evaluate(`[...document.querySelectorAll('#admin-members tbody tr')].find(r=>r.cells[0].textContent===${JSON.stringify(account)}).querySelector('button').click()`);
+  await wait(`${q('#admin-name')}.value===${JSON.stringify(account)}`);
+ };
+ await choose('trader');await choose('access_administrator');await submit('#admin-form');await wait(idle);
+ await open(administrator);await choose('trader');
+ await check('an administrator is not asked for the reason for their own account while another can record it',
+  `${shown('#admin-conflict-warning')}&&!${shown('#admin-conflict-reason')}&&${q('#admin-conflict-help')}.textContent==='Another administrator has to record the reason for your own account.'`);
+ await step('An administrator cannot approve their own account while there is another administrator.','#admin-conflict-fields');
+ await submit('#admin-form');
+ await check('saving it is refused and says who can',`${q('#error')}.textContent.includes('Another administrator has to record the reason for your own account.')`,`${q('#error')}.textContent`);
+ await step('Saving it anyway is refused.','#error');
+ await open(name);await choose('access_administrator');await choose('viewer');await submit('#admin-form');await wait(idle);
 }
