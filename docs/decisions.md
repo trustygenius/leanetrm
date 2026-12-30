@@ -55,8 +55,8 @@ D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
 migration `0532`; deployment qualification remains separate); D573 records merged
 F5 (PR #565, migrations `0536`–`0537`; deployment qualification remains separate);
-D599 records F6 operational cost-phase qualification implemented on branch
-`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned.
+D599 records F6 operational cost-phase qualification, merged in PR #600.
+F7–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -99,8 +99,9 @@ implicitly unposts a journal, reverses cash or rewrites an old statement.
 The [shared interaction prototype](accounting-close.md#selected-interaction-prototype)
 fixes consolidated source detail/review, structural-only native access and whole-
 book close flows, using the same typed commands for assistants. F5/F11 provide
-visual refinement and executable human/assistant qualification. P46/P47 shared
-slices remain assigned once to F7/F8. Internal reconciled close is required;
+visual refinement and executable human/assistant qualification. D653 moves the
+first P46/P47 reads ahead of accounting. F7 and F8 retain ownership of the
+crude and freight extensions. Internal reconciled close is required. An
 external GL needs a named consumer. No new numeric decision or migration is
 reserved by this design approval.
 
@@ -711,7 +712,7 @@ through the evidence and acceptance criteria in the plan.
 | P43 | Execute D253's booked schedules directly with dynamic inputs under one resolved context | [side-plans.md](side-plans.md): answers D253's row-node question for D258's retained schedules. Rows are retained relationally but are not individual calculation-graph nodes. The owner's 2026-10-29 amendment supersedes compilation per calculation: booking retains the complete executable schedule, and valuation directly reads its price, quantity and discount inputs under one context with explicit per-role cutoffs. Independent authorized source reads run concurrently in bounded batches; source selection and evaluated row states vary with context while the stored instructions do not. Scenarios recompute affected terms and report no per-node amount. No cross-calculation value cache. Accepted for the local implementation trial on 2026-10-28, amended 2026-10-29; direct-execution implementation and qualification remain pending |
 | P44 | Compose typed physical lifecycle and cash objects around trade bindings | Proposed implementation of D303: [ownership, capabilities, lineage, valuation and staged consumers](physical-lifecycle-design.md). Preserve existing crude/swap behavior, prove a selected gas consumer and a distinct power geometry, and extract only matching mechanisms. Proposed ledger/schedule, constraint-assessment and lifecycle types are not current APIs. Qualify native-interval conservation, measured-breach preservation, enforced-plan races and scoped idempotent notifications for the facility consumer; no universal invoice/finality/rounding/title/operating-limit rule or LNG/NGL model is selected. |
 | P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is outside this repository's plan (revised 2026-12-14). D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
-| P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
+| P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A merged under D515 (PR #455). Phase B added document series, billing details and issue under D523 (PR #463), then [remittance instructions](settlement-documents.md#remittance-instructions) under D603 (PR #625). Full credit notes and dispatch remain planned. See [shared settlements](shared-settlements-plan.md) for the next steps. |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
 | P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). Revised 2026-12-14: further ultra-scale acceleration beyond the merged worker pool and C# kernels (wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job wiring, multi-node throughput tuning, reverse-mode AAD, distributed sharding and native/Rust kernels) is outside this repository's plan |
 | P49 | Add a document register over the existing content store | Proposed in the [design](superpowers/specs/2026-12-16-document-repository-design.md) and selected by the owner on 2026-12-16 (D607). R1a, the scan gate and the register for agreement supporting documents, term sheets and confirmation files (PDF), is merged; R1b office formats are implemented on a pending pull request branch; R2 received invoices (P46 Phase E) and R3 dispatched copies remain. Adds no store and no storage setting |
@@ -16752,7 +16753,7 @@ existing verification groups, failure requirements and publication controls.
 
 ## D599 — Operational landed-cost qualification and recovery (F6)
 
-Implemented on the F6 branch, pending integration (2026-12-14). No migration
+Implemented on the F6 branch on 2026-12-14 and merged in PR #600. No migration
 or accounting policy changes. [The cost contract](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
 covers CP01–CP26 for the operational phase through F5 (PR #565).
 
@@ -18656,3 +18657,29 @@ unexplained without anyone having decided so; the list shows it instead.
   let one administer access would have to refuse it.
 - Nobody is told that an own reason waits for a second look once another administrator
   exists.
+
+## D653 — Shared settlements before credit and financial close
+
+Agreed direction, 2026-12-30. Reconcile outstanding claims before using them
+to measure counterparty exposure or check a subledger. An invoice,
+an application and a journal can all refer to one claim. Counting documents or
+summing reports would duplicate it. A credit clearance answers whether a party
+and product were approved. It supplies neither a monetary limit nor evidence
+that a new trade fits within one.
+
+Start with [shared settlements](shared-settlements-plan.md) under D507.
+Keep the selected first sources, the S0 controls and the P46 counterparty
+workflow. Reuse the same typed reads for open items, aging,
+[counterparty credit](counterparty-credit.md) and [accounting](accounting-close.md).
+Each consumer must establish its own population and demonstrate completeness.
+Separate payment netting, default close-out rights and collateral eligibility.
+Commercial corrections remain native even when a limit is exceeded or a
+financial period is closed.
+
+The [delivery order](plan.md#shared-settlements-first) puts credit administration
+and current exposure ahead of pre-trade enforcement. It retains the fixed
+crude and freight qualification for the shared subledger and places advanced
+analytics after credit controls. The [credit plan](credit-plan.md) describes
+proposed phases and synthetic acceptance cases. This decision selects no live
+limits, legal opinions, recognition rules, overrides, models, schema or new
+permissions. The existing booking checks remain in force.

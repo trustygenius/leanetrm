@@ -189,7 +189,7 @@ remain future consumers.
 ## Front-to-back product scope and proposed extensions
 
 The product requirement spans power, gas, crude, LNG and NGLs, multiple currencies,
-and front-to-back trade, physical, risk, settlement and accounting workflows.
+and front-to-back trade, physical, market risk, credit, settlement and accounting workflows.
 The [practitioner coverage map](front-to-back-coverage.md) separates that intended
 scope from implemented consumers. It does not qualify NGL operations or a full
 accounting engine by association with shared infrastructure.
@@ -204,6 +204,28 @@ market-, contract- and method-specific behavior requires explicit supported
 consumers. These proposals select no plugin framework, table catalog, live
 financial policy or external deployment. Instrument/Side pricing, independently
 owned booked schedules and the existing accounting-policy boundary remain in force.
+
+## Counterparty credit and shared settlements
+
+[D653](decisions.md#d653--shared-settlements-before-credit-and-financial-close)
+sets the [delivery order](plan.md#shared-settlements-first).
+On supported bilateral trades the desk already tests the agreement and
+product clearance. Monetary limits and portfolio credit decisions are proposed.
+The [credit design](counterparty-credit.md) belongs in the common core.
+Product modules retain their own trade valuation, settlement and cash evidence.
+
+| Owner | Proposed responsibility |
+| --- | --- |
+| [Settlements](shared-settlements-plan.md) | Read obligations, external cash and applications from their native ledgers. Preserve the source grain, revision, reporting context and visibility when deriving open items. |
+| Credit | Combine those open items with independently supported remaining values and delivered claims. Resolve coverage, eligible offsets and limit usage under explicit agreements and policy. Persist the evidence for a decision without copying the claim. |
+| [Accounting](accounting-close.md) | Recognize and reconcile each occurrence by book and purpose. An accrual, reclassification or journal adds no commercial balance. |
+
+Use the same business instant and resolved knowledge cutoff across a read.
+Current access governs every contributing scope. A labeled partial cash view
+can help an operator investigate. Any missing required contributor blocks a
+credit decision or complete close. Credit never changes the Instrument/Side
+pricing contract, infers rights from payment netting or suppresses a valid
+delivery or payment.
 
 ## Next crude parcel increment: landed costs through financial close
 
@@ -220,8 +242,8 @@ bridges (D566, migration 0532). PR #565 merged F5: shared operational landed-cos
 workspace components and `crude_parcels` assistant parity (D573, migrations
 0536–0537; deployment qualification remains separate). F6 operational cost-phase
 qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
-live `crude_parcels` assistant E2E and CI routing) is implemented on branch
-`codex/parcel-f6-20261214`, pending integration. Shared accruals, AP/AR, journals,
+live `crude_parcels` assistant E2E and CI routing) merged in PR #600.
+Shared accruals, AP/AR, journals,
 inventory measurement and financial close remain F7–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
@@ -271,10 +293,10 @@ closing journals; periods use exact published clock captures.
 Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
 uniqueness, reconciliation and close form one cross-asset backend contract. Crude
 is the first qualified posting consumer, not a separate journal engine. Reuse
-the required P46/P47 shared adapter contracts delivered in F7/F8; merged
-0467/0474 are gas-only, not crude/freight matching APIs. Native products retain
-typed references,
-signs, correction semantics and source authority. No generic obligation registry,
+the P46/P47 reads from the first settlement work. F7/F8 must extend and
+qualify them for crude and freight. Migrations 0467/0474 cover gas only.
+Native products retain typed references, signs, correction semantics and
+source authority. No generic obligation registry,
 commodity switch, second event store or speculative financial framework. The
 accounting engine neither changes Instrument/Side PV nor creates external cash.
 
@@ -382,8 +404,7 @@ read, embeds the presentation-only operational landed-cost panel inside
 **Parcels & movements** with `ReadParcelCosts` visibility separation and reload
 recovery, and admits operating-date `crude_parcels` assistant page reports and
 explicit-permission operations.
-D599 (**implemented on branch `codex/parcel-f6-20261214`, pending integration**; no
-new migrations) qualifies the F1–F5 operational landed-cost phase end-to-end
+D599 (merged in PR #600 without new migrations) qualifies the F1–F5 operational landed-cost phase end-to-end
 across CP01–CP26, populated `0491`→`HEAD` upgrade preservation across D533,
 fixed crude and indexed crude histories, live dated `crude_parcels` assistant
 E2E, UI reload-recovery and historical-cutoff fixes, and CI routing in
@@ -472,11 +493,11 @@ schema migrations or external packages) adds unified managed
 [margin methodology adapters](margin-adapters.md) (`IMarginMethodologyAdapter`,
 `MarginAssessment` facade, `MarginAdapterRegistry`), clean-room CME STP FIXML /
 ICE Trade Capture FIX 4.4 / broker drop-copy / settlement / clearing statement /
-unified ISO and reference adapters, clean-room local legacy SPAN risk-array,
-BCBS–IOSCO standardized schedule, deterministic fixed-point SIMM and native
+unified ISO and reference adapters, local risk-array, standardized schedule,
+deterministic fixed-point bilateral margin and native
 `RiskEngine` futures PV scenario-scan (`NativeScenarioScanMarginAdapter` +
 offline `tools/OpenEtrm.ExchangeDemo`) evaluators, external HTTP/JSON proxy
-clients for CME SPAN 2, ICE IRM 1/2 and external SIMM, and explicitly labelled
+clients for external margin calculations and explicitly labelled
 synthetic loopback proxies (`SyntheticProxy`). Official-mode adapters enforce
 HTTPS (blocking loopback hosts), reject synthetic-proxy header spoofing and
 never fall back silently to a proxy or alternate methodology. See

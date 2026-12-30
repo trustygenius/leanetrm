@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1",
   "sourceAuditDate": "2026-12-14",
-  "statusNote": "Capabilities reflect the audited source tree, delivery plan and owning technical guides. Hosted deployment qualification and installation-specific production approval remain separate gates.",
+  "statusNote": "The next front-to-back work puts shared settlements first. Reconcile cash, open items and aging before using them for counterparty credit and financial close. Hosted deployment and production approval remain separate.",
   "statuses": [
     {
       "id": "built",
@@ -124,7 +124,7 @@
       "num": "03",
       "name": "Risk, P&L & Margin",
       "short": "Risk & P&L",
-      "desc": "Scenario repricing, Greeks, P&L explain, VaR/ES, margin analytics, clearing reconciliation and compute."
+      "desc": "Scenario repricing, Greeks, P&L explain, VaR/ES, margin analytics, clearing reconciliation, compute and planned counterparty credit controls."
     },
     {
       "id": "physical",
@@ -185,7 +185,7 @@
       "stage": "capture",
       "status": "built",
       "title": "Exchange STP Trade Intake & Post-Booking Amendments",
-      "built": "Clean-room CME FIXML STP, ICE FIX 4.4 and broker drop-copy intake with private RLS staging, external account-to-book mappings, reviewed atomic futures booking and post-booking amendment review.",
+      "built": "Exchange FIXML, FIX 4.4 and broker drop-copy intake with private RLS staging, external account-to-book mappings, reviewed atomic futures booking and post-booking amendment review.",
       "gap": "STP booking for options/swaps, persistent live FIX sessions and bust/cancellation execution follow booked-trade cancellation.",
       "doc": "docs/exchange-connectors.md"
     },
@@ -276,8 +276,8 @@
       "stage": "pricing",
       "status": "built",
       "title": "Exchange Settlement Intake & Audited Interval Series",
-      "built": "Persisted CME/ICE and regional (AECO/NBP/TTF/EEX) settlement intake with hosted-safe file upload, positive quote multipliers, exact therm_ec/therm_us, explicit contract mapping and atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters, EPEX SPOT 60m/15m DST power import, D564).",
-      "gap": "Direct connectors for licensed commercial market-data vendors (Bloomberg, LSEG, S&P Global Commodity Insights / Platts, Argus) and automated live vendor polling depend on installation vendor licenses and entitlements and are outside this repository's plan; CSV and retained settlement-file intake handle exported feeds.",
+      "built": "Persisted exchange and regional (AECO/NBP/TTF/EEX) settlement intake with hosted-safe file upload, positive quote multipliers, exact therm_ec/therm_us, explicit contract mapping and atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters, EPEX SPOT 60m/15m DST power import, D564).",
+      "gap": "Direct market-data connections and automated polling depend on each installation's licenses and entitlements. The plan covers exported files and retained settlement records.",
       "doc": "docs/exchange-connectors.md"
     },
     {
@@ -308,7 +308,7 @@
       "unknownCategory": "Vendor & Clearing Feeds",
       "title": "Commercial Price-Agency Licenses & Live Market-Data Entitlements",
       "built": "Clean-room intake boundaries, SHA-256 provenance and strict non-redistribution rules are enforced.",
-      "gap": "Live commercial curve/index/assessment feeds, vendor redistribution entitlements, publication-finality SLA rules and direct commercial vendor connectors (Bloomberg, LSEG, S&P Global Commodity Insights / Platts, Argus) depend on each installation's licensed data contracts and are outside this repository's plan.",
+      "gap": "Live curve, index and assessment feeds, redistribution rights and publication deadlines depend on each installation's contracts. Direct commercial feed connections remain outside the plan.",
       "doc": "docs/exchange-connectors.md"
     },
     {
@@ -377,8 +377,8 @@
       "stage": "risk",
       "status": "built",
       "title": "Margin Analytics, Clearing Reconciliation & Programmatic API v1",
-      "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local SPAN Risk Array, BCBS-IOSCO Schedule, plus PJM FTR and ERCOT CRR credit estimates under D567), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
-      "gap": "Programmatic write scopes remain upcoming. Certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan.",
+      "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local Risk Array, BCBS-IOSCO Schedule, plus PJM FTR and ERCOT CRR credit estimates under D567), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
+      "gap": "Programmatic write scopes remain upcoming. Certified conformance with official margin methodologies requires licensed materials and remains outside the plan.",
       "doc": "docs/margin-adapters.md"
     },
     {
@@ -402,14 +402,54 @@
       "doc": "docs/plan.md"
     },
     {
+      "id": "c-rsk-10",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "C1 · Credit Groups and Limit Approval",
+      "built": "The desk records legal entities, counterparties and product clearance.",
+      "gap": "Approve dated monetary limits, group membership and review terms. Keep clearance and limit authority separate.",
+      "doc": "docs/credit-plan.md"
+    },
+    {
       "id": "c-rsk-8",
       "asset": "common",
       "stage": "risk",
       "status": "planned",
-      "title": "Counterparty Exposure & Credit Limits",
-      "built": "Trade entry checks credit clearance for supported products.",
-      "gap": "Measure exposure from open deals and delivered balances under documented netting terms. Check group limits, guarantees, letters of credit and collateral without double counting. Track potential future exposure and credit valuation adjustments.",
-      "doc": "docs/plan.md"
+      "title": "C2 · Counterparty Exposure and Credit Limits",
+      "built": "Supported bookings check product clearance. Native ledgers retain open claims.",
+      "gap": "After shared settlements, reconcile remaining swap value and unpaid claims to headroom and breaches. Qualify delivered gas separately. Withhold headroom if coverage is incomplete.",
+      "doc": "docs/counterparty-credit.md"
+    },
+    {
+      "id": "c-rsk-11",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "C3 · Pre-trade Credit Decisions",
+      "built": "Booking and economic amendments check existing agreement and clearance terms.",
+      "gap": "Compare usage before and after a proposed trade. Recheck all applicable limits at booking, prevent competing draws and retain reviewed exceptions.",
+      "doc": "docs/credit-plan.md"
+    },
+    {
+      "id": "c-rsk-12",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "C4 · Netting and Credit Support",
+      "built": "Swap payment netting and margin estimates have their own contracts.",
+      "gap": "Qualify default close-out rights separately. Trace guarantees, letters of credit and collateral to eligible claims and remaining capacity without using support twice.",
+      "doc": "docs/counterparty-credit.md"
+    },
+    {
+      "id": "c-rsk-13",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "C5 · Future Exposure and Credit Valuation Adjustment",
+      "built": "Shared scenarios support market risk repricing.",
+      "gap": "Qualify future exposure profiles, concentration stress and credit valuation adjustments against independently selected models and data. Keep them separate from current limit usage.",
+      "doc": "docs/credit-plan.md"
     },
     {
       "id": "c-rsk-9",
@@ -481,7 +521,7 @@
       "unknownCategory": "Physical Protocols & Telemetry",
       "title": "Live External Operator EDI, Portal APIs & SCADA/Historian Feeds",
       "built": "Native staging, audited interval series (CSV), meter-finality prerequisite, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
-      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, power e-Tag (OATI webTag) / OASIS, electronic confirmations (ICE eConfirm), SCADA/plant time-series historians (such as AVEVA PI System / OSIsoft PI and OPC UA), MDMS/VEE/SQMD meter feeds, field custody measurement (EFM, LACT, run tickets, ATG, CTMS) and carrier manifest formats vary by counterparty and infrastructure operator. LeanETRM consumes audited interval/daily/ticket facts and does not replace SCADA or a plant historian.",
+      "gap": "Pipeline messages, market portals, transmission reservations, electronic confirmations, plant history, meter readings, custody measurements and carrier manifests vary by operator. The supported inputs are audited intervals, daily measurements and tickets.",
       "doc": "docs/front-to-back-coverage.md"
     },
     {
@@ -499,10 +539,30 @@
       "asset": "common",
       "stage": "settlement",
       "status": "active",
-      "title": "Counterparty Statements, Document Series & Unified Settlements View",
-      "built": "Effective-dated settlement terms, monthly counterparty statements, gapless document series and printable invoices/net statements implemented (Gas first consumer).",
-      "gap": "One cross-product Settlements view of determined obligations and cash, cash-to-invoice application, received-invoice matching, remittance instructions and full credit notes.",
-      "doc": "docs/settlement-statements.md"
+      "title": "Counterparty Statements and Numbered Documents",
+      "built": "Gas statements, gapless invoice and net statement numbering, printable documents and approved remittance instructions.",
+      "gap": "Complete credit notes, replacement documents and dispatch evidence. Qualify further products separately.",
+      "doc": "docs/settlement-documents.md"
+    },
+    {
+      "id": "c-set-6",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "Shared Settlements, Open Items and Aging",
+      "built": "Native ledgers record determinations, receipts, payments and applications for supported products.",
+      "gap": "First priority. Reconcile one cash view across futures margin, option premiums, commissions and swaps. Reuse the same items for counterparty balances and aging. Show gaps, partial payments, corrections and reversals.",
+      "doc": "docs/shared-settlements-plan.md"
+    },
+    {
+      "id": "c-set-7",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "Cash Application and Invoice Matching",
+      "built": "Selected product workflows already allocate cash. Gas documents identify the bills they cover.",
+      "gap": "Match received lines to native claims. Review differences and apply or reverse cash once. Extend the same controls to fixed crude and freight in F7 and F8.",
+      "doc": "docs/shared-settlements-plan.md"
     },
     {
       "id": "c-set-3",
@@ -511,7 +571,7 @@
       "status": "planned",
       "title": "Bilateral & Cleared Margin Calls, Collateral & Official IM",
       "built": "Interactive IM analytics, clearing statement intake and phased design plan are in place.",
-      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs. Official SPAN 2 / ICE IRM / SIMM conformance depends on licensed materials and is outside this repository's plan.",
+      "gap": "Bilateral credit support agreements, thresholds, minimum transfer amounts, operational margin calls, collateral custody and interest, and cleared account programs remain planned. Certification against licensed margin methodologies remains outside the plan.",
       "doc": "docs/cross-trade-netting-margin-plan.md"
     },
     {
@@ -543,7 +603,7 @@
       "title": "Shared Back-Office Subledger & Financial Close Engine (F7-F11)",
       "built": "F1–F5 cover book enrollment, reviewed acquisition and freight costs, void repair, operational statements, late adjustments and the shared workspace with assistant access (D544, D554, D566, D573, merged through PR #565). F6 qualification merged in PR #600 (D599), including upgrade and recovery checks.",
       "gap": "F7-F11 cover accruals and reversals, invoice matching, payables and receivables, balanced journals, revenue and cost of sales, interim inventory measurement and net realizable value. Track prior-period adjustments, year-end rollover and book close.",
-      "doc": "docs/accounting-policy-boundary.md"
+      "doc": "docs/accounting-close.md"
     },
     {
       "id": "c-acc-2",
@@ -733,8 +793,8 @@
       "stage": "settlement",
       "status": "built",
       "title": "Daily Gas Billing, Monthly Bills & Printable Counterparty Invoices",
-      "built": "Daily fixed/indexed billing determinations from accepted quantities and fixings, monthly gross bills, adjustment notes, independent charges, binding/shared payment allocations, monthly counterparty statements and gapless printable invoices/net statements.",
-      "gap": "Indexed billing requires reviewed fixing selection; payment-to-invoice matching, remittance instructions and full credit notes remain upcoming.",
+      "built": "Daily fixed/indexed billing determinations from accepted quantities and fixings, monthly gross bills, adjustment notes, independent charges, binding/shared payment allocations, monthly counterparty statements and gapless printable invoices/net statements with approved remittance instructions.",
+      "gap": "Indexed billing requires reviewed fixing selection. Payment-to-invoice matching and full credit notes remain upcoming.",
       "doc": "docs/settlement-documents.md"
     },
     {
@@ -1308,7 +1368,7 @@
     },
     {
       "num": "03",
-      "title": "AI-Maintainable Contract & Oracle Workflow",
+      "title": "Executable Contracts and Independent Checks",
       "desc": "Explicit written contracts and independent numerical tests let your desk or implementation team plus AI agents specify, verify and land a bespoke contract cleanly instead of building shadow spreadsheets."
     },
     {
@@ -1505,8 +1565,10 @@
         "c-rsk-6",
         "c-rsk-7",
         "c-rsk-8",
+        "c-rsk-11",
         "c-rsk-9",
         "c-phy-2",
+        "c-set-6",
         "c-set-1",
         "c-set-5",
         "c-set-3"
@@ -1520,6 +1582,7 @@
       "needs": "Book, amend and hedge deals and watch positions, prices and P&L.",
       "ids": [
         "c-cap-1",
+        "c-rsk-11",
         "c-cap-3",
         "c-cap-5",
         "c-cap-9",
@@ -1580,6 +1643,8 @@
       "label": "Settlements & operations",
       "needs": "Confirm trades, take in exchange fills and settlement prices, determine fixings, invoice, net, collect and pay, and answer margin calls.",
       "ids": [
+        "c-set-6",
+        "c-set-7",
         "c-cap-2",
         "c-cap-9",
         "c-cap-4",
@@ -1598,6 +1663,23 @@
         "c-set-3",
         "c-set-4",
         "n-set-1"
+      ]
+    },
+    {
+      "id": "credit",
+      "label": "Credit officers",
+      "needs": "Trace open balances, review headroom, investigate breaches and assess proposed trades.",
+      "ids": [
+        "c-set-6",
+        "c-cap-2",
+        "c-rsk-10",
+        "c-rsk-8",
+        "c-rsk-11",
+        "c-rsk-12",
+        "c-rsk-13",
+        "c-set-1",
+        "c-set-3",
+        "c-rsk-4"
       ]
     },
     {
@@ -1626,6 +1708,7 @@
         "c-rsk-4",
         "c-rsk-7",
         "c-rsk-8",
+        "c-rsk-13",
         "c-rsk-9",
         "n-prc-1",
         "n-prc-2",
@@ -1637,6 +1720,8 @@
       "label": "Accountants & controllers",
       "needs": "Accrue, cost inventory, post journals, reconcile realized and unrealized P&L and close the period.",
       "ids": [
+        "c-set-6",
+        "c-set-7",
         "c-set-5",
         "c-acc-1",
         "c-acc-2",

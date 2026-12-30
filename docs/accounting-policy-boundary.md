@@ -21,7 +21,7 @@ recognition, inventory measurement, reconciliation and close on 2026-12-05.
 Merged F1–F5 increments implement accepted book/cost coverage, enrollment,
 native parcel participation, source adoption, operational cost statements, late
 freight adjustment bridges and the workspace (D544, D554, D566, D573).
-F6 qualification (D599) is pending integration. Financial recognition,
+F6 qualification (D599) merged in PR #600. Financial recognition,
 journals and close remain unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
 now records approved synthetic book/profile, mapping, period, control and
 exception selections. F7 extends the same F2 book identity with its financial policy. Executable qualification and
@@ -41,7 +41,8 @@ Accounting-book coverage explicitly enumerates native trading books under one
 exact legal entity; the first profile admits one. Native scheduler/document/cash
 rights remain distinct from financial approval, with typed pending participation
 and book-population fences preserving completeness. The shared P46/P47 slices
-needed for crude/freight are work in F7/F8, not existing gas agreement/month APIs.
+needed for crude and freight extend the [first settlement reads](shared-settlements-plan.md)
+in F7/F8. The gas agreement/month operations cannot serve those sources alone.
 The owning [close contract](accounting-close.md) specifies vendor identity,
 receipt/dispatch document grain, unbilled/billed AR, selected whole-sale cash
 rounding, native structural visibility and permitted invoice void with explicit

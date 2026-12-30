@@ -4,8 +4,8 @@ Status: practitioner requirements and staged delivery scope, updated 2026-12-14.
 Existing parcel/receipt/certificate/cash consumers and merged F1–F5 operational
 landed-cost scopes, statements, freight bridges, shared workspace components and
 operating-date assistant parity (D544, D554, D566, D573; merged through PR #565)
-are identified below; F6 operational cost-phase qualification (D599) is implemented
-on branch `codex/parcel-f6-20261214` (pending integration). Shared accounting close,
+are identified below. F6 operational cost-phase qualification (D599) merged
+in PR #600. Shared accounting close,
 cost-pool, transformation and journal extensions (F7–F11) remain proposed, not
 implemented APIs or selected accounting policies.
 
@@ -28,8 +28,8 @@ acquisition/freight adoption, retained statements, late freight adjustment
 bridges, embedded **Parcels & movements** operational cost UI and `crude_parcels`
 assistant parity (D544, D554, D566, D573; migrations `0492`, `0522`, `0532`,
 `0536`–`0537`, merged through PR #565) layer on top of this parcel lineage, with
-F6 cost-phase qualification (D599) on branch `codex/parcel-f6-20261214` pending
-integration; financial journals, COGS, voyage, and blending ledgers remain open.
+F6 cost-phase qualification (D599) merged in PR #600. Financial journals,
+COGS, voyage and blending ledgers remain open.
 
 LNG has separate load/discharge custody certificates and fixed certified-energy
 cash, independent freight/handling, documents, payment allocations and credits.
@@ -56,8 +56,8 @@ and late freight replacement adjustments. F1–F5 (D544, D554, D566, D573; migra
 qualification remains separate) are merged on `master` with no second parcel
 identity or quantity ledger; reservations remain owned stock and retain cost. F6
 operational cost-phase qualification (CP01–CP26, populated `0491`→`HEAD` upgrade
-preservation, live `crude_parcels` assistant E2E and CI routing; D599) is
-implemented on branch `codex/parcel-f6-20261214`, pending integration.
+preservation, live `crude_parcels` assistant E2E and CI routing, D599)
+merged in PR #600.
 
 The user accepted extending this plan through [shared back office and accounting
 close](accounting-close.md). Evidenced acquisition and incurred freight may accrue
