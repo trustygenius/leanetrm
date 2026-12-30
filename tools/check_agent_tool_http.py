@@ -222,9 +222,14 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
         return [(path, amount['display'], answer) for (path, amount), answer in zip(amounts, answers)]
 
     def reading(count, within=10):
-        """Returns once `count` agent reads wait on a lock, within `within` seconds."""
+        """Returns once `count` agent reads wait on a lock, within `within` seconds.
+
+        The lock table says so. A read's wait event is empty for an instant when PostgreSQL checks it for a deadlock, after
+        waiting `deadlock_timeout`, one second: a read still held would then count as ended.
+        """
         deadline = time.monotonic() + within
-        while query("SELECT count(*) FROM pg_stat_activity WHERE application_name='openetrm-agent-reads' AND wait_event_type='Lock';") != str(count):
+        while query("SELECT count(DISTINCT a.pid) FROM pg_stat_activity a JOIN pg_locks l ON l.pid=a.pid "
+                    "WHERE a.application_name='openetrm-agent-reads' AND NOT l.granted;") != str(count):
             assert time.monotonic() < deadline, f'The agent reads waiting on a lock did not come to {count} within {within} seconds.'
             time.sleep(.05)
 

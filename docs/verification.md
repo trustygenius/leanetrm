@@ -30,6 +30,12 @@ only.
 - **Found by the browser checks:** the new checks left active administrators behind, so
   the check that the last administrator cannot be removed failed. They now suspend the
   accounts they create.
+- **Found by the pull request's checks:** `tools/check_agent_tool_http.py` failed once, as
+  it had on another branch on 26 December. It took a held read for ended when it looked
+  while PostgreSQL checked that read for a deadlock, one second into the wait, and let it
+  go before its time per read. With 40 held reads sampled for a second, the wait event
+  missed one in 12 of 3,267 samples and the lock table in none. The check now reads the
+  lock table.
 - **Not run:** `tools/record_feature_video.py`, which needs the pinned Node 24;
   the rest of `tools/check_all.py`; the release of 0579 against the migrated
   database; a populated or hosted installation. Two requests at once, and a role taken
