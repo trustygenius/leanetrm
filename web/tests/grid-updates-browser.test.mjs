@@ -119,6 +119,26 @@ test('hiding and resizing a standing grid preserves its row anchor, horizontal p
  assert.equal(result.after.key,result.before.key);assert.ok(Math.abs(result.after.offset-result.before.offset)<2,JSON.stringify(result));assert.equal(result.after.left,result.before.left);assert.equal(result.selected,'row-60');
 }));
 
+test('a resize keeps the rows where a scroll made while a sort was still restoring its place left them',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ // The scroll falls on each of the first frames after the sort in turn, so whether one meets the restore does not depend on the machine.
+ const results=await evaluate(`(async()=>{
+  const {renderDataGrid,emptyGridLayout}=await import('/data-grid.js'),host=document.querySelector('#host'),results=[];
+  const frames=async count=>{for(let i=0;i<count;i++)await new Promise(r=>requestAnimationFrame(r));},holder=()=>host.querySelector('.tabulator-tableholder');
+  const place=()=>{const top=holder().getBoundingClientRect().top,rows=[...holder().querySelectorAll('.tabulator-row[data-row-key]')].map(row=>({key:row.dataset.rowKey,offset:Math.round(row.getBoundingClientRect().top-top)}));return rows.sort((a,b)=>a.offset-b.offset).find(row=>row.offset>=0);};
+  for(let after=0;after<6;after++){
+   host.style.height='350px';
+   const grid=renderDataGrid(host,'scroll-in-restore-'+after,'synthetic',['Trade'],Array.from({length:26},(_,i)=>['Trade '+String(i).padStart(2,'0')]),[],()=>false,{keys:['trade'],rowKeys:Array.from({length:26},(_,i)=>'row-'+i),fill:true,layout:emptyGridLayout(),onLayout(){}});${ready}
+   const sort=()=>host.querySelector('[role=columnheader][tabulator-field=c0]').click();
+   holder().scrollTop=230;await frames(6);sort();await frames(12);sort();await frames(after);
+   holder().scrollTop=0;await frames(12);const before=place();
+   host.style.height='300px';await frames(12);results.push({after,before,resized:place()});grid.destroy();
+  }
+  return results;
+ })()`);
+ assert.ok(results.some(result=>result.before.key==='row-25'&&result.before.offset===0),'no scroll reached the first row: '+JSON.stringify(results));
+ for(const result of results)assert.deepEqual(result.resized,result.before,JSON.stringify(result));
+}));
+
 test('a grid resize preserves an editable cell and its focus without taking focus back from another control',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  const result=await evaluate(`(async()=>{
   const {renderDataGrid,emptyGridLayout}=await import('/data-grid.js'),host=document.querySelector('#host');

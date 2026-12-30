@@ -290,11 +290,13 @@ export function renderDataGrid(host:HTMLElement,key:string,scope:string,headers:
   // A later change or an explicit scroll supersedes a place still being restored; a later change starts from the place being restored.
   // Changes wait for the table to be built: Tabulator refuses data before then, and run one at a time; restoring a place does not hold them up.
   let placing=0,updating=false,lastPlace:Place|undefined,restoring:{version:number;place:Place}|undefined,watching=0,queue:Promise<void>=built;
+  // The place a later resize keeps is the one being restored and then, however the restore ends, where it left the rows: a scroll while it
+  // runs is not watched, and can end it. Rows hidden or being changed as it ends are not where the person left them.
   async function restore(place:Place){
-    if(!visible()){lastPlace=place;return;}
+    lastPlace=place;if(!visible())return;
     const version=++placing,view=holder(),row=place.anchor===null?false:table.getRow(place.anchor);
     restoring={version,place};
-    try{await settle(version,place,view,row);}finally{if(restoring?.version===version)restoring=undefined;}
+    try{await settle(version,place,view,row);}finally{if(restoring?.version===version){restoring=undefined;if(alive&&visible()&&!updating)lastPlace=capture();}}
   }
   // Whether a row is drawn whole within the grid's viewport.
   function inView(row:GridRow,view:HTMLElement){const target=row.getElement();if(!target.isConnected)return false;const box=target.getBoundingClientRect(),port=view.getBoundingClientRect();return box.top>=port.top-0.5&&box.bottom<=port.bottom+0.5;}
@@ -307,7 +309,7 @@ export function renderDataGrid(host:HTMLElement,key:string,scope:string,headers:
     // move the rows on the frame after a change, as it does in a short pane, so the row is measured again then.
     if(Math.abs(away()??Infinity)<1){
       await frame();if(version!==placing||!alive)return;
-      if(Math.abs(away()??Infinity)<1){if(place.left!==undefined)view.scrollLeft=place.left;lastPlace=capture();return;}
+      if(Math.abs(away()??Infinity)<1){if(place.left!==undefined)view.scrollLeft=place.left;return;}
     }
     // Scrolling to the row draws the rows again: what in the grid has focus keeps it (refocus), and an entry is not to take that for the
     // person entering its text (redrawing).
@@ -322,7 +324,7 @@ export function renderDataGrid(host:HTMLElement,key:string,scope:string,headers:
       if(Math.abs(delta)<1)break;
       view.scrollTop+=delta;await frame();
     }
-    if(version===placing&&alive){if(place.left!==undefined)view.scrollLeft=place.left;lastPlace=capture();}
+    if(version===placing&&alive&&place.left!==undefined)view.scrollLeft=place.left;
   }
   // A full redraw rebuilds the virtual renderer's estimates and scrolls to the top: it is drawn at the scroll offsets it had, and the change it
   // is part of then restores the first row in view.

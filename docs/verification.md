@@ -1,3 +1,34 @@
+## A resize keeps the rows where a scroll left them (`fix/blotter-details-place` branch)
+
+Verified on 30 December 2026 on branch `fix/blotter-details-place`, and again on
+31 December on `master` at `a0608e352`, on macOS 27.2.1 with Chrome 159, Node
+24.22.3 (the workflow pins 24.22.0), PostgreSQL 19.0 and synthetic data in
+disposable databases only.
+
+A grid puts its rows back where the person left them after a sort or another
+change. When the rows were scrolled while it was still doing so, it kept the
+place from before the scroll, and the next change of its height moved the rows
+back there. On the Blotter, opening a position's details after sorting and
+scrolling to the top moved the rows from under the pointer.
+
+| Check | Result |
+| --- | --- |
+| New test in `web/tests/grid-updates-browser.test.mjs`: a scroll on each of the first six frames after a sort, then a lower grid | Failed on `master` at `70521f0c0` at the third frame, with the rows back at the place before the scroll. Passes on this branch. |
+| Web tests | All 3,285 passed on that `master`. |
+| `tools/run_preview.py --check --browser-check` | Passed on that `master`, with 1,592 browser checks. |
+| Independent adversarial review | Found that the first version of the fix could replace a newer place of a hidden grid with an older one. The place being restored is now remembered from the start of the restore, and replaced at its end only while the rows are on screen. No test covers that sequence. |
+
+- **Why it was looked for:** on this machine the Blotter details check "the grid
+  is the same one, its first row where it was" failed on three mornings and
+  passed at other times. A recording of a failing run on `master` showed the
+  rows put back at the place from before the scroll. Whether a run meets it
+  depends on when frames are drawn; why only those mornings did is not known, and
+  the check was passing on `master` again when this branch's suite ran.
+- **Known and unchanged:** a search that hides the first row in view leaves the
+  scroll position as it was, and not at the nearest row still shown.
+
+Not run: hosted CI and the other `tools/check_all.py` groups.
+
 ## A power location has a day-ahead and a real-time price (D655, `claude/elegant-gates-rjnjea` branch)
 
 Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on
