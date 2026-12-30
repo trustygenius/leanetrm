@@ -53,16 +53,30 @@ A final quantity does not make a price final; a bill does not prove payment.
 | Environmental, carbon and renewable fuels | Manual serial-range REC inventory (receipts, reservations, transfers, retirements) and standalone REC forwards (pre-delivery valuation only) | Automatic issuance and regional REC/GO/REGO/I-REC registry connectivity, compliance vs voluntary markets, carbon and emissions allowances (EU ETS / EUAs, UKAs, RGGI, California CCAs, voluntary carbon offsets), renewable fuel credits (RINs, LCFS), vintage and compliance-period obligation tracking, settlement cash lifecycles and inventory costing |
 
 These remaining terms describe the coverage to specify, not executable contract
-defaults or live connectors. Crude receipt allocation, Slice 1 physical parcel
-scheduling and F1–F5 operational cost statements are not yet full financial COGS
-or book close. LNG certificates do not create terminal stock or infer voyage
-loss. NGL product names in a catalog do not supply composition, conversion or
-processing economics. Manual REC serial ranges do not connect to external
+defaults or live connectors. F6 qualifies the F1–F5 operational landed-cost
+work for crude parcels. Financial cost of sales and book close remain open.
+LNG certificates do not create terminal stock or infer voyage loss. NGL
+product names in a catalog do not supply composition, conversion or processing
+economics. Manual REC serial ranges do not connect to external
 registries or implement carbon/renewable-fuel markets. See
 [crude parcels and measurement](crude-parcels-and-measurement.md),
 [crude parcel cost](crude-parcel-cost.md),
 [parcel, cargo and NGL accounting](parcel-cargo-accounting.md) and
 [Scheduling contributions](scheduling-roadmap.md).
+
+## From a receipt to a reported result
+
+The [delivery plan](plan.md#physical-inventory-hourly-power-and-accruals)
+follows one physical event through valuation, risk and the books. These are
+planned checks for the gaps in the tables above.
+
+| Practitioner question | Evidence to reconcile |
+| --- | --- |
+| What do we own and what can we sell? | Separate custody from title, then show free, committed and in-transit quantities. Preserve shortfalls and the history of corrections. |
+| What price risk is left? | Show inventory marks alongside undelivered quantities, outstanding index fixings and hedge allocations. A paid invoice can still leave a price adjustment open. |
+| Where do we intend to sell? | Compare [mark to intent and mark to market](plan.md#mark-to-intent-by-commodity) for owned crude first, then LNG and refined products. Assess mixed NGLs separately from their potential outputs. |
+| Which power amount belongs in this period? | Distinguish [hourly swap cash flows, contract classification and unbilled deliveries](plan.md#three-different-power-workflows). Trace estimates through revisions, reversals and invoice matching. |
+| Why do the desk and the books differ? | Trace each difference to a dated price, movement, loss, cost allocation, accounting decision or correction. Reconcile the same facts independently for each reporting basis. |
 
 ## Operational telemetry, metering and historian boundary
 
@@ -192,8 +206,9 @@ See [currency boundaries](currency-and-price-units.md) and
 The 2026-12-05 [delivery plan](crude-parcel-plan.md) includes a first bounded
 crude book through [shared back office and financial close](accounting-close.md).
 Operational landed-cost stages F1–F5 are merged. F6 qualification (D599)
-is pending integration. Shared accruals, matching, AP/AR, recognition, journals, inventory measurement and close
-(F7–F11) remain unimplemented acceptance gates. Common workspace/components and typed
+merged in PR #600. Shared accruals, matching, AP/AR, recognition, journals,
+inventory measurement and close (F7–F11) remain unimplemented acceptance gates.
+Common workspace components and typed
 book/journal/close contracts apply across asset classes/markets. No commodity
 one-off or duplicate commercial ledger qualifies another product by association.
 A successful limited subledger close is not complete entity financial reporting.

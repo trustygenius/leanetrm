@@ -80,28 +80,28 @@
       "name": "Power & Renewables",
       "short": "Power",
       "tag": "PPAs + Structured + ISO Slices 1–4",
-      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs, FTR/CRR/TCR/TCC obligations and options, ARRs, auction bid staging, ISO credit and daily operating-day Virtuals (INC/DEC), PJM UTC & ERCOT DAM PTP."
+      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs, FTR/CRR/TCR/TCC obligations and options, ARRs, auction bid staging, ISO credit and daily operating-day Virtuals (INC/DEC), PJM UTC & ERCOT DAM PTP. Hourly financial swaps, delivered power estimates and month-end accruals are planned."
     },
     {
       "id": "crude",
       "name": "Crude Oil",
       "short": "Crude",
       "tag": "Parcels + Financial Close Anchor",
-      "summary": "Fixed and monthly-indexed physical crude, independent marine/landborne parcels, API MPMS 11.1 custody measurement, splits and many-to-many allocations, and the first landed-cost through financial-close track (F1-F11)."
+      "summary": "Fixed and monthly-indexed physical crude, independent marine/landborne parcels, API MPMS 11.1 custody measurement, splits and many-to-many allocations, and the first landed-cost through financial-close track (F1-F11). Planned work follows barrels through receipt, transit, blending and resale, with mark to intent for owned stock."
     },
     {
       "id": "lng",
       "name": "LNG",
       "short": "LNG",
       "tag": "Cargoes + Certified Cash",
-      "summary": "Future LNG cargo booking with separate load/discharge terms, Incoterms, mass-to-energy conversion, pre-loading valuation, and opt-in certified-cargo cash, freight, documents and payment allocations."
+      "summary": "Future LNG cargo booking with separate load/discharge terms, Incoterms, mass-to-energy conversion, pre-loading valuation, and opt-in certified-cargo cash, freight, documents and payment allocations. Valuation after loading, voyage losses and mark to intent for owned cargoes are planned."
     },
     {
       "id": "ngl",
       "name": "NGLs",
       "short": "NGLs",
       "tag": "Upcoming Product Module",
-      "summary": "Explicitly scoped upcoming module for Y-grade and purity products, component measurement, processing/fractionation yields, residue gas/shrinkage allocation and processor statement settlement."
+      "summary": "Explicitly scoped upcoming module for Y-grade and purity products, component measurement, processing/fractionation yields, residue gas/shrinkage allocation and processor statement settlement. The basis for mark to intent depends on the sale and processing rights."
     }
   ],
   "stages": [
@@ -227,8 +227,18 @@
       "unknownCategory": "Regulatory & Compliance",
       "title": "Regulatory Trade Reporting & Exchange Position Limits",
       "built": "Immutable bi-temporal trade revisions, legal entity links and exportable audit trails provide clean source evidence.",
-      "gap": "Jurisdiction-specific reporting regimes (CFTC Part 43/45, FERC EQR, EMIR, REMIT, MiFID II), UTI/LEI submission workflows and exchange speculative position-limit aggregation depend on where the firm trades.",
+      "gap": "Jurisdiction-specific reporting regimes (CFTC Part 43/45, FERC EQR, EMIR, REMIT, MiFID II), UTI/LEI submission workflows and exchange speculative position-limit aggregation depend on where the firm trades. Assess US, Canadian, UK and EU duties separately by entity, commodity and venue, including record retention, exemptions and correction deadlines.",
       "doc": "docs/security.md"
+    },
+    {
+      "id": "c-cap-9",
+      "asset": "common",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Physical Contract Terms & Desk Transfers",
+      "built": "Trade revisions retain agreements, confirmations and amendments.",
+      "gap": "Track renewals, price elections, force majeure, delivery shortfalls and cover costs. Match confirmations and allocate order fills once. Record the intermediary’s obligations in sleeved deals. Price desk transfers and eliminate internal trades from company totals.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "c-prc-1",
@@ -382,6 +392,36 @@
       "doc": "docs/ftr-scale-architecture-design.md"
     },
     {
+      "id": "c-rsk-7",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "Physical Positions, Hedges & Residual Exposure",
+      "built": "Portfolio risk reprices physical and financial positions under shared market shocks.",
+      "gap": "Link cargoes and inventory to freight, FX and hedge allocations. Show priced and unpriced volumes, combined P&L and remaining basis risk after a diversion or partial sale. Keep economic hedges separate from accounting designations.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-rsk-8",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "Counterparty Exposure & Credit Limits",
+      "built": "Trade entry checks credit clearance for supported products.",
+      "gap": "Measure exposure from open deals and delivered balances under documented netting terms. Check group limits, guarantees, letters of credit and collateral without double counting. Track potential future exposure and credit valuation adjustments.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-rsk-9",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "Earnings, Margin & Cash Flow at Risk",
+      "built": "Portfolio scenarios measure market value changes and margin requirements.",
+      "gap": "Compare earnings, operating margin and cash flow under common scenarios. Show funding gaps by date when calls fall due before collections and test risk estimates against actual outcomes.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "c-rsk-6",
       "asset": "common",
       "stage": "risk",
@@ -411,6 +451,27 @@
       "built": "Administration -> End of day visual session status, close-triggered sweeps for futures margin, option expiry, swap determinations and vol surface fitting with exception drill-downs.",
       "gap": "Trade-level setup completeness audits, hosted scheduler provisioning automation and formal financial EOD sign-off remain upcoming.",
       "doc": "docs/end-of-day.md"
+    },
+    {
+      "id": "c-phy-4",
+      "asset": "common",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Receipt History & Valuation Replay",
+      "built": "Crude receipts and LNG custody certificates record actual quantities. The Blotter and risk reports identify positions outside their valuation scope.",
+      "gap": "Replay saved valuations using the receipts, price assignments and closes known at each cutoff. Prevent duplicate receipts on retry and flag incomplete totals across screens, exports and queued runs.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-phy-5",
+      "asset": "common",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Trade, Tax & Environmental Rules",
+      "title": "Cross-Border Movements & Environmental Obligations",
+      "built": "Custody records and renewable certificate balances provide quantity evidence.",
+      "gap": "Track origin, customs status, tax points and emissions evidence. Qualification for carbon allowances, renewable fuel credits and surrender obligations depends on the entity, product, registry and date. Review US, Canadian, UK and EU routes separately.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "c-phy-3",
@@ -480,8 +541,8 @@
       "stage": "accounting",
       "status": "active",
       "title": "Shared Back-Office Subledger & Financial Close Engine (F7-F11)",
-      "built": "Approved F0 contract plus merged F1-F5 (PR #565): accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements, late freight replacement bridges, shared workspace components and operating-date assistant parity (D544, D554, D566, D573). F6 operational cost-phase qualification (CP01-CP26, populated 0491->HEAD upgrade preservation, live assistant E2E and CI routing; D599) implemented on branch codex/parcel-f6-20261214, pending integration.",
-      "gap": "F7-F11 shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
+      "built": "F1–F5 cover book enrollment, reviewed acquisition and freight costs, void repair, operational statements, late adjustments and the shared workspace with assistant access (D544, D554, D566, D573, merged through PR #565). F6 qualification merged in PR #600 (D599), including upgrade and recovery checks.",
+      "gap": "F7-F11 cover accruals and reversals, invoice matching, payables and receivables, balanced journals, revenue and cost of sales, interim inventory measurement and net realizable value. Track prior-period adjustments, year-end rollover and book close.",
       "doc": "docs/accounting-policy-boundary.md"
     },
     {
@@ -504,6 +565,46 @@
       "built": "Accounting design explicitly separates authority references from executable book policies and approvals.",
       "gap": "Firm-specific US GAAP (ASC 815/330/606) vs IFRS (IFRS 9/15/IAS 2) elections, hedge designation and effectiveness testing, external ERP chart-of-accounts adapters and legacy opening-balance migration must be approved per entity.",
       "doc": "docs/accounting-policy-boundary.md"
+    },
+    {
+      "id": "c-acc-4",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Accrual & Mark-to-Market Accounting by Book",
+      "built": "Crude parcel costs already link to an accounting book.",
+      "gap": "Trace each book to the same receipts and payments. Document contract classification, effective dates and reassessments by reporting basis, including US normal purchases and normal sales (NPNS) and IFRS own use. Reconcile economic and reported P&L.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-acc-5",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Inventory Cost Pools & Cost of Sales",
+      "built": "Crude parcel statements allocate landed cost between sales and remaining stock.",
+      "gap": "Track specific lots, weighted average and FIFO under the selected cost policy. Separate storage and financing costs. Trace transfers, late costs, write-downs and permitted reversals through cost of sales and closing stock. LIFO requires separate qualification.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-acc-6",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Fair Value Inputs & Hedge Evidence",
+      "built": "The accounting design separates policy decisions from market valuations.",
+      "gap": "Retain market access, dated prices, adjustments, fair value hierarchy and day-one gain or loss evidence. Link forecasts to hedges and track changes in volume. Each book needs separate approval for designation, effectiveness testing and reserve movements.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-acc-7",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Revenue, Claims & Provisional Prices",
+      "built": "Crude cash records distinguish provisional and final invoices, credits and payments.",
+      "gap": "Use evidence of performance and control transfer to recognize sales and release cost of sales. Distinguish price resets from quantity corrections. Track open claims, gross or net presentation and collections under the selected book policy.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "g-cap-1",
@@ -606,6 +707,16 @@
       "doc": "docs/scheduling-roadmap.md"
     },
     {
+      "id": "g-phy-5",
+      "asset": "gas",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Gas Capacity, Storage & Balancing Rights",
+      "built": "Transport routes and owned gas lots track quantities and locations.",
+      "gap": "Track released and recalled capacity, asset manager rights, base gas and linepack. Separate fuel, tariff losses and unexplained imbalances. Apply operational flow orders and balancing agreements. Track deficiency payments and make-up gas under take-or-pay terms.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "g-phy-4",
       "asset": "gas",
       "stage": "physical",
@@ -683,7 +794,27 @@
       "status": "planned",
       "title": "ISO Capacity (RPM/ICAP/FCM/PRA/RA) & Ancillary Services (Slice 6)",
       "built": "Sealed 7-ISO market contracts already encode capacity market kinds (and ERCOT energy-only refusal).",
-      "gap": "ISO capacity auction products (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and ancillary-service products (Slice 6).",
+      "gap": "Support ISO capacity auctions and awards (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and ancillary services. Separate availability payments, deployed energy and shortfall charges.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "p-cap-6",
+      "asset": "power",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Hourly Fixed-for-Floating Financial Power Swaps",
+      "built": "Scheduled power swaps apply a period average to total MWh. Hourly schedules determine that quantity.",
+      "gap": "Multiply each price by that hour’s MWh on each leg. Support explicit shapes, negative prices and skipped or repeated local hours. Use final day-ahead prices known at the cutoff and reprice only projected hours. Settle monthly and trace corrections through payments and P&L. No physical delivery.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "p-cap-7",
+      "asset": "power",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Firm, Unit-Contingent & Load-Following Power",
+      "built": "Physical PPAs specify delivery terms and pricing.",
+      "gap": "Model firm supply, output contingent on a named unit and full-requirements sales. Deduct eligible self-supply and calculate shortfalls and cover costs. Show how production incentives affect curtailment decisions at negative prices.",
       "doc": "docs/plan.md"
     },
     {
@@ -753,7 +884,7 @@
       "status": "planned",
       "title": "ISO DA/RT Energy Schedules, IBTs & Transmission (Slice 7)",
       "built": "Scheduled PJM/ERCOT DA and RT LMP price collection and Slice 1 ISO topology are in place.",
-      "gap": "DA/RT physical energy scheduling, internal bilateral transactions (IBTs), real-time imbalance tracking (Slice 7) and transmission reservation/curtailment scheduling.",
+      "gap": "Schedule day-ahead and real-time energy, internal bilateral transactions and transmission reservations. Track e-Tags, curtailments, revised transfers and real-time imbalances.",
       "doc": "docs/scheduling-roadmap.md"
     },
     {
@@ -788,6 +919,16 @@
       "doc": "docs/iso-settlement-charges.md"
     },
     {
+      "id": "p-set-4",
+      "asset": "power",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "Delivered Power & ISO Charge Estimates",
+      "built": "Power curves, meter series and day-ahead and real-time prices identify individual intervals.",
+      "gap": "Estimate charges independently by interval using the applicable tariff and actual or explicitly estimated MWh. Separate scheduled energy from deviations, keep repeated local hours distinct and explain each revision by volume, price or charge.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "p-acc-1",
       "asset": "power",
       "stage": "accounting",
@@ -798,14 +939,34 @@
       "doc": "docs/accounting-policy-boundary.md"
     },
     {
+      "id": "p-acc-2",
+      "asset": "power",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Month-End Power Accruals & Unbilled Revenue",
+      "built": "Power settlement previews use interval production evidence. The accounting design covers accruals and matching.",
+      "gap": "Accrue delivered purchases and earned, unbilled sales by interval and charge. Separate metered and estimated MWh. Reverse or clear each estimate once and record approved differences on resettlement. An invoice alone never creates revenue.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "r-cap-1",
       "asset": "crude",
       "stage": "capture",
       "status": "built",
       "title": "Fixed & Monthly Assessment-Indexed Physical Crude",
       "built": "Book fixed standard-volume physical crude purchases/sales and monthly assessment-indexed crude purchases with zero-tolerance receipt caps and exact currency/unit contracts.",
-      "gap": "Event-related (B/L-date) pricing windows, assay quality differentials and voyage/time charter contracts remain upcoming.",
+      "gap": "Support bill-of-lading pricing windows, assay quality differentials, tolerance bands and voyage or time charters.",
       "doc": "docs/physical-crude.md"
+    },
+    {
+      "id": "r-cap-2",
+      "asset": "crude",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Crude Pricing Windows, Triggers & Producer Netbacks",
+      "built": "Physical purchases support fixed prices and monthly assessment averages.",
+      "gap": "Apply explicit quotational periods, trigger elections, grade differentials and posted-price premiums. Calculate producer netbacks and split proceeds or volumes by ownership interest, including royalties in kind.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "r-prc-1",
@@ -818,13 +979,33 @@
       "doc": "docs/physical-crude.md"
     },
     {
+      "id": "r-prc-2",
+      "asset": "crude",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Mark to Intent for Owned Crude",
+      "built": "Owned lots retain grade, custody point, reservations and dispatches.",
+      "gap": "Value owned barrels at the intended market, date and grade net of remaining costs and losses. Show mark to intent (MTI) beside mark to market (MTM). Reserve enough for expected losses on committed sales. Trace who changed the plan, why and its P&L effect. Intent creates no journal entry.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "r-prc-3",
+      "asset": "crude",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Crude Valuation Through Receipt & Resale",
+      "built": "Pre-delivery pricing, certified receipts and provisional and final cash determinations are available separately.",
+      "gap": "Value undelivered barrels, owned stock and outstanding claims after delivery starts. Price stock independently of the purchase index and retain exposure to unfixed prices through final fixing. Keep late barrels unresolved and totals incomplete until receipt or release.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "r-rsk-1",
       "asset": "crude",
       "stage": "risk",
       "status": "built",
       "title": "Physical Crude & Futures Portfolio Risk",
       "built": "Interactive and queued portfolio risk (delta, gamma, VaR/ES) covering pre-delivery physical crude alongside crude futures/options and margin analytics.",
-      "gap": "Generated crude close jobs and live physical-crude futures delivery continuation remain upcoming.",
+      "gap": "Reprice titled stock and outstanding index fixings independently. Separate fixed and floating volumes and measure differential hedges, including dated crude spreads. Extend generated closes and physical delivery from crude futures.",
       "doc": "docs/physical-crude.md"
     },
     {
@@ -854,7 +1035,7 @@
       "status": "planned",
       "title": "Pipeline Cycles, Tank Blending & Marine Shipping / Demurrage",
       "built": "Scheduling desk surfaces explicit scoping boundaries without forcing shipping on pipeline-only desks.",
-      "gap": "Pipeline carrier cycle calendars, apportionment, linefill and tolls; multi-grade tank commingling/blending; voyages, time charters, laytime and demurrage; rail/truck manifests.",
+      "gap": "Account for pipeline cycles, apportionment, linefill, loss allowances and tolls. Track tank commingling and blending, rail and truck manifests, voyage and time charters, off-hire, laytime and demurrage.",
       "doc": "docs/scheduling-roadmap.md"
     },
     {
@@ -867,6 +1048,26 @@
       "built": "Scheduling architecture explicitly avoids assuming one universal demurrage clock, tariff or blend rule.",
       "gap": "Bespoke charterparty laytime/off-hire clauses, carrier-specific apportionment/loss rules and refinery/grade assay quality adjustment formulas must be scoped to each desk's actual contracts.",
       "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "r-phy-5",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Owned Crude in Transit & in Tank",
+      "built": "Receipt lots support title transfer, sale reservations and dispatch.",
+      "gap": "Trace each owner’s stock through departure, transit, arrival and measured losses. Keep custody, title and risk transfer separate. Reconcile free and reserved barrels after corrections, book-outs, in-tank transfers and exchanges.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "r-phy-6",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Refined Product Blends & Rack Sales",
+      "built": "Custody tickets record observed and standard volumes.",
+      "gap": "Balance blend inputs, yields and losses before valuing the intended grade. Test octane, vapor pressure and viscosity where specified. Flag off-spec batches and price rack sales by agreed volume tiers and units.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "r-set-1",
@@ -884,7 +1085,7 @@
       "stage": "accounting",
       "status": "active",
       "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
-      "built": "F0 design approved; F1-F5 merged on master (D544, D554, D566, D573; PR #565): exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements, late freight replacement true-ups / adjustment bridges, shared Parcels & movements operational cost panel with reload recovery and visibility separation, and operating-date crude_parcels assistant parity. F6 operational cost-phase qualification (CP01-CP26, populated 0491->HEAD upgrade preservation, live assistant E2E and CI routing; D599) implemented on branch codex/parcel-f6-20261214, pending integration.",
+      "built": "The approved F0 design and merged F1–F5 work cover landed costs, accounting books, receipt and freight evidence, allocation between sales and stock, invoice repair, retained statements and the parcel workspace (D544, D554, D566, D573). F6 operational qualification merged in PR #600 (D599).",
       "gap": "F7-F11 active roadmap: accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
       "doc": "docs/crude-parcel-plan.md"
     },
@@ -907,6 +1108,26 @@
       "built": "Contractual pre-loading PV and multi-currency discounting over explicit energy quantities.",
       "gap": "In-term cargo valuation after loading starts and indexed/provisional LNG pricing remain upcoming.",
       "doc": "docs/physical-lng.md"
+    },
+    {
+      "id": "l-prc-2",
+      "asset": "lng",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "LNG Valuation Through Loading & Discharge",
+      "built": "Pre-loading valuation, custody certificates and certified cash are available separately.",
+      "gap": "Value remaining obligations, titled cargo, freight and cash against certified quantities as they arrive. Track heel, fuel and boil-off by owner. Show a diversion’s value before and after expected extra loss, and carry certificate corrections through credits and payments.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "l-prc-3",
+      "asset": "lng",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Mark to Intent for Owned LNG",
+      "built": "LNG terms distinguish loading and discharge locations. Certificates retain measured energy at both points.",
+      "gap": "Extend management MTI to owned cargoes once title, in-voyage value and boil-off are established. Compare intended discharge markets and dates using expected saleable energy and remaining voyage costs. Preserve the original MTM and booked route.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "l-rsk-1",
@@ -935,7 +1156,7 @@
       "status": "planned",
       "title": "LNG Boil-Off Balance, Terminal Inventory & Shipping Ops",
       "built": "Certified cargo facts remain cleanly separated from inferred voyage loss or terminal stock.",
-      "gap": "Opening/closing heel, boil-off, fuel use, gas-up/cool-down balance, terminal tanks and regasification/send-out, berth windows, voyages, time charters and laytime/demurrage.",
+      "gap": "Track heel, boil-off, fuel, gas-up and cool-down, terminal balances, reloads, regasification and send-out. Schedule berths and voyages, including time charters, laytime and demurrage.",
       "doc": "docs/parcel-cargo-accounting.md"
     },
     {
@@ -990,12 +1211,23 @@
       "doc": "docs/parcel-cargo-accounting.md"
     },
     {
+      "id": "n-prc-2",
+      "asset": "ngl",
+      "stage": "pricing",
+      "status": "unknown",
+      "unknownCategory": "NGL Ownership & Processing Terms",
+      "title": "Mark to Intent for Y-Grade or Purity Products",
+      "built": "The NGL plan distinguishes mixed feed from separate purity products.",
+      "gap": "Should mark to intent (MTI) value a sale of Y-grade or the sale of named purity products after fractionation? Require the owner’s share, explicit yields, recovery elections, losses and remaining costs. Count each quantity once.",
+      "doc": "docs/plan.md"
+    },
+    {
       "id": "n-rsk-1",
       "asset": "ngl",
       "stage": "risk",
       "status": "planned",
       "title": "Component & Frac-Spread Portfolio Risk",
-      "built": "Generic scenario repricing engine requires only concrete NGL Instrument/Side implementations.",
+      "built": "The shared scenario engine exists. NGL contracts and component pricing still need qualification.",
       "gap": "Component-level delta/gamma, frac-spread risk and NGL portfolio VaR once NGL Sides are qualified.",
       "doc": "docs/front-to-back-coverage.md"
     },
@@ -1016,8 +1248,8 @@
       "status": "unknown",
       "unknownCategory": "Physical Protocols & Telemetry",
       "title": "Plant-Specific Processing Agreements & Ethane Rejection Rules",
-      "built": "Zero default yields or composition conversions are inferred from an NGL product name.",
-      "gap": "Gas-plant POP/keep-whole/fee contracts, ethane recovery vs rejection elections and fractionator T&F fee schedules are plant- and contract-specific.",
+      "built": "NGL products are placeholders. No yield or composition follows from a product name.",
+      "gap": "Review percent-of-proceeds, keep-whole and fee contracts by plant, including fractionation fees, ethane recovery or rejection, replacement energy and cash shortfalls.",
       "doc": "docs/parcel-cargo-accounting.md"
     },
     {
@@ -1027,7 +1259,7 @@
       "status": "planned",
       "title": "Processor & Fractionator Statement Settlement",
       "built": "Shared settlement terms and counterparty statement infrastructure in development.",
-      "gap": "Processor/fractionator statements, component-level settlement pricing and fee/shrinkage schedules.",
+      "gap": "Price components, fees and shrinkage on processor and fractionator statements. Calculate agreed percent-of-proceeds shares and keep-whole replacement quantities under supported contracts.",
       "doc": "docs/parcel-cargo-accounting.md"
     },
     {
@@ -1110,16 +1342,20 @@
         "g-phy-2",
         "g-phy-3",
         "g-phy-4",
+        "g-phy-5",
+        "c-phy-4",
         "c-set-5",
         "g-set-1",
         "g-acc-1",
+        "c-acc-4",
+        "c-acc-5",
         "c-acc-3"
       ]
     },
     {
       "id": "power-ppa",
       "label": "Power, PPA, Renewables & ISO Desk",
-      "desc": "PPAs, break-even pricing, thermal/battery/solar rights, HRCOs, RECs, ISO LMPs, FTRs and charge codes",
+      "desc": "Power swaps, PPAs, physical supply, thermal and battery rights, RECs, ISO charges and month-end accruals",
       "ids": [
         "c-cap-1",
         "c-prc-1",
@@ -1130,6 +1366,9 @@
         "p-cap-2",
         "p-cap-3",
         "p-cap-4",
+        "p-cap-5",
+        "p-cap-6",
+        "p-cap-7",
         "p-prc-1",
         "p-prc-2",
         "p-prc-3",
@@ -1140,13 +1379,16 @@
         "c-set-5",
         "p-set-1",
         "p-set-2",
-        "p-set-3"
+        "p-set-3",
+        "p-set-4",
+        "p-acc-2",
+        "c-acc-4"
       ]
     },
     {
       "id": "crude-desk",
       "label": "Physical Crude, Parcels & Accounting Desk",
-      "desc": "Fixed/indexed physical crude, parcels & API MPMS 11.1 custody, invoicing, landed cost, shipping and close",
+      "desc": "Fixed and indexed crude, custody, in-transit stock, mark to intent, hedges, invoicing, landed cost and close",
       "ids": [
         "c-cap-1",
         "c-cap-2",
@@ -1155,16 +1397,82 @@
         "c-rsk-1",
         "c-rsk-4",
         "r-cap-1",
+        "r-cap-2",
         "r-prc-1",
+        "r-prc-3",
+        "r-prc-2",
         "r-rsk-1",
+        "c-rsk-7",
         "r-phy-1",
         "r-phy-2",
+        "r-phy-5",
+        "r-phy-6",
+        "c-phy-4",
         "r-phy-3",
         "r-phy-4",
         "c-set-5",
         "r-set-1",
         "r-acc-1",
         "c-acc-1",
+        "c-acc-4",
+        "c-acc-5",
+        "c-acc-7",
+        "c-acc-3"
+      ]
+    },
+    {
+      "id": "lng-desk",
+      "label": "LNG Cargo & Terminal Desk",
+      "desc": "Loading, title, voyage loss, diversion value, mark to intent, certified cash and terminal stock",
+      "ids": [
+        "c-cap-2",
+        "c-cap-9",
+        "c-prc-1",
+        "c-rsk-1",
+        "c-rsk-7",
+        "c-phy-4",
+        "c-phy-5",
+        "l-cap-1",
+        "l-prc-1",
+        "l-prc-2",
+        "l-prc-3",
+        "l-rsk-1",
+        "l-phy-1",
+        "l-phy-2",
+        "l-phy-3",
+        "l-set-1",
+        "l-acc-1",
+        "c-acc-1",
+        "c-acc-4",
+        "c-acc-5",
+        "c-acc-7",
+        "c-acc-3"
+      ]
+    },
+    {
+      "id": "ngl-desk",
+      "label": "NGL Processing & Fractionation Desk",
+      "desc": "Y-grade and purity products, component yields, frac spreads, processing terms, inventory costs and open pricing decisions",
+      "ids": [
+        "c-cap-2",
+        "c-cap-9",
+        "c-prc-1",
+        "c-rsk-1",
+        "c-rsk-7",
+        "c-phy-4",
+        "c-phy-5",
+        "n-cap-1",
+        "n-prc-1",
+        "n-prc-2",
+        "n-rsk-1",
+        "n-phy-1",
+        "n-phy-2",
+        "n-set-1",
+        "n-acc-1",
+        "c-acc-1",
+        "c-acc-4",
+        "c-acc-5",
+        "c-acc-7",
         "c-acc-3"
       ]
     },
@@ -1178,6 +1486,7 @@
         "c-cap-3",
         "c-cap-4",
         "c-cap-5",
+        "p-cap-6",
         "c-cap-8",
         "c-prc-1",
         "c-prc-2",
@@ -1194,6 +1503,9 @@
         "c-rsk-4",
         "c-rsk-5",
         "c-rsk-6",
+        "c-rsk-7",
+        "c-rsk-8",
+        "c-rsk-9",
         "c-phy-2",
         "c-set-1",
         "c-set-5",
@@ -1210,17 +1522,30 @@
         "c-cap-1",
         "c-cap-3",
         "c-cap-5",
+        "c-cap-9",
         "g-cap-1",
         "g-cap-2",
         "p-cap-1",
         "p-cap-2",
+        "p-cap-6",
+        "p-cap-7",
         "r-cap-1",
+        "r-cap-2",
+        "r-prc-3",
+        "r-prc-2",
         "l-cap-1",
+        "l-prc-2",
+        "l-prc-3",
+        "n-prc-2",
         "c-prc-8",
         "c-prc-10",
         "c-prc-6",
         "c-rsk-1",
-        "c-rsk-3"
+        "c-rsk-3",
+        "c-rsk-7",
+        "n-cap-1",
+        "n-prc-1",
+        "n-rsk-1"
       ]
     },
     {
@@ -1229,18 +1554,25 @@
       "needs": "Nominate, schedule and confirm physical flows and track imbalances, storage, transport and custody.",
       "ids": [
         "c-phy-1",
+        "c-phy-4",
         "g-phy-1",
         "g-phy-2",
         "g-phy-3",
         "g-phy-4",
+        "g-phy-5",
         "p-phy-1",
         "p-phy-2",
         "r-phy-1",
         "r-phy-2",
+        "r-phy-5",
+        "r-phy-6",
         "r-phy-3",
         "l-phy-1",
         "l-phy-2",
-        "c-phy-3"
+        "c-phy-5",
+        "c-phy-3",
+        "n-phy-1",
+        "n-phy-2"
       ]
     },
     {
@@ -1249,6 +1581,7 @@
       "needs": "Confirm trades, take in exchange fills and settlement prices, determine fixings, invoice, net, collect and pay, and answer margin calls.",
       "ids": [
         "c-cap-2",
+        "c-cap-9",
         "c-cap-4",
         "c-prc-4",
         "c-set-5",
@@ -1259,9 +1592,12 @@
         "r-set-1",
         "l-set-1",
         "p-set-1",
+        "p-set-4",
+        "p-acc-2",
         "p-set-2",
         "c-set-3",
-        "c-set-4"
+        "c-set-4",
+        "n-set-1"
       ]
     },
     {
@@ -1280,9 +1616,20 @@
         "g-prc-3",
         "p-prc-3",
         "p-prc-4",
+        "p-cap-6",
+        "r-prc-3",
+        "r-prc-2",
+        "l-prc-2",
+        "l-prc-3",
         "c-rsk-1",
         "c-rsk-2",
-        "c-rsk-4"
+        "c-rsk-4",
+        "c-rsk-7",
+        "c-rsk-8",
+        "c-rsk-9",
+        "n-prc-1",
+        "n-prc-2",
+        "n-rsk-1"
       ]
     },
     {
@@ -1293,14 +1640,20 @@
         "c-set-5",
         "c-acc-1",
         "c-acc-2",
+        "c-acc-4",
+        "c-acc-5",
+        "c-acc-6",
+        "c-acc-7",
         "c-acc-3",
         "g-acc-1",
         "r-acc-1",
         "l-acc-1",
         "p-acc-1",
+        "p-acc-2",
         "n-acc-1",
         "c-set-2",
-        "c-set-4"
+        "c-set-4",
+        "n-set-1"
       ]
     }
   ]
