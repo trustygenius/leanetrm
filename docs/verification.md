@@ -1,8 +1,10 @@
 ## A started crude trade keeps its value (D658, `feat/crude-value-after-delivery` branch)
 
 Verified on 30 December 2026 on branch `feat/crude-value-after-delivery`, on `1ddb2890f`,
-on macOS against disposable PostgreSQL 19 clusters and synthetic data only. The branch has
-since moved onto `94cad0834`, which changes documentation only.
+on macOS against disposable PostgreSQL 19 clusters and synthetic data only. The branch then
+moved onto `81ecc554f`, which adds D654 and D655, and its migrations became 0585 to 0587. What
+was repeated there is listed under the table. It is now on `a0608e352`, which changes
+documentation only.
 
 | Check | Result |
 | --- | --- |
@@ -33,6 +35,19 @@ since moved onto `94cad0834`, which changes documentation only.
 - **Found, not fixed here:** with several closes and none chosen, switching user back to a
   Scheduling page that was left open sends an empty business date, and the switch reports a
   refusal. It happens on pages this change does not touch.
+- **Repeated on `81ecc554f` on 31 December 2026:** the crude lifecycle, indexed crude, crude
+  setup, parcel, assistant workspace, client separation, web, Python, module boundary and
+  frozen migration checks and the managed groups passed, as did `--check` with 1,723 checks.
+  `--assistant-check --browser-check` passed with 1,250 checks, `tools/check_trade_ledger.py`
+  with 29 and `tools/check_permission_dispatch.py` with 45. The recording and the check of the
+  three themes were not repeated.
+- **Upgrade of old parcel histories:** `tools/check_crude_parcel_costs.py --upgrade` failed
+  at first, because the current preview cannot read a receipt from a database that predates
+  these migrations. While it fills the databases of 0491 and 0492, the check now lends their
+  receipt reader an empty release list and an empty late acceptance. It puts the original
+  back, and compares its text, identity, owner and grants, before it upgrades. It then
+  passed, 79 checks. The history of 0491 crossed all 96 later migrations: every receipt kept
+  its fields and gained only an empty late acceptance, and no release appeared.
 - **Not run:** the rest of `tools/check_all.py`, hosted continuous integration, a populated
   or hosted installation, and any load measurement of the store read.
 

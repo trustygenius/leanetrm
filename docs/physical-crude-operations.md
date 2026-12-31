@@ -212,6 +212,10 @@ When the window ends with barrels missing, a person records what became of them:
 A release is an operational fact. It creates no invoice, claim or accounting entry. A
 release with compensation and a late dispatch to a sale are not supported.
 
+Upgrading a database that predates releases preserves every receipt and leaves
+`late_acceptance` null. The upgrade records no releases, even when the delivery
+window has ended with barrels outstanding.
+
 ## Qualification gates
 
 - Partial receipts preserve contractual remainder; neither treatment defaults.

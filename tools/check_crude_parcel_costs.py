@@ -6,13 +6,14 @@ import argparse
 import json
 import os
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 
 from check_crude_parcels import fixture
 from check_reference_editing import main as native_main
 from crude_parcel_cost_budget_checks import run_checks as check_cost_budgets
 from crude_parcel_cost_f6_qualification import run_sql_checks as check_f6_sql
-from crude_parcel_cost_f6_upgrade import indexed_crude_fixture
+from crude_parcel_cost_f6_upgrade import indexed_crude_fixture, pre_release_reader
 from crude_parcel_cost_f6_upgrade import (
     run_0491_full_history_upgrade_checks as check_0491_full_history_upgrade,
 )
@@ -65,17 +66,18 @@ def main() -> None:
             "upgradeOnly": args.upgrade,
             "reportPath": str(root / "parcel-costs.json"),
         }
-        run_browser(
-            query,
-            manifest,
-            args.dotnet.resolve(),
-            args.browser.resolve(),
-            children,
-            packet,
-            "tests/browser/crude-parcel-costs.mjs",
-            worker_enabled=False,
-            timeout=600,
-        )
+        with pre_release_reader(query) if args.upgrade else nullcontext():
+            run_browser(
+                query,
+                manifest,
+                args.dotnet.resolve(),
+                args.browser.resolve(),
+                children,
+                packet,
+                "tests/browser/crude-parcel-costs.mjs",
+                worker_enabled=False,
+                timeout=600,
+            )
         report = json.loads((root / "parcel-costs.json").read_text())
         if args.upgrade:
             check_source_upgrade(query, manifest, report)
