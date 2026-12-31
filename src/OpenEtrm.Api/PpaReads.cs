@@ -69,7 +69,7 @@ internal sealed class PpaReads
             .ToImmutableDictionary(k=>k,k=>PpaQuantitiesStore.Clock(data,k.Code));
         var quantities=data.References["quantity_specifications"].Select(q=>PpaQuantitiesStore.Quantity(data,q.Text("code"))).ToImmutableDictionary(q=>q.Key);
         var energyDemands=bindings.SelectMany(b=>b.Instrument.Memberships.Select(m=>m.Side).OfType<PowerPhysicalSide>()
-            .Select(s=>new PowerLocationDemand(s.Location.Code,b.Coverage.From,b.Coverage.To))).Distinct().ToImmutableArray();
+            .Select(s=>new PowerLocationDemand(s.Location.Code,s.Market is {} market?PowerMarkets.Code(market):null,b.Coverage.From,b.Coverage.To))).Distinct().ToImmutableArray();
         var powerLocations=await PowerLocationGraphs.Resolve(connection,data,knowledgeContext,energyDemands,ct);
         var assignments=PpaQuantitiesStore.Assignments(data).AddRange(powerLocations.Select(p=>p.Assignment));
         var reference=new IntervalReferenceData(data.DefinitionRevision,data.ReferenceRevision,clocks,quantities,assetData.ToImmutableDictionary(a=>a.Key),sources.ToImmutableDictionary(s=>s.Key),assignments);
@@ -93,6 +93,19 @@ internal sealed class PpaReads
             foreach(var month in Months(delivery))
                 if(clock.StartOfDay(month)<span.To && clock.StartOfDay(month.AddMonths(1))>span.From){months.Add(month);bindingMonths.Add(month);}
         }
+        void KeepAdmitted()
+        {
+            bindings=[..bindings.Where(b=>admission!.Includes(b.TradeId!.Value))];
+            instruments=[..bindings.Select(b=>b.Instrument).DistinctBy(i=>i.Id)];
+            coverage=bindings.GroupBy(b=>b.Instrument.Id).ToImmutableDictionary(g=>g.Key,g=>g.Select(b=>b.Coverage).Distinct().ToImmutableArray());
+        }
+        if(admission is not null)
+        {
+            foreach(var binding in bindings.Where(b=>!b.Instrument.Memberships.All(m=>reference.AssignsPrices(m.Side,b.Coverage))))
+                admission.Refuse(binding.TradeId!.Value,"location_valuation_missing");
+            KeepAdmitted();
+            if(bindings.IsEmpty)return null;
+        }
         foreach(var binding in bindings)
             foreach(var member in binding.Instrument.Memberships)
             {
@@ -101,7 +114,7 @@ internal sealed class PpaReads
                 if(attribute is null)continue;
                 var locations=binding.Instrument.NormalizationAssets.Select(a=>reference.Assets[a].Location).ToHashSet();
                 if(member.Side is PowerPhysicalSide physical && member.Side.Terms.Quantity is ProfileQuantity)locations.Add(physical.Location);
-                var applicable=assignments.Where(a=>a.Attribute==attribute && locations.Contains(a.Location) && a.From<binding.Coverage.To && a.To>binding.Coverage.From).ToArray();
+                var applicable=assignments.Where(a=>a.Attribute==attribute && locations.Contains(a.Location) && a.Answers((member.Side as PowerPhysicalSide)?.Market) && a.From<binding.Coverage.To && a.To>binding.Coverage.From).ToArray();
                 if(!closeRiskInputs&&locations.Count>0&&applicable.Length==0)
                     throw new MarketDataException("location_valuation_missing","No location/attribute valuation assignment covers the selected physical delivery.");
                 foreach(var assignment in applicable)
@@ -170,10 +183,8 @@ internal sealed class PpaReads
         async Task<bool> SelectAdmitted()
         {
             if(admission is null)return true;
-            bindings=[..bindings.Where(b=>admission.Includes(b.TradeId!.Value))];
+            KeepAdmitted();
             if(bindings.IsEmpty)return false;
-            instruments=[..bindings.Select(b=>b.Instrument).DistinctBy(i=>i.Id)];
-            coverage=bindings.GroupBy(b=>b.Instrument.Id).ToImmutableDictionary(g=>g.Key,g=>g.Select(b=>b.Coverage).Distinct().ToImmutableArray());
             var selected=bindings.Select(b=>b.BindingId).ToHashSet();
             foreach(var key in requested.Keys)
             {
@@ -255,7 +266,7 @@ internal sealed class PpaReads
         }
         return new(inputs,market,discounts.ToImmutable(),[..contexts.Order()]){PowerLocations=[..powerLocations.Where(p=>bindings.Any(b=>
             (admission is null||b.TradeId is null||admission.Includes(b.TradeId.Value))&&b.Coverage.From<p.Assignment.To&&p.Assignment.From<b.Coverage.To&&
-            b.Instrument.Memberships.Any(m=>m.Side is PowerPhysicalSide physical&&physical.Location==p.Assignment.Location))).Select(p=>p.Evidence)]};
+            b.Instrument.Memberships.Any(m=>m.Side is PowerPhysicalSide physical&&physical.Location==p.Assignment.Location&&p.Assignment.Answers(physical.Market)))).Select(p=>p.Evidence)]};
     }
     internal sealed record NativePriceRead(PriceCurve Curve,IReadOnlyList<SeriesCell> Shape,IReadOnlyList<IntervalActual> Actuals,Guid SourceId,ImmutableArray<Guid> Contexts);
     internal static async Task<NativePriceRead> ReadNativePrice(NpgsqlConnection connection,PreviewData data,InputFrame frame,

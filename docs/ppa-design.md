@@ -236,7 +236,9 @@ series kind and need no change to the operator.
 - **Location valuation curve:** an effective-dated assignment from a location to
   the curve that values commodity there, plus explicit location adjustments
   (initially an additive price adjustment). The curve's actual-price source values
-  delivered intervals. A location with no assignment in force is an error.
+  delivered intervals. A location with no assignment in force is an error. A power
+  location can have a published curve for each market, day-ahead and real-time
+  ([D655](decisions.md#d655--a-power-location-has-a-day-ahead-and-a-real-time-price)).
 - **Volume source:** a reusable definition binding an asset, a forecast series,
   the asset's metered series and explicit adjustments (section 7.3).
 
@@ -262,7 +264,8 @@ and [§3.4](architecture.md#34-instrument-owned-connections-between-sides):
   escalation, monthly payment rule, quantity from the `physical` slot" is one side
   definition shared by every PPA with those terms, on any asset.
 - `PowerPhysicalSide` identity includes the exact volume source version, location,
-  clock and grid, quantity stage and value-date rule. PPAs on the same asset with
+  clock and grid, quantity stage and value-date rule, and the market it settles on
+  where the contract names one. PPAs on the same asset with
   the same physical terms share it.
 - `PpaInstrument` identity is its ordered memberships, signed coefficients, roles,
   resolved slot bindings and payment grouping (section 8). Trades with identical

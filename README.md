@@ -368,7 +368,8 @@ Hosted activation requires separate qualification.
   See [break-even pricing](docs/ppa-break-even.md) and
   [settlement previews](docs/settlement-preview.md).
 - **Physical power:** published daily/monthly product curves, curve-owned hourly
-  LMP resolution, explicit DA availability replay, a held mark for real-time
+  LMP resolution, a day-ahead and a real-time curve at one location with the market
+  named on the contract, explicit DA availability replay, a held mark for real-time
   hours until their price is due, booked fixed physical Sides
   and shaped ATC quantities/prices. Saved flat curves can keep the quoted
   balance-of-month forecast or preserve a whole-month average after daily marks

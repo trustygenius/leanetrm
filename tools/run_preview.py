@@ -2439,6 +2439,33 @@ def main():
                     from check_power_context import run_checks as check_power_context
                     check_power_context(url,query,manifest,dotnet,temporary,env)
                 else:check_power_flat(url,query,manifest,booked_roll=args.power_booked_roll_check)
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--power-location-market",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=180):
+                        raise RuntimeError(
+                            "Owned power location market browser checks failed"
+                        )
             elif args.contract_observation_curve_check:
                 from check_contract_observation_storage import run_checks as check_contract_observation_storage
                 check_contract_observation_storage(url,query,manifest)

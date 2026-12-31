@@ -12,7 +12,12 @@ namespace OpenEtrm.Api;
 public sealed record PpaBreakEvenRequest([property:JsonRequired]Guid SnapshotId,[property:JsonRequired]PpaTermsInput Terms,
     [property:JsonRequired]string Quantity,[property:JsonRequired]string CoverageFrom,[property:JsonRequired]string CoverageTo,
     [property:JsonRequired]string KnownAt,[property:JsonRequired]string PendingActuals,[property:JsonRequired]PpaSlotInput SelectedSide,
-    [property:JsonRequired]string Measure,[property:JsonRequired]int QuoteDecimalPlaces,[property:JsonRequired]string QuoteRounding);
+    [property:JsonRequired]string Measure,[property:JsonRequired]int QuoteDecimalPlaces,[property:JsonRequired]string QuoteRounding)
+{
+    /// <inheritdoc cref="PpaValidateRequest.AmendedTradeId"/>
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AmendedTradeId{get;init;}
+}
 
 internal sealed class PpaBreakEvenStore(PreviewDatabase database,PpaStore trades)
 {
@@ -37,6 +42,7 @@ internal sealed class PpaBreakEvenStore(PreviewDatabase database,PpaStore trades
         data=await SideCalendarPolicies.Prepare(connection,data,request.Terms.Memberships.Select(m=>m.Side.CalendarPolicy),ct);
         var instrument=PpaCompiler.Compile(data,request.Terms,tou,await PpaCompiler.ReadQuantityTypes(connection,data,request.Terms,ct));await PpaCompiler.ValidateDefinitions(connection,data,instrument,ct);
         var coverage=PpaCompiler.Coverage(instrument,PpaQuantitiesStore.Clock(data,instrument.Delivery.Clock.Code),request.CoverageFrom,request.CoverageTo);
+        await trades.RequireNamedMarkets(connection,frame,instrument,coverage,request.AmendedTradeId,new(context,known),ct);
         var plan=PpaBreakEvenPlan.Create(instrument,new(PpaCompiler.Role(request.SelectedSide.Role),request.SelectedSide.Ordinal),coverage,mw,request.Measure,request.QuoteDecimalPlaces,request.QuoteRounding);
         PpaCompiler.Work(plan.Basis.Select(i=>(i,coverage)),[],i=>PpaQuantitiesStore.Clock(data,i.Delivery.Clock.Code));
         data=await database.ReadObservationWindows(connection,data,[],ct,frame.ObservationIds);

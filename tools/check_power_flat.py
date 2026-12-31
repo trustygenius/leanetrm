@@ -275,3 +275,5 @@ def run_checks(url, query, manifest, *, booked_roll=False):
     held_mark_checks(client,query,manifest,frame,product)
     from check_power_output_settlement import run_checks as settlement_checks
     settlement_checks(client,query,manifest,frame,revised,second_publication,binding)
+    from check_power_location_markets import run_checks as location_market_checks
+    location_market_checks(client,query,manifest,frame,definition,binding)

@@ -36,6 +36,9 @@ test('a term and its value are shown in words, with the names and the time zone 
  assert.equal(termValue('3.050',{},time),'3.050');
  assert.equal(termValue(false,{},time),'No');
  assert.equal(termValue(undefined,{},time),'None');
+ assert.equal(termValue('RT',{},time,'market'),'Real-time');
+ assert.equal(termValue('DA',{},time,'market'),'Day-ahead');
+ assert.equal(termValue('RT',{},time,'code'),'RT');
 });
 
 test('an approved request is sent as the backend returns it, and not at all without an open close',()=>{

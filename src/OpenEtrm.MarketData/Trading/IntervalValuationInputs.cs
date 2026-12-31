@@ -182,11 +182,10 @@ public sealed class IntervalValuationInputs : IIntervalValuationInputs
         var attribute=role is PpaRole.CertificateDelivery or PpaRole.CertificatePayment or PpaRole.CapacityDelivery or PpaRole.CapacityPayment;
         if(physical)
         {
-            var locations=side.RetainedPlan is {} retained?retained.PriceReferences.Select(RetainedLocation).Distinct():
+            var locations=side.RetainedPlan is {} retained?retained.PriceReferences.Select(Reference.Location).Distinct():
                 quantities.SelectMany(q=>Components(side,q)).Select(c=>c.Location).Distinct();
             foreach(var location in locations)bindings[location]=LocationValuation.Partition(Reference.Assignments,location,
-                side is CertificateDeliverySide?ValuedAttribute.Certificate:side is CapacityDeliverySide?ValuedAttribute.Capacity:ValuedAttribute.Energy,
-                [..quantities.Select(q=>q.Interval)],Reference.Definitions);
+                IntervalPriceAssignments.Attribute(side),[..quantities.Select(q=>q.Interval)],Reference.Definitions,(side as PowerPhysicalSide)?.Market);
         }
         var selected=quantities.Select((q,n)=>(q,n)).ToDictionary(p=>p.q.Interval.Start);
         return [..schedules[(instrument.Id,side.Id)].Rows.Where(row=>Includes(instrument,row.Interval!)).Select(row=>
@@ -200,7 +199,7 @@ public sealed class IntervalValuationInputs : IIntervalValuationInputs
                 [..retained.NativeRows[row.Ordinal].Prices.Select(price=>
                 {
                     if(price.Curve is {} curve)return new PreparedPriceBinding(q.Quantity,curve,price.Multiplier,price.Adder,price.Settlement);
-                    var location=RetainedLocation(price);var assignment=bindings[location][n];
+                    var location=Reference.Location(price);var assignment=bindings[location][n];
                     if(assignment.Unit.Currency!=price.OutputUnit.Currency||assignment.Unit.Quantity!=price.OutputUnit.Quantity||price.OutputUnit.Multiplier!=PpaErrors.One)
                         throw RetainedSideSchedules.Error("A retained physical lookup requires its exact currency, quantity and canonical output quote unit.");
                     // The lookup declares canonical units. Keeping the raw exact
@@ -245,14 +244,6 @@ public sealed class IntervalValuationInputs : IIntervalValuationInputs
             }
             return new PreparedRowInputs(row,q,priceBindings);
         })];
-        ReferenceKey RetainedLocation(RetainedNativePrice price)
-        {
-            if(price.Location is {} location)return location;
-            var asset=price.Asset??(price.Source is {} source&&Reference.Sources.TryGetValue(source,out var selected)?selected.Asset:
-                throw PpaErrors.Error("ppa_quantity_source","retained_price","The retained physical price requires its exact source or asset."));
-            return Reference.Assets.TryGetValue(asset,out var definition)?definition.Location:
-                throw PpaErrors.Error("ppa_quantity_source","retained_price","The retained physical price requires its exact asset definition.");
-        }
     }
     private bool HasPriceInterval(PreparedCurve curve,DateOnly month,DeliveryInterval interval)
     {

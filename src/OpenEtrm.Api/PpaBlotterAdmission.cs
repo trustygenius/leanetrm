@@ -19,7 +19,7 @@ internal sealed class PpaBlotterAdmission
     internal static bool NeedsRebooking(string code)=>code is "side_schedule_missing" or "side_schedule_unsupported";
     internal void Refuse(Guid trade,string code)
     {
-        if(!NeedsRebooking(code)&&!MarketRefusals.Contains(code)&&code!="missing_curve_view")
+        if(!NeedsRebooking(code)&&!MarketRefusals.Contains(code)&&code is not("missing_curve_view" or "location_valuation_missing"))
             throw new MarketDataException("ppa_admission","Only explicitly supported report refusals may exclude a whole trade.");
         if(!refusals.TryGetValue(trade,out var reasons))refusals.Add(trade,reasons=[]);
         reasons.Add(code);

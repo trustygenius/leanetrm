@@ -39,7 +39,7 @@ internal static class PpaCloseRisk
                 if (attribute is null) return true;
                 foreach (var location in instrument.NormalizationAssets.Select(a => reference.Assets[a].Location).Distinct())
                 {
-                    var assignments = reference.Assignments.Where(a => a.Location == location && a.Attribute == attribute && a.From < coverage.To && a.To > coverage.From).ToArray();
+                    var assignments = reference.Assignments.Where(a => a.Location == location && a.Attribute == attribute && a.Answers((member.Side as PowerPhysicalSide)?.Market) && a.From < coverage.To && a.To > coverage.From).ToArray();
                     if (assignments.Length != 1 || assignments[0].From > coverage.From || assignments[0].To < coverage.To) return false;
                 }
                 return true;

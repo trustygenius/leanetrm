@@ -1,3 +1,45 @@
+## A power location has a day-ahead and a real-time price (D655, `claude/elegant-gates-rjnjea` branch)
+
+Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on
+`master` at `099bcb4c`, on Linux against disposable PostgreSQL 19 clusters and
+synthetic data only. The commit then moved onto `af86f93f`, which differs in documents
+only.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --check --browser-check` | Passed with Chromium, 3,315 checks. |
+| `tools/run_preview.py --power-booked-roll-check --browser-check` | Passed with Chromium, including the new location market checks and the six checks of the new browser flow. |
+| `tools/check_power_location_markets.py`, part of that run | Passed. At one hub a contract for 1 MW is worth 6,080 on day-ahead and 8,340 on real-time, and a move of 1 in the peak price is worth 304 and 417. Where a second person approves changes, a change from real-time to day-ahead waits, and the approver reads which market replaces which. |
+| `tools/check_power_location_market_upgrade.py` | Passed, from 0583 with a booked trade and a priced hub. |
+| `--ppa-bookings-check --browser-check` | Passed with Chromium. |
+| `--ppa-check`, `--power-context-check` | Passed. |
+| `tests/OpenEtrm.MarketData.Checks`, the default set | 1,027 checks passed. |
+| `tests/OpenEtrm.Api.Checks`, the default set, `--ppa-blotter-admission`, `--power-hedge`, `--close-risk`, `--context-resolution`, `--read-references`, `--schedules` and `--schedule-pivots` | Passed. |
+| `tools/check_client_separation.py`; `tools/check_reference_schema.py --market --security`; `tools/check_workspace_saves.py`; `tools/check_power_integrity.py` | Passed. |
+| All web tests | 3,275 of 3,284 passed on Node 24.22. The nine failures are the typed delivery-day tests in `deal-ticket-browser.test.mjs`. Eight of that group failed here on `master` without this change, and which ones varies by run. |
+| `tools/record_feature_video.py --flow power-location-market` | Passed; the video, captions and saved result were read through. |
+| Python tests in `tests/` | All 53 files passed. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Passed. |
+| Pinned ruff and ty (`uv run --locked`) | Clean on the new files and the changed definitions. |
+
+- **Found by the first independent adversarial review:** unbooked terms, a check of terms
+  and a break-even price took the day-ahead price without saying so where both markets
+  had one; the rule ignored delivery dates; an amendment could drop a market the
+  contract named; and a booking could pass while the second curve was being assigned.
+  All were fixed.
+- **Found by the second review, of those fixes:** an amendment of a trade that was ended
+  before it delivered anything was answered as a server error instead of a refusal. It
+  was fixed with a failing check first. The check of an earlier cutoff did not reach the
+  rule, and now does. The form asks for the market at an earlier cutoff although a
+  valuation there needs none; D655 now says so.
+- **Found by the browser checks:** the trade list refused a whole book when one contract's
+  location had no price for its market. The contract is now listed as not valued and the
+  others keep their values.
+- **Found after joining second approvals (D654):** the approver read the market as a code. The
+  list of changes now names it in words.
+- **Known before and unchanged:** a risk report or a valuation of a whole book refuses
+  while one trade in it has no location price.
+
 ## A second person approves changes to booked trades (D654, `second-approvals` branch)
 
 Verified on 30 December 2026 on branch `second-approvals`, on D652 at `b6309ca`, on Linux

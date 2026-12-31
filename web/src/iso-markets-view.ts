@@ -4,6 +4,7 @@ import {
  isoErcotSpTypeLabel,isoFtrBillingLabel,isoFtrMeasureLabel,isoLmpStructureLabel,
  isoNodeKindLabel,isoPriceMeasureLabel,isoPriceUnitBasisLabel,isoProvenanceLabel,
  isoRightTypeLabel,isoSeriesRoleLabel,isoTouSelectionLabel,isoVirtualRtBasisLabel,
+ powerMarketLabel,
 } from './display-labels.js';
 import {
  MAX_ISO_UPLOAD_BYTES,buildTopologyQuery,formatClockDescription,formatCongestionSign,
@@ -75,12 +76,6 @@ function createPendingRequest(){
   },
   clear(){slot=null;},
  };
-}
-
-function marketSessionLabel(code:string):string{
- if(code==='DA')return 'Day-ahead';
- if(code==='RT')return 'Real-time';
- return friendly(code);
 }
 
 function tile(label:string,value:string):HTMLElement{
@@ -757,7 +752,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   host.replaceChildren();
   const s=page.source;
   const source=topology.componentSources.find(row=>row.id===s.id);
-  const title=source?[source.isoMarketCode,source.nodeCode,marketSessionLabel(source.market),friendly(s.dataset)].join(' · '):friendly(s.dataset);
+  const title=source?[source.isoMarketCode,source.nodeCode,powerMarketLabel(source.market),friendly(s.dataset)].join(' · '):friendly(s.dataset);
   if(page.offset||page.hasMore||fromDate){
    const pager=el('div',undefined,'exchange-intake-action-box');
    const date=el('input');date.id='iso-lmp-from';date.type='date';date.value=fromDate;
@@ -826,7 +821,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
     ()=>topology!.componentSources.map(s=>[
      marketName(topology!.markets,s.isoMarketCode),
      `${s.nodeCode} · ${s.nodeDisplayName}`,
-     marketSessionLabel(s.market),
+     powerMarketLabel(s.market),
      `${s.intervalMinutes} min`,
      isoSeriesRoleLabel(s.seriesRole),
      friendly(s.dataset),
@@ -856,7 +851,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    const fields=el('div',undefined,'exchange-intake-fields');
    const srcSel=el('select');
    for(const s of topology.componentSources)
-    srcSel.append(new Option(`${marketName(topology.markets,s.isoMarketCode)} · ${s.nodeCode} · ${marketSessionLabel(s.market)} (${s.intervalMinutes}m)`,s.id));
+    srcSel.append(new Option(`${marketName(topology.markets,s.isoMarketCode)} · ${s.nodeCode} · ${powerMarketLabel(s.market)} (${s.intervalMinutes}m)`,s.id));
    if(selectedSourceId)srcSel.value=selectedSourceId;
    const fmtSel=el('select');fmtSel.append(new Option('CSV','csv'),new Option('JSON','json'));
    const provSel=el('select');
@@ -909,7 +904,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    const sf=el('div',undefined,'exchange-intake-fields');
    const srcSel=el('select');const snkSel=el('select');
    for(const s of topology.componentSources){
-    const lbl=`${marketName(topology.markets,s.isoMarketCode)} · ${s.nodeCode} · ${marketSessionLabel(s.market)} (${s.intervalMinutes}m)`;
+    const lbl=`${marketName(topology.markets,s.isoMarketCode)} · ${s.nodeCode} · ${powerMarketLabel(s.market)} (${s.intervalMinutes}m)`;
     srcSel.append(new Option(lbl,s.id));snkSel.append(new Option(lbl,s.id));
    }
    if(topology.componentSources.length>1)snkSel.selectedIndex=1;

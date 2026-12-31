@@ -136,6 +136,8 @@ export const operatingQuantityLabels:Readonly<Record<string,string>>={
  consumption_fuel:'Modeled consumption fuel',previous_output:'Previous output',physical_energy:'Physical energy',payment_energy:'Payment energy',
  delivery_obligation:'Delivery obligation',replacement_energy:'Replacement energy',surplus_energy:'Surplus energy',eligible_actual_energy:'Eligible actual energy',
 };
+/** The market whose hourly prices settle power at a location. */
+export const powerMarketLabels:Readonly<Record<string,string>>={DA:'Day-ahead',RT:'Real-time'};
 export const powerAveragingLabels:Readonly<Record<string,string>>={
  duration_weighted_price_mean_v1:'Native-hour average',mean_of_daily_means_v1:'Mean of daily averages'};
 export const operatingResourceKindLabels:Readonly<Record<string,string>>={battery:'Battery storage',thermal:'Thermal generation',solar:'Solar output'};
@@ -444,6 +446,7 @@ export const fxTableStandingLabel=(code:string|null|undefined)=>lookup(fxTableSt
 export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
 export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
 export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
+export const powerMarketLabel=(code:string|null|undefined)=>lookup(powerMarketLabels,code);
 export const operatingQuantityLabel=(code:string|null|undefined)=>lookup(operatingQuantityLabels,code);
 export const operatingResourceKindLabel=(code:string|null|undefined)=>lookup(operatingResourceKindLabels,code);
 export const operatingValueTermLabel=(code:string|null|undefined)=>lookup(operatingValueTermLabels,code);

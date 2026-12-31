@@ -24,7 +24,9 @@ internal sealed record PowerLocationEvidence(int BindingRevision,string Location
     public int? PrefixActivationRevision{get;init;}
     public string? PrefixPolicy{get;init;}
 }
-internal sealed record PowerLocationDemand(string Location,DateTimeOffset From,DateTimeOffset To);
+// A demand that names no market is priced by the location's first curve.
+internal sealed record PowerLocationDemand(string Location,string? Market,DateTimeOffset From,DateTimeOffset To);
+internal sealed record PowerLocationMarket(string Location,string Market,DeliveryCoverage Delivery);
 internal sealed record ResolvedPowerLocation(LocationAssignment Assignment,PowerIntervalCurves.Definition Definition,PowerLocationEvidence Evidence);
 
 internal static class PowerLocationGraphs
@@ -49,7 +51,7 @@ internal static class PowerLocationGraphs
             catalog,request.DefinitionRevisionId,request.Location,request.Market,request.DeliveryFrom,request.DeliveryTo,request.CurveId,request.RequestId,request.Policy,contract);
         try{return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException()));}
         catch(PostgresException error)when(error.SqlState=="P0001"&&error.MessageText is "power_location_input" or "power_location_conflict" or "power_location_output" or "curve_activation_input" or "curve_activation_conflict" or "curve_activation_overlap")
-        {throw new MarketDataException(error.MessageText,"Supply one unambiguous power location binding, exact compatible interval outputs and a stable request identity. Existing bindings retain their logical graph family.");}
+        {throw new MarketDataException(error.MessageText,"Supply one curve for each market of a power location, exact compatible interval outputs and a stable request identity. A market that has a curve keeps it.");}
     }
     internal static async Task<ImmutableArray<ResolvedPowerLocation>> Resolve(NpgsqlConnection connection,PreviewData data,Guid context,ImmutableArray<PowerLocationDemand> demands,CancellationToken ct)
     {
@@ -77,10 +79,21 @@ internal static class PowerLocationGraphs
             var from=row.Instant("delivery_from");var to=row.Instant("delivery_to");
             if(data.Definitions["location_valuation_assignments"].Any(a=>a.Text("location_code")==location&&a.Text("attribute")=="energy"&&a.Instant("effective_from")<to&&from<a.Instant("effective_to")))
                 throw new MarketDataException("power_location_conflict","Native and graph assignments cannot own the same physical delivery.");
-            var assignment=new LocationAssignment("power_"+location,new(data.ReferenceRevision,location),ValuedAttribute.Energy,from,to,definition.Curve.Key,definition.Curve.Unit,ExactDecimal.Parse("0"));
+            var assignment=new LocationAssignment("power_"+location+"_"+market,new(data.ReferenceRevision,location),ValuedAttribute.Energy,from,to,definition.Curve.Key,definition.Curve.Unit,ExactDecimal.Parse("0"))
+                {Market=PowerMarkets.Parse(market),PricesUnnamed=row.GetProperty("prices_unnamed").GetBoolean()};
             result.Add(new(assignment,definition,new(1,location,market,row.Text("policy"),from,to,plan,output,definition.Settlement){ActualPrefix=prefix,
                 PrefixActivationRevision=prefix is null?null:int.Parse(row.Text("prefix_activation_revision"),System.Globalization.CultureInfo.InvariantCulture),PrefixPolicy=row.OptionalText("prefix_policy")}));
         }
+        return result.ToImmutable();
+    }
+    /// <summary>Each location's market curves and the delivery they price, as known at a time, or as recorded so far where none is given.</summary>
+    internal static async Task<ImmutableArray<PowerLocationMarket>> Markets(NpgsqlConnection connection,DefinitionRevision definitions,DateTimeOffset? known,CancellationToken ct)
+    {
+        await using var command=ScheduleStore.Command(connection,"SELECT location,market,delivery_from,delivery_to FROM security.power_location_markets($1,$2,$3::timestamptz)",
+            definitions.CatalogId,definitions.RevisionId,known is {} at?at:DBNull.Value);
+        await using var reader=await command.ExecuteReaderAsync(ct);
+        var result=ImmutableArray.CreateBuilder<PowerLocationMarket>();
+        while(await reader.ReadAsync(ct))result.Add(new(reader.GetString(0),reader.GetString(1),new(reader.GetFieldValue<DateTimeOffset>(2),reader.GetFieldValue<DateTimeOffset>(3))));
         return result.ToImmutable();
     }
 }

@@ -153,8 +153,9 @@ internal static class PpaCompiler
                 :ImmutableArray<ScheduleInputPort>.Empty;
             var terms=new PpaSideTerms(delivery,quantity,currency,new(Number("1"),unit.Key),Payment(data,s.PaymentRule,policy),Schedule(slot),NativeQuantity(),normalization,ports);
             var id=sideIds is not null && sideIds.TryGetValue(slot,out var retained)?retained:Guid.NewGuid();
+            if(s.Market is not null&&s.Kind!="energy")throw Error("ppa_side","Only a physical power delivery names a day-ahead or real-time market.");
             Side side=s.Kind switch {
-                "energy" when s.Location is not null && s.FixedPrice is null && s.IndexPrice is null && s.Attribute is null=>new PowerPhysicalSide(id,terms,Reference("locations",s.Location),policy),
+                "energy" when s.Location is not null && s.FixedPrice is null && s.IndexPrice is null && s.Attribute is null=>new PowerPhysicalSide(id,terms,Reference("locations",s.Location),policy,s.Market is null?null:PowerMarkets.Parse(s.Market)),
                 "fixed" when s.Location is null && fixedPrice is not null && s.IndexPrice is null && s.Attribute is null=>new FixedSide(id,terms,fixedPrice,policy),
                 "indexed" when s.Location is null && s.FixedPrice is null && indexedPrice is not null && s.Attribute is null=>new FloatingSide(id,terms,indexedPrice,policy),
                 "certificate" when s.Location is null && s.FixedPrice is null && s.IndexPrice is null && s.Attribute is {Rule:null,Conversion:not null,Eligibility:not null,Holding:not null,Disposition:not null} a=>new CertificateDeliverySide(id,terms,PpaQuantitiesStore.Quantity(data,a.Quantity).Key,Number(a.Conversion),a.Eligibility,a.Holding,a.Disposition,policy),

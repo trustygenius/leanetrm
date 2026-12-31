@@ -67,6 +67,9 @@ public sealed record PpaSideInput([property:JsonRequired]string Kind,
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
  public SideCalendarPolicyInput CalendarPolicy { get; init; }=null!;
+    // The market a physical delivery settles on. Terms that name none keep the location's first curve and carry no such field.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? Market { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaMemberInput([property:JsonRequired]string Role,
@@ -117,7 +120,12 @@ public sealed record PpaValidateRequest([property:JsonRequired]Guid SnapshotId,
     [property:JsonRequired]PpaTermsInput Terms,
     [property:JsonRequired]string Quantity,
     [property:JsonRequired]string CoverageFrom,
-    [property:JsonRequired]string CoverageTo);
+    [property:JsonRequired]string CoverageTo)
+{
+    /// <summary>The booked contract whose delivery these terms would replace from the start of their coverage. Without it they are a new contract's.</summary>
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AmendedTradeId { get; init; }
+}
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaPreviewRequest([property:JsonRequired]Guid SnapshotId,
     [property:JsonRequired]Guid DefinitionRevisionId,
@@ -132,7 +140,12 @@ public sealed record PpaPreviewRequest([property:JsonRequired]Guid SnapshotId,
     [property:JsonRequired]string? CoverageTo,
     [property:JsonRequired]string KnownAt,
     [property:JsonRequired]string PendingActuals,
-    [property:JsonRequired]string[] DetailMonths);
+    [property:JsonRequired]string[] DetailMonths)
+{
+    /// <inheritdoc cref="PpaValidateRequest.AmendedTradeId"/>
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AmendedTradeId { get; init; }
+}
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaEditorRequest([property:JsonRequired]Guid SnapshotId,
     [property:JsonRequired]Guid TradeId,

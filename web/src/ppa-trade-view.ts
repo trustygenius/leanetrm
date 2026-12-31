@@ -3,13 +3,14 @@ import type {Holding} from './desk-model.js';
 import type {PositionFact} from './position-facts.js';
 import type {DetailRead,TermSection} from './position-panel.js';
 import {displayInstant,friendly} from './market-view.js';
+import {powerMarketLabel} from './display-labels.js';
 import type {Terms} from './ppa-contract.js';
 
 // Retained database cutoffs have seven fractional digits, with an exact trailing zero.
 export const ppaCutoff=(value:string)=>value.replace(/(\.\d{6})0(?=Z$|\+00:00$)/,'$1');
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
-type Member={role:string;ordinal:number;coefficient:string;side:{kind:string;quantity:{kind:string};location:string|null;indexPrice:{curve:string}|null;fixedPrice:{kind:string;price:string;quantity:string}|null}};
+type Member={role:string;ordinal:number;coefficient:string;side:{kind:string;quantity:{kind:string};location:string|null;market?:string;indexPrice:{curve:string}|null;fixedPrice:{kind:string;price:string;quantity:string}|null}};
 /** A PPA trade's retained terms and history under the Blotter's exact cutoff. */
 export async function readPpaView(api:Api,context:Record<string,unknown>,h:Holding,knownAt:string,manage?:()=>void):Promise<DetailRead>{
  const policy={estimate_until_actual_v1:'Estimate until the meter deadline, then require actuals',require_actuals_v1:'Require actuals for ended intervals'}[h.pendingActuals??''];
@@ -41,7 +42,7 @@ async function readPpaTerms(api:Api,context:Record<string,unknown>,h:PpaPosition
    ['Delivery',`${instrument.terms.delivery.from} to ${instrument.terms.delivery.to}`],['Binding coverage',`${displayInstant(binding.coverage_from,zone)} to ${displayInstant(binding.coverage_to,zone)}`],
    ...shown.valuation]}];
   for(const m of instrument.terms.memberships)terms.push({title:ppaSideLabel(m.role),rows:[['Direction',m.coefficient==='1'?'Receive':'Pay'],['Side kind',friendly(m.side.kind)],['Quantity rule',friendly(m.side.quantity.kind)],
-   ...(m.side.location?[["Location",named(names?.locations,m.side.location)] as const]:[]),...(m.side.indexPrice?[["Price curve",named(names?.priceCurves,m.side.indexPrice.curve)] as const]:[]),
+   ...(m.side.location?[["Location",named(names?.locations,m.side.location)] as const]:[]),...(m.side.market?[["Market",powerMarketLabel(m.side.market)] as const]:[]),...(m.side.indexPrice?[["Price curve",named(names?.priceCurves,m.side.indexPrice.curve)] as const]:[]),
    ...(m.side.fixedPrice?[["Fixed price",`${m.side.fixedPrice.price} ${names?.currency??instrument.terms.currency.toUpperCase()}/${named(names?.units,m.side.fixedPrice.quantity)}`] as const]:[])]});
   return{termsLabel:instrument.terms.memberships.some(m=>m.role==='energy_delivery')?'Physical overview':undefined,terms,actions:manage?[{id:'ppa-manage',label:'Manage PPA',run:manage}]:[],history:detail.history.map(r=>({title:`Revision ${r.revision} · ${friendly(r.event_kind)}`,rows:[['Effective at',displayInstant(r.effective_at,zone)],['Reason',r.reason]]}))};
  }};
