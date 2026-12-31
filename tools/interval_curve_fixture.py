@@ -205,7 +205,9 @@ def prepare(reference, market, security, manifest):
         views[MARKED] = [contracts[n] for n in live]
         capacity_fixed=datetime.fromisoformat(frame['at'].replace('Z','+00:00'))>=datetime(2020,12,16,12,tzinfo=timezone.utc)
         frame['observationIds'] += [cap_fixing if capacity_fixed else cap_mark]
-        views[capacity]=[] if capacity_fixed else [cap_contract]
+        # A close cannot carry a curve with no contract left; after its fixing the price is only a frozen pin.
+        if not capacity_fixed:
+            views[capacity] = [cap_contract]
         for balance in balances.values():
             views[balance['curve']]=[balance['contractId']]
         for code in (PEAK, OFF):

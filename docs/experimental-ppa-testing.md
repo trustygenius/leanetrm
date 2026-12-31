@@ -22,10 +22,15 @@ python3 tools/run_preview.py --example standard --with-ppa \
 ```
 
 The launcher installs locked frontend dependencies, builds the API and frontend,
-loads explicitly synthetic references and November 2031 shape inputs, and prints
-`PREVIEW_URL`. Open that URL. Local synthetic personas need no external account;
-select **Trader**. The option creates no PPA booking. Ctrl+C stops the owned
+loads explicitly synthetic references and November 2031 shape inputs, books five
+synthetic PPA trades and prints `PREVIEW_URL`. Open that URL. Local synthetic
+personas need no external account; select **Trader**. Ctrl+C stops the owned
 processes and deletes the disposable database. Never reuse its connection files.
+
+The preview opens on the recorded close of 18 December 2020, on which it also
+records the demo curve shocks. The synthetic January 2021 capacity price is
+published on 16 December, so the closes from that day pin the published price
+and no longer list the capacity curve among their curves.
 
 ## PPA entry and graphical model pricing
 
