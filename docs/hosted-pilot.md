@@ -1035,8 +1035,7 @@ Merged on `master` in PR #685. It needs migration 0580 and no other stop.
 
 ### A power location has a day-ahead and a real-time price (D655, migration 0584)
 
-Built on branch `claude/elegant-gates-rjnjea`, not merged. It needs migration 0583 and
-no other stop.
+Merged on `master` in PR #687. It needs migration 0583 and no other stop.
 
 - **Migration.** `0584_power_location_markets.sql` lets a location have one curve per
   market. It adds a marker to each location's curve, which every existing one gets, and

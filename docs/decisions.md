@@ -18746,8 +18746,8 @@ stop a one-person company.
 
 ## D655 — A power location has a day-ahead and a real-time price
 
-Requested by the owner on 2026-12-30; built on branch
-`claude/elegant-gates-rjnjea`, not merged. It extends D376–D381.
+Requested by the owner on 2026-12-30; merged on `master` in PR #687. It
+extends D376–D381.
 
 **Problem.** A location had one price curve, and the market of that curve, day-ahead
 or real-time, decided what every physical delivery there was worth. A second curve
