@@ -111,7 +111,9 @@ being tested. [Local verification and CI](docs/verification.md) lists the checks
 
 The inventory was checked on **2026-12-08** and the graphical roadmap
 was audited on **2026-12-14**. The December 30 update sets the priority
-for settlements and credit. Each guide describes the supported scope.
+for settlements and credit, and the December 31 update adds
+[trading controls and limits](docs/plan.md#trading-controls-and-limits). Each guide
+describes the supported scope.
 Hosted activation requires separate qualification.
 
 [![LeanETRM front-to-back capability and roadmap heatmap](docs/images/capability-roadmap.svg)](docs/roadmap.md)

@@ -850,6 +850,44 @@ applicable entity, product, jurisdiction and reporting period for US, Canadian,
 UK and EU cases. Leave the affected operation unavailable when required
 evidence or authority is missing.
 
+### Trading controls and limits
+
+Two controls are built: conflicting roles need a recorded reason
+([D651](decisions.md#d651--roles-that-defeat-a-check-need-a-recorded-reason)), and a
+workspace can require a second person to approve
+[changes to booked trades](trade-changes.md). Everything below is planned.
+
+**Controls**
+
+- **Prices.** The person who drafts a price cannot publish it. Today a price that a
+  market data editor enters takes effect without a second person.
+- **Periods.** Lock a finished period and record who signed it off and when. Later
+  facts remain recordable and show as changes after the sign-off. This builds on
+  [end of day](end-of-day.md) and stays separate from the
+  [accounting close](accounting-close.md).
+
+**Limits.** A limit belongs to one book, has a start and an end, and is approved by
+someone other than the person who proposed it. Build monitoring first. Checks before a
+trade is booked follow once monitoring reconciles, the same order as
+[counterparty credit](credit-plan.md), which owns limits on what a counterparty may owe.
+
+| Limit | Compared with | Example to prove |
+| --- | --- | --- |
+| Position, by commodity and delivery period | The book's net quantity in the limit's own unit | With a limit of 100,000 MMBtu either way, a net short of 104,000 is a breach of 4,000. A long in another delivery period does not reduce it. |
+| VaR | The book's retained VaR for the method, confidence and horizon the limit names | A 95% result does not satisfy a limit set at 99%. The limit reads unknown until a matching run exists. |
+| Trading loss, for a day and for the month to date | Trading P&L between the two closes the limit names | With a daily limit of $250,000, a loss of $260,000 is a breach of $10,000. A gain the next day does not close it without review. |
+
+Each check keeps the limit, the figure, the close and what was known at that time.
+A breach keeps its amount, the person who reviewed it and the reason. A corrected
+price or trade adds a new check and never removes an earlier breach. A missing price,
+an unsupported position or a failed run leaves the limit unknown, never within limit.
+Repeating a check with the same inputs records nothing new.
+
+Before the first increment, record who may propose and approve limits, whether a
+figure equal to its limit is a breach, which close and time zone end the day, and the
+currency of each money limit. Limits set by exchanges and regulators depend on where a
+firm trades and stay a separate open question on the [capability map](roadmap.md).
+
 ## Active modeling and compute workstreams
 
 Storage extrinsic (D576, PR #564), heat-rate/toll extrinsic (D577, PR #572) and
