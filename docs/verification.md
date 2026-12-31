@@ -1,3 +1,56 @@
+## A second person approves changes to booked trades (D654, `second-approvals` branch)
+
+Verified on 30 December 2026 on branch `second-approvals`, on D652 at `b6309ca`, on Linux
+against disposable PostgreSQL 19 clusters and synthetic data only.
+The change then moved onto `94cad08`, which differs from `b6309ca` in documents only, and
+its decision was renumbered from D653. The database, server, page, Python and
+documentation checks of this change passed again there.
+
+| Check | Result |
+| --- | --- |
+| `tools/check_trade_changes.py` | 16 checks passed, each as the person concerned: off by default, what needs approval, the second person, the exact change, one trade per request, expiry, withdrawal, past views and storage |
+| 46 deliberate faults in the database functions | All caught by `tools/check_trade_changes.py` |
+| `tools/run_preview.py --check --trade-changes-check --browser-check` | Passed with Chromium, 113 checks, including the walk from turning the rule on to applying an approved change |
+| `--gas-amendments-check`, `--ppa-bookings-check` and `--exchange-intake-check`, each with `--check --browser-check` | Passed, 134, 390 and 144 checks |
+| `tools/run_preview.py --check --browser-check` | Passed with Chromium, 3,315 checks |
+| `--structured-power-check --browser-check`, `--inventory-access-check`, `--assistant-workspace-check`, `--physical-assistant-check`, `--assistant-check` and `--hosted-check --browser-check`, each with `--check` | Passed, 177, 116, 304, 151, 929 and 160 checks |
+| The 132 checks of `tools/check_all.py` that need only a database | Passed |
+| `tests/browser/record-trade-changes.mjs` through `tools/record_feature_video.py --flow trade-changes` | Recorded and watched |
+| `tests/OpenEtrm.Api.Checks`, the default set, `--trade-changes`, `--product-modules`, `--assistant-panels`, `--perspectives`, `--programmatic-api` and `--async-reads` | Passed; 13 checks are new |
+| All web tests | On Node 24, 3,265 of 3,280 passed and one was skipped. Eight of the 14 failures were a list and a check in two test files that did not know the new page yet; corrected, both files pass. The other 6 are the typed delivery-day tests in `deal-ticket-browser.test.mjs` that fail here without this change too |
+| `tools/check_client_separation.py`, which now leaves the shipped list of version readers as it is | Passed |
+| Python tests in `tests/` | All 551 passed |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Passed |
+| Pinned ruff and ty (`uv run --locked`) | The new files have no finding, and the lines changed in older files add none |
+
+- **Found by the independent adversarial review:** the first version looked a change up by
+  its operation alone. Trades of two kinds can hold the same operation, so one person
+  could change a gas trade within the free hours, or with an approval, and then end a power
+  purchase early with the same operation and nobody's approval. The trade is now part of
+  what is looked up, and both sequences are refused. The review also found that a trade
+  could move to another governing agreement unseen, that the list named the parties of an
+  early end as changed, that a change starting before the last one did not say it replaces
+  older terms too, that a change showed as applied when another trade had taken its
+  operation, and that the page could choose the wrong one of two closes of the same instant.
+  All were fixed with a check first. A second look at the fixes found no way around the rule
+  and four smaller points, which were fixed or are stated under **Limits** in the
+  [guide](trade-changes.md).
+- **Found by the deliberate faults:** eight refusals were built and not checked, among them
+  sending or deciding a change while looking at a past day, and reading the list without
+  the permission to read parties. Each has a check now. One condition that could never
+  decide anything was removed.
+- **Found by the application checks:** a gas change listed its amendment method as a changed
+  term, and an empty list counted as different from an absent one.
+- **Found by watching the recording:** the page of one change showed the name of a style as
+  text. A check now reads the page for it.
+- **Found by the browser checks:** the form showed "Sent for approval" as an error and stayed
+  open, inviting a second request, and the page wrote a trade's reference without its
+  leading zeros.
+- **Found by the full run:** four checks keep a list of all roles and did not know the new
+  one.
+- **Not run:** `tools/check_all.py` as a whole, and its application runs that are not named
+  above. Nothing was tested against an installation that holds real data.
+
 ## Another administrator records an administrator's own reason (D652, `separate-exception-recorder` branch)
 
 Verified on 30 December 2026 on branch `separate-exception-recorder`, on D651 at

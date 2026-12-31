@@ -25,7 +25,7 @@ import {setupSwapEditor,readSwapView} from './swap-editor.js';
 import {setupTradeEditor,readTradeView} from './trade-editor.js';
 import {type FuturesContract as Contract} from './futures-contract.js';
 import {PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
-import {releasesRetained,retainedText,retryAllowed,isLifecycleCommand,isCrudeOperation,tradeStatusPath} from './trade-requests.js';
+import {releasesRetained,retainedText,retryAllowed,sentCode,isLifecycleCommand,isCrudeOperation,tradeStatusPath} from './trade-requests.js';
 import {setupRisk,riskDenied,type RunState,type RunView} from './risk-view.js';
 import {setupRiskResults} from './risk-results-view.js';
 import {validateHistorical} from './historical-risk.js';
@@ -1906,6 +1906,8 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     let receipt:Receipt|undefined;
     try{receipt=await api<Receipt>(command.path,{...command.body,operationId:command.operationId});}
     catch(error){
+      // A change sent for approval is kept by the backend. Its form closes, as after a change that was saved, and the trade is as it was.
+      if((error as {code?:string}).code===sentCode){done(command);pending.clear();uncertain=false;store();sync();options.notice((error as Error).message);return;}
       // A refusal for good releases the request with the backend's reason: on a retry too, where the backend answers a retry with the
       // original's outcome before it refuses one (releasesRetained).
       if(releasesRetained(command.path,(error as {code?:string}).code,retrying)){pending.clear();uncertain=false;store();}

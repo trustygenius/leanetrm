@@ -22,12 +22,13 @@ READERS = (
     "credit_officer",
     "trade_confirmations",
     "trade_supervisor",
+    "trade_change_approver",
     "parcel_cost_operator",
     "parcel_cost_recorder",
     "accounting_policy_editor",
     "accounting_policy_approver",
 )
-PARTY_READERS = {'trader', 'risk_analyst', 'contracts_officer', 'credit_officer', 'trade_confirmations', 'trade_supervisor'}
+PARTY_READERS = {'trader', 'risk_analyst', 'contracts_officer', 'credit_officer', 'trade_confirmations', 'trade_supervisor', 'trade_change_approver'}
 # What a person holding exactly one installed role may do:
 #   certificates        read the REC directory, a certificate account and the outcome of a REC command
 #   certificate_setup   save a certificate account and a transfer destination

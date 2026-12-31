@@ -1,9 +1,10 @@
 import {userTime} from './user-time-display.js';
 import {PendingCommand,actorTransport,type RequestCommand} from './pending-command.js';
 
-type Field={key:string;label:string;min:number;max:number};
+/** A `choice` is a setting that is on or off, held as 1 or 0. */
+type Field={key:string;label:string;min:number;max:number;choice?:boolean};
 type Revision={version:number;revisionId:string;values:Record<string,number>;recordedAt:string;origin:string};
-type Policy={kind:'assistant'|'access';fields:Field[];current:Revision;history:Revision[]};
+type Policy={kind:'assistant'|'access'|'trade_changes';fields:Field[];current:Revision;history:Revision[]};
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 export function policyValues(fields:Field[],entered:Record<string,string>):Record<string,number>{
  return Object.fromEntries(fields.map(field=>{
@@ -13,7 +14,12 @@ export function policyValues(fields:Field[],entered:Record<string,string>):Recor
  }));
 }
 
-/** The same bounded form serves two separately authorized operating policies. */
+const wording:Record<Policy['kind'],{title:string;effect:string}>={
+ assistant:{title:'Assistant operating policy',effect:'New turns retain the policy admitted with their request. Existing turns and grants keep their recorded terms.'},
+ access:{title:'Access policy',effect:'Changes apply to new sign-ins, lockouts, passwords and invitations. Existing sessions and invitations keep their recorded expiry.'},
+ trade_changes:{title:'Trade change policy',effect:'When a second person is needed, a change to a booked trade is saved only after somebody with the Trade change approver role, other than its sender, approves it. New bookings need no approval, and as a rule neither does a change of only the trader or the memo. The policy applies to every change saved from now on.'}
+};
+/** The same bounded form serves the separately authorized operating policies. */
 export function setupOperatingPolicy(root:HTMLElement,kind:Policy['kind'],o:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;identity:()=>string;can:()=>boolean;busy:()=>boolean;zone:()=>string}){
  const pending=new PendingCommand(code=>['operating_policy_input','operating_policy_conflict'].includes(code??''));
  const transport=actorTransport<RequestCommand>(()=>`openetrm.operating-policy.${kind}.${o.identity()}`,()=>sessionStorage);
@@ -25,14 +31,17 @@ export function setupOperatingPolicy(root:HTMLElement,kind:Policy['kind'],o:{api
  const make=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  async function load(){
   const version=++generation,owner=o.identity();root.replaceChildren();root.hidden=!o.can();if(root.hidden)return;
-  const detail=make('details'),summary=make('summary',kind==='assistant'?'Assistant operating policy':'Access policy');detail.className='card';detail.append(summary);root.append(detail);
+  const detail=make('details'),summary=make('summary',wording[kind].title);detail.className='card';detail.append(summary);root.append(detail);
   const directory=await o.api<{policies:Policy[]}>('settings/operating-policies');if(version!==generation||owner!==o.identity())return;
   const policy=directory.policies.find(p=>p.kind===kind);if(!policy)throw Error('The operating policy is unavailable for this account.');
   const kept=transport.read();pending.command=kept?.path==='settings/operating-policies'&&kept.body.kind===kind?kept:undefined;
-  detail.append(make('p',kind==='assistant'?'New turns retain the policy admitted with their request. Existing turns and grants keep their recorded terms.':'Changes apply to new sign-ins, lockouts, passwords and invitations. Existing sessions and invitations keep their recorded expiry.'));
-  const form=make('form'),fields=make('div');fields.className='schedule-fields';const inputs=new Map<string,HTMLInputElement>();
+  detail.append(make('p',wording[kind].effect));
+  const form=make('form'),fields=make('div');fields.className='schedule-fields';const inputs=new Map<string,()=>string>();
   for(const field of policy.fields){
-   const label=make('label',field.label),input=make('input');input.type='number';input.required=true;input.min=String(field.min);input.max=String(field.max);input.step='1';input.value=String(policy.current.values[field.key]);input.dataset.policyField=field.key;label.append(input);fields.append(label);inputs.set(field.key,input);
+   const label=make('label',field.label),input=make('input');input.dataset.policyField=field.key;
+   if(field.choice){input.type='checkbox';input.checked=policy.current.values[field.key]===1;label.prepend(input,' ');inputs.set(field.key,()=>input.checked?'1':'0');}
+   else{input.type='number';input.required=true;input.min=String(field.min);input.max=String(field.max);input.step='1';input.value=String(policy.current.values[field.key]);label.append(input);inputs.set(field.key,()=>input.value);}
+   fields.append(label);
   }
   const actions=make('div');actions.className='schedule-actions';const save=make('button','Save policy'),retry=make('button','Retry original request'),reload=make('button','Reload policy');save.type='submit';retry.type=reload.type='button';retry.hidden=!pending.command;reload.className=retry.className='secondary';save.disabled=!!pending.command;
   const status=make('p');status.append(userTime(policy.current.recordedAt,o.zone(),`Version ${policy.current.version} · `));status.setAttribute('role','status');actions.append(save,retry,reload);form.append(fields,actions,status);detail.append(form);
@@ -51,7 +60,7 @@ export function setupOperatingPolicy(root:HTMLElement,kind:Policy['kind'],o:{api
     status.textContent=error instanceof Error?error.message:'The policy save could not be confirmed. Retry the original request.';throw error;
    }
   }
-  form.onsubmit=event=>{event.preventDefault();void o.act(async()=>{const values=policyValues(policy.fields,Object.fromEntries([...inputs].map(([key,input])=>[key,input.value])));pending.begin('settings/operating-policies',{kind,expectedVersion:policy.current.version,values});await send();});};
+  form.onsubmit=event=>{event.preventDefault();void o.act(async()=>{const values=policyValues(policy.fields,Object.fromEntries([...inputs].map(([key,entered])=>[key,entered()])));pending.begin('settings/operating-policies',{kind,expectedVersion:policy.current.version,values});await send();});};
   retry.onclick=()=>void o.act(send);reload.onclick=()=>void o.act(load);
  }
  return{load,sync,reset(){generation++;pending.clear();root.replaceChildren();root.hidden=true;},unconfirmed:()=>!!pending.command};

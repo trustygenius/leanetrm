@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from uuid import uuid4
 
+from check_trade_changes_api import approving
 from preview_client import PreviewClient, initial_frame
 
 ACCOUNT = "ACCT-AMD-01"
@@ -561,5 +562,37 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict) -> None:
         f"WHERE catalog_id='{catalog}' AND trade_id='{trade}' AND revision=3;"
     ).strip() == ("Confirmed with clearing broker|Desk note"), trade_rows(trade)
     print("PASS D543 a typed memo is applied and the reason is trimmed", flush=True)
+    # A corrected execution waits for a second person where the workspace asks for one (D654).
+    stage("AMD-5", 1, "New", lots="2")
+    _, staged = rows()
+    fifth = trader.call(
+        "exchange-intake/executions/book",
+        {
+            **target,
+            "requestId": str(uuid4()),
+            "stagedExecutionId": staged[("AMD-5", 1)]["id"],
+        },
+    )["tradeId"]
+    stage("AMD-5", 2, "Amended", lots="4", time="15:35:00")
+    _, staged = rows()
+    correction = {
+        **amend,
+        "requestId": str(uuid4()),
+        "stagedExecutionId": staged[("AMD-5", 2)]["id"],
+    }
+    with approving(url) as approvals:
+        approvals.carry(
+            trader,
+            "exchange-intake/executions/amend",
+            correction,
+            lambda: len(trade_rows(fifth)),
+        )
+    assert trade_rows(fifth) == ["1|booked|2|3.25", "2|amended|4|3.25"], trade_rows(
+        fifth
+    )
+    print(
+        "PASS D654 an amended execution waits for a second person and is applied once",
+        flush=True,
+    )
     # Leave one applicable amendment for the browser check to apply on screen.
     stage("AMD-1", 6, "Amended", lots="8", price="3.300", time="15:40:00")

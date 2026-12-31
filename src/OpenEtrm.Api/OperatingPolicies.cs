@@ -14,14 +14,14 @@ public static class OperatingPolicies
     public static string PermissionFor(string kind) => kind switch
     {
         "assistant" => "ManageAgents",
-        "access" => "ManageAccess",
-        _ => throw new MarketDataException("operating_policy_input", "Choose assistant or access policy.")
+        "access" or "trade_changes" => "ManageAccess",
+        _ => throw new MarketDataException("operating_policy_input", "Choose the assistant, access or trade change policy.")
     };
     public static Admission AdmissionFor(string kind) => kind switch
     {
         "assistant" => Admission.OperatingAgents,
-        "access" => Admission.OperatingAccess,
-        _ => throw new MarketDataException("operating_policy_input", "Choose assistant or access policy.")
+        "access" or "trade_changes" => Admission.OperatingAccess,
+        _ => throw new MarketDataException("operating_policy_input", "Choose the assistant, access or trade change policy.")
     };
 
     public static Task<JsonElement> Directory(NpgsqlConnection connection, CancellationToken ct) =>

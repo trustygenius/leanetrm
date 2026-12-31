@@ -1318,6 +1318,7 @@ class CheckAllTests(unittest.TestCase):
                     "--p48ab-api",
                     "--iso-topology",
                     "--perspectives",
+                    "--trade-changes",
                     "--document-scanner",
                     "--office-files",
                     "--iso-ftr",

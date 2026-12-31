@@ -18683,3 +18683,63 @@ analytics after credit controls. The [credit plan](credit-plan.md) describes
 proposed phases and synthetic acceptance cases. This decision selects no live
 limits, legal opinions, recognition rules, overrides, models, schema or new
 permissions. The existing booking checks remain in force.
+
+## D654 — A second person approves changes to booked trades
+
+Requested by the owner on 2026-12-30; built on branch `second-approvals`, not merged.
+The [guide](trade-changes.md) states the use, the requests and the limits.
+
+**Problem.** One trader could change the price, quantity or counterparty of a booked
+trade alone. Every version was kept, but nobody had to look at it.
+
+**Decision.** A workspace can require that another person approves a change to a
+booked trade. The setting is an operating policy (D302), off in every workspace until
+an access administrator turns it on.
+
+- The rule is a deferred constraint on the version tables of futures, swaps, power
+  purchases and gas trades, the four products whose trades get later versions. It
+  holds for every caller, and it runs once the whole version, its brokers included,
+  is written.
+- Each kind of trade supplies the function that reads its versions, in the migration
+  of the module that owns it (0582, 0583). The core names no module. A version that no
+  function reads is refused.
+- What needs approval is found by comparing the two versions' terms, not by naming
+  fields. A term added later is covered without being listed. Only the trader and the
+  memo are exempt. The governing agreement is chosen beside the request (D436), so
+  it is added, with its revision, to the terms of every kind of trade in one place.
+- A version is compared with the one before it. Where it starts earlier than that one, it
+  also replaces older terms, and the list tells the approver so.
+- A trader asks by sending the request that would save the change. It runs, the
+  database describes what it changed, and the transaction is rolled back. The proposal
+  therefore passed every check a saved change passes, and stores no copy of the rules.
+- The approval covers that one request of that one person for that one trade, in every
+  value and in the list the approver read, on the version it was made from. It ends after
+  three days, and when the approver loses the permission.
+- The trade and the operation identity together make it single use: one request saves one
+  version of a trade, and a retry returns its outcome. The operation alone is not enough,
+  because trades of different kinds can hold the same one.
+- The application puts the market close of the sender's session into the approved request.
+  It never picks between two closes that could be meant.
+- Approving is a permission of its own, `ApproveTradeChanges`, in the opt-in role
+  **Trade change approver**. The rule is that the approver is not the sender, not that
+  they hold no other role.
+
+**Rejected alternatives.** Applying the change at the moment of approval would book it
+in the approver's name or let one person's session act for another. A list of fields
+that need approval would miss the next field. Checking in the application alone would
+leave every other caller of the database free. Requiring approval by default would
+stop a one-person company.
+
+**Remaining.**
+
+- New bookings need no approval, so a trade can be offset and booked again.
+- Traders who hold the approver role can approve each other.
+- An approval cannot be taken back before it ends.
+- Nobody is told that a change waits.
+- An access administrator can turn the rule off alone; the policy history keeps it.
+- A power purchase states a start date in each change, so its memo alone needs approval
+  too unless the date stays the same.
+- A change that starts before the last one is compared with the last one only; the older
+  terms it replaces are announced, not listed.
+- Services cannot ask for approval, so one that changes gas trades is refused while
+  the rule is on.

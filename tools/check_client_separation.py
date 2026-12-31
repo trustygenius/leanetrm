@@ -177,12 +177,14 @@ COLUMNS = f"""SELECT t.name,a.attname,format_type(a.atttypid,NULL),
  WHERE a.attnum>0 AND NOT a.attisdropped AND a.attgenerated='' ORDER BY t.oid,a.attnum;"""
 CHECKS = """SELECT conrelid::regclass,replace(pg_get_constraintdef(oid),E'\\n',' ')
  FROM pg_constraint WHERE contype='c' AND conrelid<>0;"""
-# Control tables that are not tenant records.
+# Control tables that are not tenant records. The readers of trade versions are functions
+# the database calls, so an invented one would stop every routine that uses them.
 UNFILLED = {
     "security.epoch",
     "security.permissions",
     "security.request_contexts",
     "security.role_permissions",
+    "security.trade_version_readers",
 }
 # The value that makes a record current, where a column admits a fixed list.
 CURRENT = (

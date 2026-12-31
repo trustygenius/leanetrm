@@ -94,4 +94,52 @@ def run_checks(url,query,manifest,fixture):
     check('R3.10 stored subset uses later eligible correction and old receipt replays exactly',fraction(old_result['valueExcludingOverdue'])==100 and fraction(corrected_result['valueExcludingOverdue'])==120 and fraction(preview([t4['tradeId']],later_a,known=old_knowledge)['valueExcludingOverdue'])==100)
     fixture.revise(config['meter'],'2020-12-15T17:00:00Z',[None])
     check('R3.10 missing compatible inputs refuse without fallback to the other bundle',preview([t4['tradeId']],later_a,expected=422)['code']=='volume_missing')
+    from check_trade_changes_api import approving
+
+    held, request = book(
+        original, a, books[1], "2031-11-02T04:00:00Z", "2031-11-03T05:00:00Z"
+    )
+    amended = {
+        **deepcopy(request),
+        "operationId": str(uuid4()),
+        "tradeId": held["tradeId"],
+        "expectedRevision": 1,
+        "boundaryAt": "2031-11-02T06:00:00Z",
+        "coverageFrom": "2031-11-02T06:00:00Z",
+        "quantity": "60",
+    }
+    ended = {
+        **amended,
+        "operationId": str(uuid4()),
+        "expectedRevision": 2,
+        "boundaryAt": "2031-11-02T08:00:00Z",
+        "coverageFrom": None,
+        "coverageTo": None,
+        "quantity": None,
+        "terms": None,
+        "reason": "Synthetic forward termination",
+    }
+    with approving(url) as approvals:
+        for path, change in (("ppa/amend", amended), ("ppa/terminate", ended)):
+            approvals.carry(
+                client,
+                path,
+                change,
+                lambda: int(
+                    query(
+                        f"SELECT count(*) FROM trading.ppa_trade_revisions WHERE trade_id='{held['tradeId']}';"
+                    )
+                ),
+            )
+        end = approvals.listed(approvals.approver, ended["operationId"])["changes"]
+        named = {value["path"][0]: value["to"] for value in end["values"]}
+        check(
+            "the approver of an early end reads that it ends early, and no change of the parties it keeps",
+            named["endsEarly"] == "true"
+            and not any("Entity" in term or "counterparty" in term for term in named),
+        )
+    check(
+        "an amendment and an early end each wait for a second person where the workspace asks for one",
+        [b["quantity"] for b in inspect(held["tradeId"])["bindings"]] == ["80", "60"],
+    )
     print(f'PASS PPA R3 HTTP: {passed} checks',flush=True)

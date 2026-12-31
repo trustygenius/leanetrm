@@ -1,6 +1,6 @@
 import {hostProductModules} from './host-modules.js';
 import {attachReadReferences,cloneRead,readReferences} from './read-references.js';
-import {isCrudeOperation,isLngCash} from './trade-requests.js';
+import {isCrudeOperation,isLngCash,sentCode} from './trade-requests.js';
 /** A request the page sends, kept exactly as it was first sent. Its `label` says what it is, for the person, and is never sent. */
 export type RequestCommand={operationId:string;path:string;body:Record<string,unknown>;uncertain?:boolean;label?:string};
 
@@ -23,6 +23,8 @@ export class PendingCommand {
   }
   failed(code:string|undefined,previouslyUncertain=this.command?.uncertain===true){
     if(!this.command)return;
+    // A change that was sent for approval is kept by the backend: it was not saved, by this request or an earlier one.
+    if(code===sentCode){this.clear();return;}
     // A denied retry says nothing about the preceding uncertain transaction.
     const deskRefusal=code?.startsWith('desk_')&&!code.endsWith('_outcome_unknown')&&/\/(book|amend)$/.test(this.command.path);
     if((deskRefusal||this.knownRejection(code))&&!previouslyUncertain)this.clear();
