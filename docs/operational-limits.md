@@ -19,7 +19,7 @@ listed limit is configurable or that a release has been qualified.
   admission contract under `turns_v12`; the [current workspace runtime](assistant-workspace.md)
   is `turns_v24` (D562, migration 0528). Migration 0376 removed the generic context reserve along with
   saved-context storage. Legacy request replay remains available.
-- The trade change policy (D654, `second-approvals` branch, not merged) is the third
+- The trade change policy (D654) is the third
   policy. It is saved with `ManageAccess`, and the database reads it when a later
   version of a trade commits. Its two values start at zero, which leaves the rule off.
 - New hosted sessions use configured duration, with the cookie taking the stored

@@ -985,8 +985,7 @@ supported, with no intermediate stop.
 
 ### Another administrator records an administrator's own reason (D652, migration 0580)
 
-Built on branch `separate-exception-recorder`, not merged. It needs migration 0579 and
-no other stop.
+Merged on `master` in PR #682. It needs migration 0579 and no other stop.
 
 - **Migration.** `0580_own_conflict_reason.sql` replaces
   `security.settle_duty_exceptions`, `security.account_conflicts` and
@@ -1011,8 +1010,7 @@ no other stop.
 
 ### A second person approves changes to booked trades (D654, migrations 0581 to 0583)
 
-Built on branch `second-approvals`, not merged. It needs migration 0580 and no other
-stop.
+Merged on `master` in PR #685. It needs migration 0580 and no other stop.
 
 - **Migrations.** `0581_trade_change_approval.sql` adds three tables, the permission
   `ApproveTradeChanges`, the role **Trade change approver** and a deferred constraint

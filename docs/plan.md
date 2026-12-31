@@ -596,10 +596,10 @@ links a booked close-out to the position it closes.
 `master` in PR #681) has Users & access refuse roles that let
 one person act on both sides of a check, unless a reason is recorded, with migration
 0579. [D652](decisions.md#d652--another-administrator-records-the-reason-for-an-administrators-own-account)
-(branch `separate-exception-recorder`, not merged) adds that another administrator
+(merged in PR #682) adds that another administrator
 records the reason for an administrator's own account, with migration 0580.
-[D654](decisions.md#d654--a-second-person-approves-changes-to-booked-trades) (branch
-`second-approvals`, not merged) lets a workspace require that a second person approves
+[D654](decisions.md#d654--a-second-person-approves-changes-to-booked-trades) (merged in
+PR #685) lets a workspace require that a second person approves
 a change to a booked trade, with migrations 0581 to 0583. Open after it: approval of new
 bookings, and telling the approver that a change waits.
 D551 implements configured native price and volatility shocks;

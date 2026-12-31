@@ -261,7 +261,7 @@ Hosted activation requires separate qualification.
   payable. A second person approves changes to the printed remittance instructions.
   Full credit notes and dispatch remain planned.
   See [counterparty documents](docs/settlement-documents.md).
-- **Approval of trade changes (D654, not merged):** a workspace can require that a
+- **Approval of trade changes (D654, merged):** a workspace can require that a
   second person approves a change to a booked trade before it is saved. The trader
   sends the change, somebody with the **Trade change approver** role reads each value
   now and after it, and the trader applies it. Off until an access administrator turns
