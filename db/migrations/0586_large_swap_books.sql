@@ -399,7 +399,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog SET jit=off SET join_collapse_lim
   CROSS JOIN LATERAL trading.swap_revision_facts_of($1,k.trades,k.revisions,k.bindings)p
  ), scheduled AS MATERIALIZED(
   SELECT t.* FROM(SELECT array_agg(p.trade_id) AS trades,array_agg(p.revision) AS revisions,array_agg(p.instrument_id) AS instruments
-    FROM projected p WHERE p.scheduled_first_id IS NOT NULL)k
+    -- No row, and so no read, without a multi-month swap: the others do not depend on its relations.
+    FROM projected p WHERE p.scheduled_first_id IS NOT NULL HAVING count(*)<>0)k
   CROSS JOIN LATERAL trading.scheduled_swap_terms_of($1,k.trades,k.revisions,k.instruments)t
  ), calendars AS MATERIALIZED(
   SELECT c.* FROM security.side_calendar_policies($1,ARRAY(SELECT DISTINCT side.id FROM projected p

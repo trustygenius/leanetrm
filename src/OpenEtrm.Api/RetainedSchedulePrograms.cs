@@ -59,12 +59,14 @@ internal sealed partial class RetainedScheduleStore
     internal Task RequireProgramAuthority(NpgsqlConnection connection,Guid instrument,Guid? context,DateTimeOffset? asOf,int count,CancellationToken cancellation)=>
         RequireProgramAuthority(connection,[(instrument,count)],context,asOf,cancellation);
     // The same recheck for several instruments in one read, in their order: the first whose membership set changed refuses.
+    // One instrument has no set to read together, so its own read answers.
     internal async Task RequireProgramAuthority(NpgsqlConnection connection,IReadOnlyList<(Guid Instrument,int Members)> instruments,
         Guid? context,DateTimeOffset? asOf,CancellationToken cancellation)
     {
         if(instruments.Count==0)return;
         await using var authority=ScheduleStore.Command(connection,
-            "SELECT members FROM security.require_instruments_side_schedules($1,$2,$3,$4) ORDER BY ordinal",
+            instruments.Count==1?"SELECT count(*) FROM security.read_instrument_side_schedule_headers($1,($2::uuid[])[1],$3,$4)"
+                :"SELECT members FROM security.require_instruments_side_schedules($1,$2,$3,$4) ORDER BY ordinal",
             Catalog,instruments.Select(item=>item.Instrument).ToArray(),(object?)context??DBNull.Value,(object?)asOf??DBNull.Value);
         var counts=new List<long>(instruments.Count);
         await using(var reader=await authority.ExecuteReaderAsync(cancellation))
