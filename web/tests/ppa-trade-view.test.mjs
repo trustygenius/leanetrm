@@ -33,7 +33,7 @@ test('unpriced PPA saved memberships remain visible from the pure retained edito
 
 test('a PPA side shows its location, price curve, kinds and fixed price by name, never by code',async()=>{
  const terms={currency:'usd',delivery:{from:'2032-03-01',to:'2032-04-01'},memberships:[
-  {role:'energy_delivery',ordinal:0,coefficient:'1',side:{kind:'energy',quantity:{kind:'as_generated'},location:'pjm_western_hub',indexPrice:{curve:'pjm_hourly'},fixedPrice:null}},
+  {role:'energy_delivery',ordinal:0,coefficient:'1',side:{kind:'energy',quantity:{kind:'as_generated'},location:'pjm_western_hub',market:'DA',indexPrice:{curve:'pjm_hourly'},fixedPrice:null}},
   {role:'strike_payment',ordinal:0,coefficient:'-1',side:{kind:'fixed',quantity:{kind:'slots'},location:null,indexPrice:null,fixedPrice:{kind:'flat',price:'37.25',quantity:'electricity.megawatt_hour'}}},
   {role:'indexed_payment',ordinal:0,coefficient:'1',side:{kind:'indexed',quantity:{kind:'slots'},location:'unlisted_point',indexPrice:{curve:'unlisted_curve'},fixedPrice:null}}]};
  const holding={tradeId:'trade',bindingId:'binding',revision:'1',pendingActuals:'require_actuals_v1'};
@@ -41,6 +41,7 @@ test('a PPA side shows its location, price curve, kinds and fixed price by name,
   {snapshotId:'close'},holding,'2032-02-29T18:00:00Z');
  const [power,fixed,index]=read.view('UTC').terms.slice(1).map(section=>Object.fromEntries(section.rows));
  assert.equal(power['Location'],'PJM Western Hub');assert.equal(power['Price curve'],'PJM Western Hub day-ahead hourly');
+ assert.equal(power['Market'],'Day-ahead');assert.equal('Market' in index,false);
  assert.equal(power['Side kind'],'Energy');assert.equal(power['Quantity rule'],'As Generated');
  assert.equal(fixed['Fixed price'],'37.25 USD/MWh');
  // A reference the read does not name is still shown in words.

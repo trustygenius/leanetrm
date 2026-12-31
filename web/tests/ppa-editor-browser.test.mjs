@@ -35,7 +35,7 @@ async function fixture(work){
    };
    let busy=false;window.action=Promise.resolve();let ppa;
    const act=work=>{if(busy)return Promise.resolve();return window.action=(async()=>{busy=true;ppa.sync();try{await work();}catch(e){errors.push(e.message);}finally{busy=false;ppa.sync();}})();};
-   window.catalog=catalog;window.receipts=[];window.takeOver=false;
+   window.catalog=catalog;window.editor=editor;window.receipts=[];window.takeOver=false;
    ppa=setupPpa({api,act,busy:()=>busy,zone:()=>window.zone,actor:()=> 'synthetic-actor',can:()=>true,historical:()=>false,onBooked:async receipt=>{window.receipts.push(receipt);return window.takeOver;}});
    window.ppa=ppa;await ppa.load();
    window.set=(id,value,type='change')=>{const n=document.getElementById(id);n.value=value;n.dispatchEvent(new Event(type,{bubbles:true}));};
@@ -195,5 +195,32 @@ test('without a Blotter to take it over, a saved PPA reads the catalog again and
   await evaluate(terminate);
   assert.deepEqual(await evaluate("calls.map(c=>c.path).filter(p=>p.startsWith('ppa/'))"),['ppa/terminate','ppa/catalog','ppa/editor']);
   assert.equal(await evaluate("document.querySelector('#ppa-inspection').hidden"),false);
+ });
+});
+
+test('an amendment is checked and valued as a change of the contract it replaces',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await fixture(async evaluate=>{
+  await evaluate(`(async()=>{
+   const reference={catalogId:'reference',revisionId:'reference-v1'},alpha={revision:reference,code:'alpha'},row=code=>({code,name:code});
+   const energy={role:'energy_delivery',ordinal:0,sideKind:'energy',sideKinds:['energy'],quantityKinds:['profile'],linkedSlots:[],linkRoles:[]};
+   Object.assign(catalog,{priceKinds:['flat'],powerLocationMarkets:[{location:'synthetic_hub',market:'DA'},{location:'synthetic_hub',market:'RT'}],
+    compositionTemplates:[{id:'synthetic_delivery',label:'Synthetic delivery',implementation:'synthetic_v1',members:[energy],optionalMembers:[]}],
+    sideCalendars:[{code:'alpha',reference:alpha,coverageFrom:'2020-01-01',coverageTo:'2040-01-01',weekendMask:48,exceptions:[]}],
+    paymentOptions:{implementation:'payment_rule_v1',frequencies:[{value:'monthly',label:'Monthly'}],rules:[{value:'day_of_following_month',label:'Following month'}],dayBases:[],shortMonths:[{value:'last_day',label:'Last day'}],adjustments:[{value:'following',label:'Following'}]}});
+   Object.assign(catalog.references,{locations:[row('synthetic_hub')],clocks:[{code:'synthetic_eastern',time_zone_id:'America/New_York'}],calendars:[row('alpha')]});
+   Object.assign(catalog.references.quantityGroups,{contract:[{code:'capacity',unit_code:'mw'}]});catalog.references.units.push({code:'mw',symbol:'MW'});
+   Object.assign(catalog.authoringPolicies,{hourMemberships:['all'],escalationBases:[],certificateEligibility:[],certificateHolding:[],certificateDisposition:[],capacityRules:[]});
+   const bound={applicable:true,calendar:alpha},unused={applicable:false,calendar:null};
+   editor.instruments=[{instrumentId:'instrument-a',sideIds:[],terms:{definitionRevisionId:'definitions-v1',referenceCatalogId:'reference',referenceRevisionId:'reference-v1',delivery:{clock:'synthetic_eastern',intervalMinutes:60,from:'2031-11-01',to:'2031-12-01'},
+    currency:'usd',unitQuantity:'capacity',discounting:false,implementation:'synthetic_v1',normalizationAssets:[],memberships:[{role:'energy_delivery',ordinal:0,coefficient:'1',side:{kind:'energy',location:'synthetic_hub',
+     quantity:{kind:'profile',sources:[],assets:[],slots:[],stage:null,capacity:'capacity',energy:'energy',hours:{membership:'all',calendar:null,touProduct:null,touVersion:null}},
+     paymentRule:{frequency:'monthly',rule:'day_of_following_month',days:null,dayOfMonth:5,dayBasis:null,shortMonth:'last_day',adjustment:'following',calendar:null,implementation:'payment_rule_v1'},
+     calendarPolicy:{implementation:'side_calendar_policy_v1',delivery:bound,observation:unused,payment:bound},fixedPrice:null,indexPrice:null,attribute:null}}]}}];
+   await ppa.load();set('ppa-book-filter','book-a');set('ppa-pending-actuals','require_actuals_v1');await inspectTrade();
+   set('ppa-detail-binding','binding-a');await click('ppa-amend');calls.length=0;await click('ppa-preview');
+  })()`);
+  assert.deepEqual(await evaluate("[errors,document.querySelector('[data-field=market]').selectedOptions[0].textContent]"),[[],'Not stated in the contract']);
+  assert.deepEqual(await evaluate("calls.filter(c=>['ppa/validate','ppa/preview'].includes(c.path)).map(c=>[c.path,c.body.amendedTradeId,c.body.terms.memberships[0].side.market??null])"),
+   [['ppa/validate','trade-a',null],['ppa/preview','trade-a',null]]);
  });
 });

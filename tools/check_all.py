@@ -874,6 +874,16 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "populated power location markets upgrade (0584)",
+        [
+            sys.executable,
+            "tools/check_power_location_market_upgrade.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     # The projection-source qualifier also runs the complete native journal.
     for part in ('sources','adoption','projection_sources'):
         check('owned futures margin '+part,[sys.executable,f'tools/check_futures_margin_{part}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
@@ -1161,7 +1171,7 @@ def run_checks(
     preview_check('mapped collected power interval settlement', [*preview, '--power-actual-check','--browser-check','--browser',str(browser)])
     preview_check('audited interval series', [*preview, '--interval-series-check', '--browser-check', '--browser', str(browser)])
     preview_check('interval curves, block shaping and resolution', [*preview, '--interval-curves-check', '--browser-check', '--browser', str(browser)])
-    preview_check('physical power product curves, saved profiles, captures and corrections',[*preview,'--power-booked-roll-check'],suite='ppa')
+    preview_check('physical power product curves, saved profiles, captures and corrections',[*preview,'--power-booked-roll-check','--browser-check','--browser',str(browser)],suite='ppa')
     preview_check('power recorded sources and historical close admission',[*preview,'--power-context-check'],suite='ppa')
     preview_check('PPA reference and quantity sources', [*preview, '--ppa-check'], suite='ppa')
     preview_check('quarter-hour fixed and indexed settlement preview', [*preview, '--settlement-quarter-check'], suite='ppa')

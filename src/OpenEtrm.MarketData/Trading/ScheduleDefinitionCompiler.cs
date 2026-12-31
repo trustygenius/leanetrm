@@ -355,7 +355,7 @@ public static partial class ScheduleDefinitionCompiler
                     {
                         var quantity=NativeQuantity(key,plan);quantities.Add(quantity);
                         var price=side is FixedSide?Price(key+"/fixed",fixedPrice!,plan)
-                            :NativePrice(key,plan,"energy");
+                            :NativePrice(key,plan,side.NativePhysicalPriceBinding?.Attribute??"energy");
                         amounts.Add(Money(key+"/amount",quantity,price,plan));
                     }
                     var totalQuantity=AddQuantity(key+"/quantity",quantities,terms.ScheduleQuantity,plan);

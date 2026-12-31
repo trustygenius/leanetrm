@@ -1033,6 +1033,41 @@ Merged on `master` in PR #685. It needs migration 0580 and no other stop.
   (409).
 - **Recovery.** Nothing beyond the ordinary release backup.
 
+### A power location has a day-ahead and a real-time price (D655, migration 0584)
+
+Built on branch `claude/elegant-gates-rjnjea`, not merged. It needs migration 0583 and
+no other stop.
+
+- **Migration.** `0584_power_location_markets.sql` lets a location have one curve per
+  market. It adds a marker to each location's curve, which every existing one gets, and
+  an empty market to stored PPA terms. It replaces `security.publish_power_location`
+  and `security.read_power_locations`, rewrites one expression in
+  `security.ppa_side_document` and three in `security.retain_ppa_terms`, and refuses to
+  run if the text, owner, settings or privileges of any differ from 0583. It takes the
+  write epoch and the database-wide publication lock, with a five-second lock timeout.
+- **Stored data.** No contract, curve, activation, request or outcome changes. A booked
+  contract keeps its identity, its terms as returned and its value. Nothing converts it
+  to name a market: which one was meant is not recorded, and an amendment can state it.
+- **After the upgrade.** Values change only for a contract that is amended to name the
+  other market. Assigning the second curve to a location changes no booked value, but
+  from then on new terms for a delivery both curves price must name a market. A script
+  that values, checks or books such terms without one is refused.
+- **Prerequisite.** Stop the API and workers, apply the migration and start this
+  release's API, workers and browser files together. This release's API needs the
+  functions the migration changes. An API of 0583 has no market in its contract terms:
+  it must not run once a contract names one or a location has two curves.
+- **Affected interfaces.** A PPA's `energy` Side takes an optional `market`, `DA` or
+  `RT`, in `POST /api/ppa/*` terms, and returns it only where it is stated. New refusals
+  are `ppa_market` (choose the market), `power_market` (not one of the two) and
+  `ppa_side` (a market on another kind of Side). `ppa/validate`, `ppa/break-even` and a
+  draft in `ppa/preview` take an optional `amendedTradeId`, the trade the terms would
+  amend. The PPA form's options also return `powerLocationMarkets`. The trade list shows
+  a contract at a location with no price as `unpriced_delivery` instead of refusing the
+  whole read.
+- **Recovery.** Before the first contract names a market or a location gets a second
+  curve, nothing beyond the ordinary release backup. After it, go back only by restoring
+  the backup taken before the upgrade.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

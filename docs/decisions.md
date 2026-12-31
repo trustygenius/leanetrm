@@ -13404,6 +13404,7 @@ plan's list until a change of their own deals with them (see
 | Version | Checks | What needs it |
 | --- | --- | --- |
 | Scheduled FX cash fixing `fx_scheduled_final_mid_v1` ([D642](#d642--scheduled-fx-cash-fixing-at-the-anchor)) | `FxFixingScheduleChecks` and the cash fixing cases of `FxForwardCurveChecks`, which state its selection beside version 2's; `tools/check_fx_cash_fixing_upgrade.py`, which keeps a sealed definition under it unchanged | Sealed FX curve definitions recorded under it, and the FX source evidence of results saved from them. A definition revision may also still name it |
+| Physical power delivery that names no market, `power_physical_side_v3` ([D655](#d655--a-power-location-has-a-day-ahead-and-a-real-time-price)) | `PowerLocationMarketChecks`, which state its identity and value beside version 4's; `tools/check_power_location_market_upgrade.py`, which keeps a booked contract under it unchanged | Contracts booked under it. New terms may still use it where the location has one curve |
 
 ### Each change ships its transition
 
@@ -18742,3 +18743,62 @@ stop a one-person company.
   terms it replaces are announced, not listed.
 - Services cannot ask for approval, so one that changes gas trades is refused while
   the rule is on.
+
+## D655 — A power location has a day-ahead and a real-time price
+
+Requested by the owner on 2026-12-30; built on branch
+`claude/elegant-gates-rjnjea`, not merged. It extends D376–D381.
+
+**Problem.** A location had one price curve, and the market of that curve, day-ahead
+or real-time, decided what every physical delivery there was worth. A second curve
+for the other market was refused. A company that sells one plant's output day-ahead
+and another's in real time at the same hub could not value both.
+
+**Decision.** The market is a term of the contract, and a location has one curve for
+each market.
+
+- A physical power delivery may name its market: day-ahead or real-time. The curve
+  assigned to that location for that market prices it, forward and settled hours
+  alike. No other kind of Side takes a market.
+- A location has at most one curve per market under one version of the market
+  definitions. The two are published, activated and corrected separately.
+- A delivery that names no market is priced by the location's first curve. The first
+  curve is marked when it is assigned; it is never inferred from dates or record order.
+  Adding the second curve therefore moves no booked value.
+- Where a location has both for any part of the delivery being contracted, new terms
+  must say which one settles them. A delivery that at most one of the two curves
+  prices may leave it open. The rule is the same for a valuation or break-even price
+  of unbooked terms, a check of terms, a booking and an amendment. A valuation or
+  break-even price goes by the curves known at its cutoff. A check of terms and a
+  booking go by what is recorded now, and the form checks terms before it previews
+  them, so there new terms name a market even at an earlier cutoff. A booking is
+  checked again when its save takes its turn, so a curve assigned while it waited
+  counts.
+- An amendment may leave the market open only where every part of the trade it replaces
+  already does. Unbooked terms name the trade they would amend to get the same answer.
+  A retried request still gets its first outcome.
+- A named market without a curve refuses. It never falls back to the other market. The
+  trade can still be booked; the trade list then shows it as not valued and values the
+  others, as D252 does for a curve that lacks part of a delivery. This adds
+  `location_valuation_missing` to the reasons in D252. Whole-book consumers keep refusing.
+- A location priced by an ordinary assignment instead of a published power output
+  names no market, so a contract that names one there refuses.
+
+**Identity.** The market is part of what the contract is. A delivery that names one
+has the economic version `power_physical_side_v4`. One that names none keeps
+`power_physical_side_v3` and its exact earlier identity, and the stored and returned
+terms do not gain a field. Nothing establishes which market an earlier contract
+meant, so none is converted; the contract's own amendment is where a person says it.
+
+**Rejected alternatives.** A separate location code for each market would book one
+place twice and split its position. Choosing the curve by contract type or by name
+would guess. Requiring every earlier contract to be amended would restate contracts
+nobody changed.
+
+**Remaining.**
+
+- The difference between a day-ahead and a real-time delivery at one location, as one
+  contract, is not covered here.
+- An assignment still cannot be moved to another curve or withdrawn, for either market.
+- A close comparison of booked power still covers one location and market per trade.
+- Structured power products and tolls keep their own price selection.

@@ -1107,6 +1107,25 @@ class CheckAllTests(unittest.TestCase):
                 else [],
                 group,
             )
+            markets = [
+                c
+                for c in commands
+                if "tools/check_power_location_market_upgrade.py" in c
+            ]
+            self.assertEqual(
+                markets,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_power_location_market_upgrade.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
             http_fx = [c for c in commands if "--fx-workspace-check" in c]
             self.assertEqual(
                 len(http_fx),

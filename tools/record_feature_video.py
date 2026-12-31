@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import TypedDict
@@ -312,6 +313,11 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         fixture_factory = fx_fixture_factory
     elif args.flow == "gas-storage-activity":
         fixture_factory = storage_activity_fixture
+    elif args.flow == "power-location-market":
+        # The hub's monthly forwards, from which its two hourly curves are built.
+        from check_power_location_markets import fixture as power_fixture_factory
+
+        fixture_factory = power_fixture_factory
 
     def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
         """Prepare synthetic parties and exercise the UI with ordinary authority."""
@@ -340,6 +346,10 @@ def capture(args: argparse.Namespace, output: Path) -> None:
                 grant_storage_activity(query)
             curve_sources, prepare = iso_flow_fixture(args.flow, query, manifest)
             prepare = prepare or reporting_default_step(args.flow, manifest)
+            if args.flow == "power-location-market":
+                from check_power_location_markets import price_hub
+
+                prepare = partial(price_hub, manifest=manifest)
             query(
                 catalogue_fixture(
                     manifest, "https://preview.invalid", curve_sources=curve_sources

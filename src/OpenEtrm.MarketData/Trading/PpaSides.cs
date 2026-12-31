@@ -17,15 +17,23 @@ public abstract record IntervalPhysicalSide : Side
     public override IntervalSideValuation PV(SideValuationContext context)=>(IntervalSideValuation)GenerateSchedule().Evaluate(context);
 }
 [EconomicDefinition("power_physical_side_v3")]
-public sealed record PowerPhysicalSide:IntervalPhysicalSide
+public sealed record PowerPhysicalSide:IntervalPhysicalSide,IEconomicContractVersionProvider
 {
     [IdentityField]public ReferenceKey Location { get; }
+    // The market whose prices the delivery is worth. A contract may name none, and is then priced by the location's first curve.
+    [IdentityField(Optional=true)]public PowerMarket? Market { get; }
+    string IEconomicContractVersionProvider.EconomicContractVersion => Market is null ? "power_physical_side_v3" : "power_physical_side_v4";
     internal override IntervalSchedulePrice IntervalSchedulePrice => new LocationIntervalSchedulePrice(ValuedAttribute.Energy, Location);
     internal override string ScheduleFamily => "power";
     internal override bool IsSingleAmountNativeColumn => true;
-    internal override (string BindingKind, string Attribute)? NativePhysicalPriceBinding => ("location", "energy");
+    internal override (string BindingKind, string Attribute)? NativePhysicalPriceBinding => ("location", PhysicalPriceCoordinate.For(ValuedAttribute.Energy, Market));
     internal override ReferenceKey? PhysicalLocation => Location;
-    public PowerPhysicalSide(Guid id,PpaSideTerms terms,ReferenceKey location,SideCalendarPolicy calendarPolicy):base(id,terms,calendarPolicy){Money.RequireKey(location);Location=location;}
+    public PowerPhysicalSide(Guid id,PpaSideTerms terms,ReferenceKey location,SideCalendarPolicy calendarPolicy,PowerMarket? market=null):base(id,terms,calendarPolicy)
+    {
+        Money.RequireKey(location);Location=location;
+        if(market is {} named)_=PowerMarkets.Code(named);
+        Market=market;
+    }
 }
 [EconomicDefinition("ppa_certificate_delivery_v3")]
 public sealed record CertificateDeliverySide:IntervalPhysicalSide

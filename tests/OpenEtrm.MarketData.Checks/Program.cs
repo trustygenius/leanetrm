@@ -217,6 +217,7 @@ if(args is ["--interval-series"]){IntervalSeriesChecks.Run();return;}
 if(args is ["--interval-curves"]){IntervalCurveChecks.Run();return;}
 if(args is ["--block-shaping"]){BlockShapingChecks.Run();return;}
 if(args is ["--power-flat"]){PowerFlatChecks.Run();return;}
+if(args is ["--power-location-markets"]){PowerLocationMarketChecks.Run();return;}
 if(args is ["--power-atc"]){PowerAtcShapingChecks.Run();return;}
 if(args is ["--interval-pricing"]){IntervalPricingChecks.Run();return;}
 if(args is ["--interval-price-resolver"]){IntervalPriceResolverChecks.Run();IntervalAnchorChecks.Run();IntervalResolverReuseChecks.Run();return;}
@@ -719,6 +720,7 @@ passed += PowerAcceptanceChecks.Run();
 passed += PowerAcceptanceChecks.RunIsoGeneration();
 passed += PpaSummaryChecks.Run();
 passed += PpaPreparationChecks.Run();
+passed += PowerLocationMarketChecks.Run();
 IntervalParallelChecks.Run();
 SeriesIndexWorkChecks.Run();passed++;
 PpaNormalizationReuseChecks.Run();passed++;

@@ -13,8 +13,8 @@ export function ppaTicket({evaluate,wait,click,set}){
  const first=async id=>set('#'+id,await evaluate(`[...document.querySelector('#${id}').options].find(o=>o.value)?.value??(()=>{throw Error('Missing options for '+${JSON.stringify(id)}+'; '+document.querySelector('#error').textContent)})()`));
  const fill=async fields=>{for(const [id,value] of Object.entries(fields))await set('#'+id,value);};
  const payment=async index=>fill(Object.fromEntries(Object.entries({frequency:'monthly','payment-rule':'day_of_following_month','payment-number':'10','short-month':'reject',adjustment:'unadjusted'}).map(([k,v])=>[`ppa-component-${index}-${k}`,v])));
- // Fills a new contract of a composition and previews it; a physical contract's location is chosen after `beforeLocation`.
- async function terms(composition,beforeLocation=async()=>{}){
+ // Fills a new contract of a composition and previews it; a physical contract's location is chosen between `beforeLocation` and `afterLocation`.
+ async function terms(composition,beforeLocation=async()=>{},afterLocation=async()=>{}){
   await set('#ppa-composition',composition);await set('#ppa-book','d1000000-0000-0000-0000-000000000002');await first('ppa-entity');await first('ppa-counterparty');
   await fill({'ppa-clock':'synthetic_eastern','ppa-cadence':'60','ppa-from':'2031-11-01','ppa-to':'2031-12-01','ppa-coverage-from':'2031-11-02T00:00','ppa-coverage-to':'2031-11-03T00:00','ppa-mw':'80','ppa-unit':'test_capacity_quantity','ppa-currency':'usd','ppa-discount':'false','ppa-quantity-kind':'profile','ppa-profile-capacity':'test_capacity_quantity','ppa-profile-energy':'test_power_quantity','ppa-hours':'all','ppa-pending-actuals':'require_actuals_v1'});
   await chooseCalendars({evaluate,set,wait},'#ppa-components','synthetic_eastern_holidays');
@@ -23,6 +23,7 @@ export function ppaTicket({evaluate,wait,click,set}){
   if(composition==='fixed_physical'){
    await beforeLocation();
    await set('#ppa-component-0-location','test_hub_a');
+   await afterLocation();
   }
   else await fill({'ppa-component-0-curve':'test_power_hourly_shaped','ppa-component-0-price-quantity':'test_power_quantity','ppa-component-0-multiplier':'1','ppa-component-0-index-multiplier':'1','ppa-component-0-adder':'1.25'});
   await click('#ppa-preview');await nativeReady();

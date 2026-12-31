@@ -130,6 +130,13 @@ The recorder adds the ISO FTR fixture's sealed synthetic ISO market contracts
 ERCOT network model through the page, then shows the pricing-node filter's
 network model choices following the chosen ISO market.
 
+The power location market flow (`power-location-market`, D655) reuses
+`tests/browser/power-location-market-flow.mjs` from the browser suite and
+`tests/browser/record-power-location-market.mjs`. Before it starts, the recorder gives
+one synthetic hub a day-ahead and a real-time curve. In **New PPA** the flow values
+80 MW with no market chosen, then with none stated, and is refused both times, values the same terms day-ahead at 0 and
+real-time at 40,000, books the real-time one and shows its market in the booked terms.
+
 The FX markets flow (`fx-markets`) reuses `tests/browser/fx-markets-flow.mjs`
 from the FX workspace acceptance check (`tools/run_preview.py
 --fx-workspace-check --browser-check`) and `tests/browser/record-fx-markets.mjs`.

@@ -2,6 +2,7 @@
 // whether to send it, lists what was sent, and lets the sender apply an approved one by sending the same request again.
 import {userTime} from './user-time-display.js';
 import {friendly} from './market-view.js';
+import {powerMarketLabels} from './display-labels.js';
 import {renderRegularTable} from './regular-table.js';
 import {sentCode} from './trade-requests.js';
 
@@ -41,13 +42,14 @@ export function termLabel(path:readonly string[]):string{
   return words.replace(/ Revision$/,' record version').replace(/ ID$/i,'');
  }).join(' · ');
 }
-/** A term's value in words: the name behind an identity, the person's own time zone for an instant. */
-export function termValue(value:Value|undefined,names:Record<string,string|null>,time:(instant:string)=>string):string{
+/** The value of a term, by its last key, in words: the name behind an identity, the person's own time zone for an instant. */
+export function termValue(value:Value|undefined,names:Record<string,string|null>,time:(instant:string)=>string,term=''):string{
  if(value===undefined||value===null||value==='')return 'None';
  if(typeof value==='boolean')return value?'Yes':'No';
  const text=String(value);
  if(identity.test(text))return names[text]??'A record without a name here';
  if(moment.test(text))return time(text);
+ if(term==='market')return powerMarketLabels[text]??text;
  return typeof value==='string'&&/^[a-z][a-z\d]*(_[a-z\d]+)+$/.test(text)?friendly(text):text;
 }
 /** The approved request. The backend names the close it was entered on, or none where that close is not open. */
@@ -99,7 +101,7 @@ export function setupTradeChanges(root:HTMLElement,o:Options){
   const text=(value:string)=>time(value).textContent!;
   detail.append(facts,node('h4','What changes'),host);
   renderRegularTable(host,'trade-change-values',JSON.stringify([p.operationId,o.zone()]),['Term','Now','After the change'],p.changes.values.map(v=>[
-   termLabel(v.path),termValue(v.from,p.names,text),termValue(v.to,p.names,text)]),[],o.busy);
+   termLabel(v.path),termValue(v.from,p.names,text,v.path.at(-1)),termValue(v.to,p.names,text,v.path.at(-1))]),[],o.busy);
   if(p.changes.others)detail.append(node('p',`${p.changes.others} more ${p.changes.others===1?'value changes':'values change'} and ${p.changes.others===1?'is':'are'} not listed here.`,'trade-changes-more'));
   if(p.changes.replacesEarlier)detail.append(node('p','This change starts before the last one, so it also replaces the terms the trade had before that one. The list compares it with the last one only. Open the trade to see its earlier versions.','trade-changes-earlier'));
   if(p.state==='waiting'&&(p.mine||read!.canApprove))decision(p);

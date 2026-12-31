@@ -11,7 +11,11 @@ using OpenEtrm.Shared.Temporal;
 namespace OpenEtrm.MarketData.Trading;
 
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class IdentityFieldAttribute : Attribute;
+public sealed class IdentityFieldAttribute : Attribute
+{
+    // A term a contract gained later. A definition that does not state it has the identity it had before.
+    public bool Optional { get; init; }
+}
 
 // A new economic contract must opt in with a reviewed canonicalization version.
 public interface IEconomicContractVersionProvider
@@ -27,7 +31,7 @@ public sealed class EconomicDefinitionAttribute(string version) : Attribute
 
 public sealed record DefinitionIdentity(string Version, string Digest, string Canonical)
 {
-    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Fields = new();
+    private static readonly ConcurrentDictionary<Type, (PropertyInfo Field, bool Optional)[]> Fields = new();
 
     // These immutable point assignments and settlement selections are verified
     // on every dated price row. Cache only their canonical contract, by instance.
@@ -75,10 +79,10 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
         if (type.GetCustomAttribute<EconomicDefinitionAttribute>(false) is {} contract)
         {
             var fields = Fields.GetOrAdd(type, t => t.GetProperties().Where(p => p.IsDefined(typeof(IdentityFieldAttribute)))
-                .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray());
-            if (fields.Length == 0 || fields.Any(p => p.GetIndexParameters().Length != 0)) throw Error();
+                .OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p, p.GetCustomAttribute<IdentityFieldAttribute>()!.Optional)).ToArray());
+            if (fields.Length == 0 || fields.Any(p => p.Field.GetIndexParameters().Length != 0)) throw Error();
             writer.WriteStartObject(); writer.WriteString("contract", ContractVersion(value, contract));
-            foreach (var field in fields)
+            foreach (var (field, optional) in fields)
             {
                 if(value is IRetainedSideComposition && field.Name == nameof(SidedInstrument.Sides)) continue;
                 if(field.Name == nameof(Gas.RetainedGasInstrument.Rights) &&
@@ -101,6 +105,7 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
                     field.Name is nameof(Gas.GasCompositionRole.Share) or nameof(Gas.GasCompositionRole.Part)
                         or nameof(Gas.GasCompositionRole.QuantityPolicy) or nameof(Gas.GasCompositionRole.Owned)
                         or nameof(Gas.GasCompositionRole.ClockSide) or nameof(Gas.GasCompositionRole.Balance)) continue;
+                if(optional && selected is null) continue;
                 if(field.Name==nameof(FixedSide.OperatingDefinition)&&selected is null&&value is FixedSide or FloatingSide)continue;
                 writer.WritePropertyName(field.Name);Write(writer,selected);
             }

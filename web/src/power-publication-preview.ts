@@ -3,7 +3,7 @@ import {zonedField} from './user-time.js';
 import {button,choices,element,field,group,help,input,resultTable,select,type PriceAuthoringOptions} from './price-authoring-ui.js';
 import {referenceName,displayName,friendly} from './market-view.js';
 import {utcMicrosecondText} from './price-authoring-model.js';
-import {powerAveragingLabels} from './display-labels.js';
+import {powerAveragingLabels,powerMarketLabels} from './display-labels.js';
 
 type Reference={revision:{catalogId:string;revisionId:string};code:string};
 type Publication={key:{catalogId:string;id:string;version:number};implementation:string;indices:{key:Reference}[]};
@@ -40,7 +40,7 @@ export function setupPowerPublicationPreview(host:HTMLElement,o:PriceAuthoringOp
  function reset(){
   clear();context=contextKey();const p=selection();
   choices(index,p?.indices.map(i=>({value:i.key.code,label:label(i.key)}))??[]);
-  choices(source,[]);choices(market,[{value:'DA',label:'Day-ahead'},{value:'RT',label:'Real-time'}]);
+  choices(source,[]);choices(market,Object.entries(powerMarketLabels).map(([value,label])=>({value,label})));
   products=[];choices(product,[]);choices(block,[]);choices(averaging,[]);
   from.value=through.value='';knownTime.clear();sync();
  }

@@ -41,6 +41,7 @@ records the full-month peak and shaped ATC examples.
 | Product forwards | Independent peak/off-peak futures-plus-basis curves using declared native dependencies | An outright mark creates no inferred futures exposure |
 | Mixed tenor | A product's daily section splices into monthly contracts at a whole-month boundary | Explicit cutover; no inferred partial-month mark |
 | Location lookup | One published power output composes the product curves and supplies the physical location assignment | Exact curve/output and activation versions; ambiguous assignments refuse |
+| Market | A location has one day-ahead and one real-time curve; a delivery names the one it settles on | A named market without a curve refuses; new terms must choose where both exist |
 | Trade products | All hours, peak and off-peak select the Side's delivery hours on the exact published TOU/calendar | Daily construction products and the trade's delivery product remain distinct |
 | Firm hourly quantities | A profile retains 24 local-hour MW factors; linked cash consumes the same exact MWh | Nonnegative, nonzero aggregate, hourly all-hours profile; no automatic normalization |
 | Hourly price shape | Explicit additive offsets calibrated over each full native daily 1x16/1x8 block | Monthly sources remain flat; no monthly shaping statistic is inferred |
@@ -64,10 +65,12 @@ Physical Side location + delivery product
     -> native Side PV using contractual hourly MWh
 ```
 
-The physical Side retains location, delivery product and quantity terms. DA/RT
-comes from the one resolved curve/output binding; it is not a separate Side
-market selector. Simultaneous DA/RT assignments for one location remain outside
-this admission. The location curve owns
+The physical Side retains location, delivery product and quantity terms, and may
+name its market, day-ahead or real-time. A location has at most one curve for each
+market ([D655](decisions.md#d655--a-power-location-has-a-day-ahead-and-a-real-time-price),
+migration 0584; built, not merged). See
+[Day-ahead and real-time prices at one location](#day-ahead-and-real-time-prices-at-one-location).
+The location curve owns
 its physical settlement publication, index, captured-source binding and
 eligibility policy. There is no separate Side settlement override. An alternate
 requires a distinct supported physical/pricing combination and its own
@@ -119,6 +122,36 @@ The public specifications for [daily peak](https://www.ice.com/api/productguide/
 [daily off-peak](https://www.ice.com/api/productguide/spec/6590503/pdf) and
 [monthly off-peak](https://www.ice.com/api/productguide/spec/6590428/pdf) describe
 those product conventions. No external price dataset is distributed.
+
+## Day-ahead and real-time prices at one location
+
+Assign a published output to a location once for each market. The output's own
+settlement index has to be that market's. Assigning the same curve again returns the
+first result; another curve for that market refuses.
+
+In **New PPA**, the physical delivery has a **Market** choice next to its location, with
+**Not stated in the contract** as the last option. Where one curve prices the delivery,
+leaving the market open uses that curve. Where both do, unbooked terms cannot be valued,
+checked or booked until one is chosen. The form asks by the curves recorded now, also
+when it values at an earlier knowledge cutoff. The booked trade shows the market in its terms,
+and the valuation evidence lists the market that priced it.
+
+| Delivery names | Location has | Priced by |
+| --- | --- | --- |
+| Nothing | One curve | That curve |
+| Nothing, booked before the second curve | Two curves | The first curve, unchanged |
+| Nothing, new terms | Two curves for that delivery | Refused: choose the market |
+| Nothing, new terms | Two curves, one or none for that delivery | The first curve or an ordinary assignment, where it covers the delivery |
+| Nothing, amending terms that name none | Two curves | The first curve, unchanged |
+| Nothing, amending any part that names one | Two curves | Refused: choose the market |
+| Day-ahead or real-time | A curve for it | That curve |
+| Day-ahead or real-time | No curve for it | Refused; never the other market's curve. A booked one is listed as not valued |
+
+At a synthetic hub with day-ahead and real-time marks of its own, two otherwise
+identical November contracts for 1 MW are worth 6,080 on day-ahead and 8,340 on
+real-time. An earlier contract that names no market keeps its day-ahead value
+after the real-time curve is added. Books, positions and risk take each contract
+at its own market.
 
 ## Quantity shape and price shape
 

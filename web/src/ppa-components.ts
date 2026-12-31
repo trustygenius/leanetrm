@@ -3,10 +3,11 @@ import {sideCalendar,referenceCalendarChoices,type CalendarLocks} from './side-c
 import {ppaQuantityEditor} from './ppa-quantity-editor.js';
 import {componentQuantity} from './ppa-view.js';
 import {referenceName,friendly} from './market-view.js';
-import type {Catalog,Member,Quantity,Side,Template,DataRow,PriceSettlement,Slot} from './ppa-contract.js';
+import type {Catalog,LocationMarket,Member,Quantity,Side,Template,DataRow,PriceSettlement,Slot} from './ppa-contract.js';
 import type {PaymentInput} from './swap-contract.js';
 import {decorateSideCard,alignSideCard} from './side-card.js';
 import {ppaSideLabel,ppaSideName,quantityChoices} from './ppa-side-label.js';
+import {powerMarketLabel} from './display-labels.js';
 export const code=(r:DataRow,key='code')=>String(r[key]??'');
 export const choices=(rows:DataRow[])=>rows.map(r=>({value:code(r),label:referenceName(code(r,'name'),code(r))}));
 export function readSettlementChoice(curveKind:string,mode:string,index:string):PriceSettlement|null{
@@ -19,6 +20,15 @@ export function readSettlementChoice(curveKind:string,mode:string,index:string):
  }
  throw Error('Choose the period price settlement rule.');
 }
+const marketNotStated='not_stated';
+/** The markets a delivery's terms can settle on: those its location has a price for, and the one it is booked on. Terms can also leave
+ * the market open; the server refuses that where two prices cover the delivery. */
+export function deliveryMarkets(priced:LocationMarket[],location:string,booked?:Pick<Side,'location'|'market'>):{value:string;label:string}[]{
+ const kept=booked?.location===location?booked:undefined;
+ const markets=priced.filter(p=>p.location===location).map(p=>p.market);
+ if(kept?.market&&!markets.includes(kept.market))markets.push(kept.market);
+ return markets.length?[...markets.map(value=>({value,label:powerMarketLabel(value)})),{value:marketNotStated,label:'Not stated in the contract'}]:[];
+}
 export function selectChoices(node:HTMLSelectElement,rows:{value:string;label:string}[],value=''){
  node.replaceChildren(new Option('Choose…',''),...rows.map(r=>new Option(r.label,r.value)));node.value=value;
 }
@@ -29,6 +39,7 @@ export function componentEditor(host:HTMLElement,catalog:Catalog,template:Templa
  host.innerHTML=`<h3></h3><p class="ppa-link field-help"></p><div class="schedule-fields">
  <label data-section="quantity-choice">Amendment quantity source<select data-field="quantity-choice"></select></label><details class="ppa-retained-quantity" hidden><summary>Retained component quantity</summary><pre class="ppa-evidence"></pre></details><label>Component type<select data-field="side-kind"></select></label><label>Direction<select data-field="coefficient"><option value="">Choose…</option><option value="1">Receive</option><option value="-1">Pay</option></select></label>
  <label data-section="location">Delivery location<select data-field="location"></select></label>
+ <label data-section="market">Market<select data-field="market"></select></label>
  <label data-section="fixed">Fixed price convention<select data-field="price-kind"></select></label>
  <label data-section="priced">Price quantity specification<select data-field="price-quantity"></select></label>
  <label data-section="priced">Quote multiplier<input data-field="multiplier" inputmode="decimal"></label>
@@ -81,12 +92,19 @@ export function componentEditor(host:HTMLElement,catalog:Catalog,template:Templa
  calendar.restore(initial?.side.calendarPolicy);
  const [terms,payment]=host.querySelectorAll<HTMLElement>(':scope>.schedule-fields');
  const row=(name:string)=>field(name).closest('label')!;
- alignSideCard(host,{direction:[row('coefficient')],product:[row('side-kind'),row('location'),calendar.element],
+ alignSideCard(host,{direction:[row('coefficient')],product:[row('side-kind'),row('location'),row('market'),calendar.element],
   quantity:[...host.querySelectorAll<HTMLElement>('.ppa-side-quantity'),row('quantity-choice'),host.querySelector<HTMLElement>('.ppa-retained-quantity')!],
   price:[terms],payment:[host.querySelector<HTMLElement>('h4')!,payment]});
- function sync(busy=false){sideQuantity?.sync(busy);calendar.sync(busy);
+ let marketsAt='';
+ function locationMarkets(){
+  const location=field('location').value;if(location===marketsAt)return;marketsAt=location;
+  pick('market',deliveryMarkets(catalog.powerLocationMarkets,location,initial?.side));
+  if(location&&initial?.side.location===location)field('market').value=initial.side.market??marketNotStated;
+ }
+ const namesMarket=()=>field('side-kind').value==='energy'&&(field('market') as HTMLSelectElement).options.length>1;
+ function sync(busy=false){sideQuantity?.sync(busy);calendar.sync(busy);locationMarkets();
   const kind=field('side-kind').value,price=field('price-kind').value,rule=field('payment-rule').value;
-  const active:Record<string,boolean>={'quantity-choice':!composition&&!!initial&&!template.linkedSlots.length,location:kind==='energy',fixed:kind==='fixed',priced:kind==='fixed'||kind==='indexed',flat:kind==='fixed'&&price==='flat',escalated:kind==='fixed'&&price==='escalated',stepped:kind==='fixed'&&price==='stepped',indexed:kind==='indexed',attribute:kind==='certificate'||kind==='capacity',certificate:kind==='certificate',capacity:kind==='capacity',lag:rule==='days_after_period_end',next:rule==='day_of_following_month'};
+  const active:Record<string,boolean>={'quantity-choice':!composition&&!!initial&&!template.linkedSlots.length,location:kind==='energy',market:namesMarket(),fixed:kind==='fixed',priced:kind==='fixed'||kind==='indexed',flat:kind==='fixed'&&price==='flat',escalated:kind==='fixed'&&price==='escalated',stepped:kind==='fixed'&&price==='stepped',indexed:kind==='indexed',attribute:kind==='certificate'||kind==='capacity',certificate:kind==='certificate',capacity:kind==='capacity',lag:rule==='days_after_period_end',next:rule==='day_of_following_month'};
   active['period-settlement']=kind==='indexed'&&selectedCurve()?.kind==='period';
   active['override-settlement']=active['period-settlement']&&field('settlement-mode').value==='override';
   for(const label of host.querySelectorAll<HTMLElement>('[data-section]')){label.hidden=!active[label.dataset.section!];label.querySelectorAll<HTMLInputElement>('input,select,textarea').forEach(n=>n.disabled=busy||!!label.hidden);}
@@ -96,6 +114,7 @@ export function componentEditor(host:HTMLElement,catalog:Catalog,template:Templa
   const rule=value('payment-rule'),lag=rule==='days_after_period_end',adjustment=value('adjustment'),dayBasis=lag?value('day-basis'):null;
   const payment={frequency:value('frequency'),rule,days:lag?Number(value('payment-number')):null,dayOfMonth:lag?null:Number(value('payment-number')),dayBasis,shortMonth:lag?null:value('short-month'),adjustment,calendar:null,implementation:pay.implementation} as PaymentInput;
   const kind=value('side-kind'),side:Side={calendarPolicy:calendar.read(),kind,quantity:sideQuantity?sideQuantity.read():componentQuantity<Quantity>(template.linkedSlots.length?{kind:'slots',slots:template.linkedSlots,sources:[],assets:[],stage:null,capacity:null,energy:null,hours:null}:quantity,initial?.side.quantity,initial?value('quantity-choice'):'selected'),paymentRule:payment,location:kind==='energy'?value('location'):null,fixedPrice:null,indexPrice:null,attribute:null};
+  if(namesMarket()&&value('market')!==marketNotStated)side.market=value('market');
   if(side.quantity.kind==='profile'){if(!side.quantity.hours)throw Error('Choose the profile hours for this side.');side.quantity={...side.quantity,hours:{...side.quantity.hours,calendar:null}};}
   if(kind==='fixed'){
    const mode=value('price-kind');side.fixedPrice={kind:mode,quantity:value('price-quantity'),multiplier:value('multiplier'),price:mode==='stepped'?null:value(mode==='escalated'?'initial-price':'price'),rate:mode==='escalated'?value('rate'):null,baseDate:mode==='escalated'?value('base-date'):null,basis:mode==='escalated'?value('basis'):null,steps:mode==='stepped'?value('steps').split('\n').filter(Boolean).map(line=>{const parts=line.split(',');if(parts.length!==2)throw Error('Write each price step as operating date,price.');return{from:parts[0].trim(),price:parts[1].trim()};}):[]};

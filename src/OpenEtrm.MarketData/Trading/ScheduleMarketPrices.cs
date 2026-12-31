@@ -124,17 +124,15 @@ public sealed partial class ScheduleMarketSources
                 if(!reference!.Assets.TryGetValue(asset,out var definition))throw Invalid("The physical price asset is unavailable.");
                 location=definition.Location;
             }
-            var attribute=binding.Coordinate switch{"energy"=>ValuedAttribute.Energy,"certificate"=>ValuedAttribute.Certificate,"capacity"=>ValuedAttribute.Capacity,
-                _=>throw Invalid("The physical price attribute is unsupported.")};
-            assignment=LocationValuation.Partition(reference!.Assignments,location,attribute,[interval],reference.Definitions)[0];curve=assignment.Curve;
+            var(attribute,market)=PhysicalPriceCoordinate.Read(binding.Coordinate);
+            assignment=LocationValuation.Partition(reference!.Assignments,location,attribute,[interval],reference.Definitions,market)[0];curve=assignment.Curve;
         }
         if(!read!.Curves.TryGetValue(curve,out var prepared))throw Invalid("The exact native price curve is unavailable.");
         if(assignment is not null&&prepared.Curve is PeriodContractCurve period)selection=PriceSettlementSelection.CurveTarget(period.SettlementIndex);
         if((prepared.Curve is PeriodContractCurve)!=(selection is not null))throw Invalid("Period prices require an explicit settlement selection.");
         var selectedAttribute=binding.Kind=="curve_interval"?nativePriceAttribute??
             throw Invalid("An indexed native source requires its explicit authorized instrument attribute."):
-            binding.Coordinate switch{"energy"=>ValuedAttribute.Energy,"certificate"=>ValuedAttribute.Certificate,"capacity"=>ValuedAttribute.Capacity,
-                _=>throw Invalid("The physical price attribute is unsupported.")};
+            PhysicalPriceCoordinate.Read(binding.Coordinate).Attribute;
         if(!Enum.IsDefined(selectedAttribute)||nativePriceAttribute is {} supplied&&supplied!=selectedAttribute)
             throw Invalid("Native source classification must agree with the authorized instrument binding.");
         if(!reference!.Quantities.TryGetValue(row.Unit!.Value,out var specification))

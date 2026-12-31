@@ -184,16 +184,18 @@ export function setupPpa(options:Options){
 
   get('ppa-receipt').textContent=evidenceText(contractDateEvidence(p.receipt),{timeZone:options.zone()});show('ppa-result',true);
  }
+ /** The contract the open ticket amends, for the checks that treat its delivery differently from a new contract's. */
+ const amended=()=>amending?{amendedTradeId:detail!.tradeId}:{};
  async function previewDraft(){if(!await fresh())return;invalidate();return currentRead(async current=>{const t=terms(),mw=value('ppa-mw'),from=await coverageFrom.instant(),to=await coverageTo.instant(),cutoff=await activeKnownAt();
-  const body={...pin(),scope:'draft',selectedIds:[],explicitSubset:false,terms:t,quantity:mw,coverageFrom:from,coverageTo:to,knownAt:cutoff,pendingActuals:value('ppa-pending-actuals'),detailMonths:[]};
-  if(!current())return;const validated=await options.api<{identity:string;capability:unknown}>('ppa/validate',{snapshotId:body.snapshotId,terms:t,quantity:mw,coverageFrom:from,coverageTo:to});if(!current())return;const result=await options.api<Preview>('ppa/preview',body);if(!current())return;
+  const body={...pin(),scope:'draft',selectedIds:[],explicitSubset:false,terms:t,quantity:mw,coverageFrom:from,coverageTo:to,knownAt:cutoff,pendingActuals:value('ppa-pending-actuals'),detailMonths:[],...amended()};
+  if(!current())return;const validated=await options.api<{identity:string;capability:unknown}>('ppa/validate',{snapshotId:body.snapshotId,terms:t,quantity:mw,coverageFrom:from,coverageTo:to,...amended()});if(!current())return;const result=await options.api<Preview>('ppa/preview',body);if(!current())return;
   reviewed={terms:t,quantity:mw,coverageFrom:from,coverageTo:to,previewBody:body};valuation(result,amending?'Replacement coverage preview; earlier bindings remain unchanged':'Unbooked draft preview',body);get('ppa-review-summary').textContent=`${amending?'Amendment':'New booking'} · ${mw} MW · ${t.currency.toUpperCase()} · ${displayExactInstant(from,options.zone())} to ${displayExactInstant(to,options.zone())} exclusive · ${t.memberships.length} independent components. Book: ${get<HTMLSelectElement>('ppa-book').selectedOptions[0]?.textContent}. ${amending?'Original booking parties retained.':`Legal entity: ${get<HTMLSelectElement>('ppa-entity').selectedOptions[0]?.textContent}; counterparty: ${get<HTMLSelectElement>('ppa-counterparty').selectedOptions[0]?.textContent}.`}`;get('ppa-validation').textContent='Terms validated.';get('ppa-reviewed').textContent=evidenceText({scope:amending?'Replacement coverage only':'New booking',terms:t,quantity:mw,coverageFrom:from,coverageTo:to,valuationInputs:body,identity:validated.identity},{exactValues:true,timeZone:options.zone()});sync();
  });
  }
  async function priceDraft(){if(!await fresh())return;invalidate();const g=generation;
   try{const t=terms(),snapshotId=value('ppa-frame'),quantity=value('ppa-mw'),pendingActuals=value('ppa-pending-actuals'),selectedSide=JSON.parse(value('ppa-price-side')),measure=value('ppa-price-measure'),quoteDecimalPlaces=Number(value('ppa-price-decimals')),quoteRounding=value('ppa-price-rounding');
    const from=await coverageFrom.instant(),to=await coverageTo.instant(),cutoff=await activeKnownAt();if(g!==generation)return;
-   const result=await options.api<PricingResult>('ppa/break-even',{snapshotId,terms:t,quantity,coverageFrom:from,coverageTo:to,knownAt:cutoff,pendingActuals,selectedSide,measure,quoteDecimalPlaces,quoteRounding});if(g!==generation)return;
+   const result=await options.api<PricingResult>('ppa/break-even',{snapshotId,terms:t,quantity,coverageFrom:from,coverageTo:to,knownAt:cutoff,pendingActuals,selectedSide,measure,quoteDecimalPlaces,quoteRounding,...amended()});if(g!==generation)return;
    show('ppa-pricing',true);renderPricing(get('ppa-pricing'),result,r=>quantityLabel(r,catalog!),options.zone());
   }catch(error){if(g!==generation)return;throw error;}
  }

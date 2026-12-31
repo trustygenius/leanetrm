@@ -102,7 +102,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var touVersions=(await products.Read(connection,ct)).Where(v=>v.State=="published"&&v.Clock.CatalogId==data.ReferenceRevision.CatalogId&&v.Clock.RevisionId==data.ReferenceRevision.RevisionId).ToArray();
         return new{implementation=PpaCapabilities.Version,definitions=data.DefinitionRevision,reference=data.ReferenceRevision,knownAt,sideCalendars=await SideCalendarPolicies.Catalog(connection,ct),
             authoringContext=new{knowledgeContext=knowledge,knownAt,effectiveAt=frame.At},
-            references=PpaUiCatalog.References(data,physicalLocations,await IndexDisplayNames.Read(connection,IndexDisplayNames.Keys(data),ct)),definitionsMetadata=PpaUiCatalog.Definitions(data),compositionTemplates=PpaUiCatalog.Compositions,authoringPolicies=PpaUiCatalog.Policies,
+            references=PpaUiCatalog.References(data,physicalLocations,await IndexDisplayNames.Read(connection,IndexDisplayNames.Keys(data),ct)),definitionsMetadata=PpaUiCatalog.Definitions(data),powerLocationMarkets=(await PowerLocationGraphs.Markets(connection,data.DefinitionRevision,null,ct)).Select(m=>new{m.Location,m.Market}),compositionTemplates=PpaUiCatalog.Compositions,authoringPolicies=PpaUiCatalog.Policies,
             unsupportedFeatures=PpaUiCatalog.UnsupportedFeatures,settlementPreview=PpaSettlementPreview.Capabilities,breakEven=PpaBreakEvenStore.Capabilities,
             touVersions,contextTouVersions=ContextVersions.Latest(await PpaReads.Tou(connection,data,frame,knowledge,[],ct),v=>v.Id,v=>v.Version),
             limits=new{members=PpaCompiler.MaximumMembers,slotOrdinalMax=PpaCapabilities.MaximumSlotOrdinal,assets=PpaCompiler.MaximumAssets,bindings=PpaCompiler.MaximumBindings,requestRows=PpaCompiler.MaximumRequestRows,preparationCells=PpaCompiler.MaximumPreparationCells,detailRows=PpaCompiler.MaximumDetailRows,responseBytes=PpaCompiler.MaximumResponseBytes,retainedScheduleEntities=RetainedScheduleLimits.MaximumEntities,hourlyMonths=360,quarterHourMonths=120,deadlineSeconds=20},
@@ -122,6 +122,9 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var i=PpaCompiler.Compile(data,request.Terms,await products.Read(connection,ct),await PpaCompiler.ReadQuantityTypes(connection,data,request.Terms,ct));var mw=PpaCompiler.Mw(request.Quantity);await PpaCompiler.ValidateDefinitions(connection,data,i,ct);
         var coverage=PpaCompiler.Coverage(i,PpaQuantitiesStore.Clock(data,i.Delivery.Clock.Code),request.CoverageFrom,request.CoverageTo);
         if(booking is not null)RequireAdmission(frame,booking,action!,i,PpaQuantitiesStore.Clock(data,i.Delivery.Clock.Code),coverage);
+        // A retried booking keeps its first outcome, whatever curves the location has since been given.
+        if(booking is null||!await Recorded(connection,booking.OperationId,ct))
+            await RequireNamedMarkets(connection,frame,i,coverage,booking is null?request.AmendedTradeId:booking.TradeId,null,ct);
         PpaCompiler.Work([(i,coverage)],[],i=>PpaQuantitiesStore.Clock(data,i.Delivery.Clock.Code));await Authority(connection,[i.Reference.CatalogId],ct);
         return new{implementation=PpaCapabilities.Version,capability=i.Capability,identity=DefinitionIdentity.For(i).Digest,
             sideIdentities=i.Memberships.Select(m=>new{role=PpaCompiler.Role(m.Slot.Role),m.Slot.Ordinal,identity=DefinitionIdentity.For(m.Side).Digest}),definitions=i.Definitions,reference=i.Reference,quantity=mw.ToString(),coverage,terms=request.Terms};
@@ -139,8 +142,10 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var instrument=PpaCompiler.Compile(data,input,await products.Read(connection,ct),await PpaCompiler.ReadQuantityTypes(connection,data,input,ct));
         await PpaCompiler.ValidateDefinitions(connection,data,instrument,ct);
         var clock=PpaQuantitiesStore.Clock(data,instrument.Delivery.Clock.Code);
-        RequireAdmission(frame,request,action,instrument,clock,PpaCompiler.Coverage(instrument,clock,request.CoverageFrom,request.CoverageTo));
+        var coverage=PpaCompiler.Coverage(instrument,clock,request.CoverageFrom,request.CoverageTo);
+        RequireAdmission(frame,request,action,instrument,clock,coverage);
         await Authority(connection,[data.ReferenceRevision.CatalogId],ct);
+        await RequireNamedMarkets(connection,frame,instrument,coverage,request.TradeId,null,ct);
         return new(data.DefinitionRevision,data.ReferenceRevision,instrument);
     }
     internal const string InTermFixedPower="in_term_fixed_power_contractual_v1";
@@ -214,13 +219,44 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         await using var command=ScheduleStore.Command(connection,"SELECT security.save_ppa_booking($1,$2,$3::jsonb)::text",Catalog,request.OperationId,payload);
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
-    internal async Task<PpaRevisionRefusal?> AmendmentRefusal(NpgsqlConnection connection,InputFrame frame,PpaWriteRequest request,CancellationToken ct)
+    /// <summary>
+    /// Refuses terms that name no market for a delivery the location has a day-ahead and a real-time price for, as known in the
+    /// given context or as recorded so far. An amendment may keep such a delivery where the contract it replaces names no market either.
+    /// </summary>
+    internal async Task RequireNamedMarkets(NpgsqlConnection connection,InputFrame frame,PpaInstrument instrument,DeliveryCoverage coverage,Guid? amended,MarketKnowledge? asOf,CancellationToken ct)
     {
-        if(request.TradeId is not {} trade||request.Terms is not {} terms)return null;
+        var unnamed=instrument.Memberships.Select(m=>m.Side).OfType<PowerPhysicalSide>().Where(s=>s.Market is null).Select(s=>s.Location.Code).ToHashSet();
+        if(unnamed.Count==0)return;
+        var markets=await PowerLocationGraphs.Markets(connection,instrument.Definitions,asOf?.KnownAt,ct);
+        unnamed.IntersectWith(markets.Where(m=>m.Delivery.From<coverage.To&&coverage.From<m.Delivery.To).GroupBy(m=>m.Location).Where(g=>g.Count()>1).Select(g=>g.Key));
+        if(unnamed.Count>0&&amended is {} trade)
+            unnamed.ExceptWith(await UnnamedDeliveries(connection,asOf is null?await CurrentTrade(connection,frame,trade,ct):await ReadScope(connection,"trades",[trade],asOf.ContextId,frame,false,ct),coverage.From,ct));
+        if(unnamed.Count>0)
+            throw PpaCompiler.Error("ppa_market","This location has a day-ahead and a real-time price for this delivery. Choose the market the contract settles on.");
+    }
+    // The locations a trade delivers to without naming a market, from a boundary on. An extension continues the trade's last terms.
+    // A trade ended before it delivered anything has none.
+    private async Task<HashSet<string>> UnnamedDeliveries(NpgsqlConnection connection,JsonElement trade,DateTimeOffset boundary,CancellationToken ct)
+    {
+        var bindings=Rows(trade,"bindings").OrderBy(b=>b.Instant("coverage_from")).ToArray();
+        if(bindings.Length==0)return [];
+        var replaced=bindings.Where(b=>b.Instant("coverage_to")>boundary).DefaultIfEmpty(bindings[^1]).Select(b=>b.Id("instrument_id")).Distinct();
+        var deliveries=new List<PpaSideInput>();
+        foreach(var instrument in replaced)
+            deliveries.AddRange((await StoredTerms(connection,instrument,ct)).GetProperty("terms").Deserialize<PpaTermsInput>(Json)!.Memberships.Select(m=>m.Side).Where(s=>s.Kind=="energy"));
+        return [..deliveries.GroupBy(s=>s.Location!).Where(g=>g.All(s=>s.Market is null)).Select(g=>g.Key)];
+    }
+    private async Task<JsonElement> CurrentTrade(NpgsqlConnection connection,InputFrame frame,Guid trade,CancellationToken ct)
+    {
         var store=new KnowledgeResolver(Catalog);
         var current=frame.ContextId is {} selected?await store.Read(connection,selected,ct):
             await store.Source(connection,new(frame.Time.Date.ToString("yyyy-MM-dd"),null,"current"),ct);
-        var scope=await ReadScope(connection,"trades",[trade],current.Context.ContextId!.Value,frame,false,ct);
+        return await ReadScope(connection,"trades",[trade],current.Context.ContextId!.Value,frame,false,ct);
+    }
+    internal async Task<PpaRevisionRefusal?> AmendmentRefusal(NpgsqlConnection connection,InputFrame frame,PpaWriteRequest request,CancellationToken ct)
+    {
+        if(request.TradeId is not {} trade||request.Terms is not {} terms)return null;
+        var scope=await CurrentTrade(connection,frame,trade,ct);
         await Authority(connection,Rows(scope,"heads").Select(r=>r.Id("reference_catalog_id")).Append(terms.ReferenceCatalogId),ct);
         return await RevisionRefusal(connection,Rows(scope,"bindings"),terms.DefinitionRevisionId,terms.ReferenceCatalogId,terms.ReferenceRevisionId,
             new{scope="amendment",selectedIds=new[]{trade},explicitSubset=true},ct);
@@ -235,6 +271,8 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         }
         if(request.Terms is {} terms)await Authority(connection,[terms.ReferenceCatalogId],ct);
     }
+    internal async Task<bool> Recorded(NpgsqlConnection connection,Guid operation,CancellationToken ct)=>
+        JsonSerializer.SerializeToElement(await Status(connection,operation,ct),Json).TryGetProperty("tradeId",out _);
     internal async Task<object> Status(NpgsqlConnection connection,Guid operation,CancellationToken ct)
     {
         if(operation==Guid.Empty)throw PpaCompiler.Error("ppa_input","Supply the original operation identity.");
@@ -364,7 +402,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var detail=request.DetailMonths.Select(PpaCompiler.Day).ToImmutableHashSet();if(detail.Any(d=>d.Day!=1))throw PpaCompiler.Error("ppa_term","Detail periods are first-of-month dates.");
         if(request.Scope=="draft")
         {if(request.SelectedIds.Length!=0 || request.ExplicitSubset || request.Terms is null || request.Quantity is null || request.CoverageFrom is null || request.CoverageTo is null)throw PpaCompiler.Error("ppa_scope","A draft requires terms and coverage without stored selections.");PpaCompiler.PreflightWork([(request.Terms,request.CoverageFrom,request.CoverageTo,"draft")]);}
-        else if(request.Scope is not("trades" or "books") || request.ExplicitSubset!=(request.Scope=="trades") || request.Terms is not null || request.Quantity is not null || request.CoverageFrom is not null || request.CoverageTo is not null)
+        else if(request.Scope is not("trades" or "books") || request.ExplicitSubset!=(request.Scope=="trades") || request.Terms is not null || request.Quantity is not null || request.CoverageFrom is not null || request.CoverageTo is not null || request.AmendedTradeId is not null)
             throw PpaCompiler.Error("ppa_scope","Select complete books or an explicitly labelled trade subset, without draft terms.");
         var known=await PpaQuantitiesStore.KnownAt(connection,request.KnownAt,ct);var pending=PpaQuantitiesStore.Policy(request.PendingActuals);
         var knowledge=retainedContext??await Bind(connection,frame,request.KnownAt,ct);
@@ -401,6 +439,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
             data=await PhysicalReferences(connection,frame,data,request.Terms!,ct);
             data=await SideCalendarPolicies.Prepare(connection,data,request.Terms!.Memberships.Select(m=>m.Side.CalendarPolicy),ct);
             var i=PpaCompiler.Compile(data,request.Terms!,tou,await PpaCompiler.ReadQuantityTypes(connection,data,request.Terms!,ct));var coverage=PpaCompiler.Coverage(i,PpaQuantitiesStore.Clock(data,i.Delivery.Clock.Code),request.CoverageFrom,request.CoverageTo);
+            await RequireNamedMarkets(connection,frame,i,coverage,request.AmendedTradeId,new(knowledge,known),ct);
             bindings.Add(new(null,null,Guid.NewGuid(),i,coverage,PpaCompiler.Mw(request.Quantity)));
         }
         else

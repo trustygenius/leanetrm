@@ -424,8 +424,7 @@ internal static class PowerRoutes
             {
                 var prepared = await database.WithIdentity(profile, permission, async (connection, ct) =>
                 {
-                    var status = JsonSerializer.SerializeToElement(await ppaStore.Status(connection, body.OperationId, ct), PpaStore.Json);
-                    if (status.TryGetProperty("tradeId", out _)) return (Terms: (RetainedScheduleTerms?)null, Refusal: (IResult?)null);
+                    if (await ppaStore.Recorded(connection, body.OperationId, ct)) return (Terms: (RetainedScheduleTerms?)null, Refusal: (IResult?)null);
                     if (action == "amended" && await ppaStore.AmendmentRefusal(connection, frame, body, ct) is { } refusal)
                     {
                         var bytes = PpaStore.Response(refusal);
