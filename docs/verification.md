@@ -17452,3 +17452,59 @@ with `catalogue_source`. Unmodified `a0608e3` stops with the same error.
 
 Not run: hosted CI, the web tests, the other `tools/check_all.py` groups and
 `tools/check_all.py` itself, which refuses the local Node version.
+
+### Preview with PPA examples and the regional seed — 2026-12-31
+
+`tools/run_preview.py --with-ppa --with-regional-seed` stopped with
+`catalogue_source` while applying the regional seed, as recorded above. Behind
+that error the combination had five more: the retired session's version was assumed
+to be 1; one list of curves was used for every day although the synthetic capacity
+curve leaves on 16 December; contracts that expire before a regional cutoff were
+listed at it; published fixings among the pins were not declared as frozen; and the
+PPA examples were booked after their session had been retired. Checked on the
+environment of the previous record, over `b4188dc`, synthetic data and owned
+disposable databases only.
+
+- **Before** the fix, `--regional-seed-startup-check --with-ppa` stopped with
+  `catalogue_source`. `tools/check_all.py` now runs it in the PPA group, which
+  builds the seed program first.
+- **After** it, that check passes, as do `--regional-seed-startup-check` alone and
+  with `--with-exchange --with-ppa`, and `--check --regional-seed-check`, whose
+  repeated seed adds no business facts. The startup checks now also record the demo
+  curve shocks, which they skipped, and fail if a close leaves out a live curve or
+  contract.
+- `--with-ppa --with-regional-seed` started, opened on the NYC Close of 18 December
+  2020 in a browser and kept serving until it was stopped. It has five NYC and five UK closes and records shocks for 25 held curves. On the
+  closes of 15, 16 and 18 December every trade that it shares with `--with-ppa`
+  alone has the same present value, except that the synthetic gas example is not yet
+  on the UK close of 18 December (16:30 UTC): the regional seed makes it book at the
+  NYC close (21:00 UTC), with or without the PPA examples.
+- Loads by the `b4188dc` seed were repeated by the new one over the same database.
+  The complete preset gave the same command plan and changed none of 22 fact tables,
+  also with a primary period of years 1 to 9999 followed by an operator's own version
+  of NYC Close, and with an expired contract whose final settlement is frozen. A load
+  that had stopped because an expired curve left resumed and completed. Repeating the
+  new seed with the PPA examples changed nothing either.
+- `tools/check_upgrade_reconciliation.py` seeds the previous release, but imported
+  the candidate's seeding modules. With the changed plan format it stopped with
+  `The JSON property 'versions' could not be mapped`. It now imports the previous
+  release's modules, and passes from `b4188dc` and from the deployed `af86f93`:
+  40,734 numbers compared, no unexplained difference.
+- An independent review of a first version found that a day whose frame lacked a
+  curve that was still live was recorded as a complete close, that two kinds of
+  earlier load could not be repeated, and that a bootstrap session redefined by an
+  operator would have been retired. Each was reproduced, corrected and run again: the
+  incomplete day is now refused with `regional_seed_curve`, and a source period that
+  is too short with `regional_seed_period`.
+- The Python tests (567), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed
+  definitions.
+
+The three regional checks, the combined preview, the upgrade reconciliation from
+`af86f93` and the Python tests passed again over `master` `c43f47d`.
+
+`--with-custom-curves --with-regional-seed` refuses with `July cannot fabricate a
+final fixing`, with or without the PPA examples. This is unchanged.
+
+Not run: hosted CI, the web tests, the other `tools/check_all.py` groups and
+`tools/check_all.py` itself, which refuses the local Node version.

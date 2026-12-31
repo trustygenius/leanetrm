@@ -233,6 +233,15 @@ def _psql_apply_files(
         raise RuntimeError(f"psql migration batch failed:\n{result.stderr}")
 
 
+def _use_previous_modules(prev_root: Path) -> None:
+    """Import seeding modules from the previous release, whose seed program and API read their output.
+
+    This script's own directory, the candidate's, would otherwise come first.
+    """
+    sys.path.insert(0, str(prev_root.resolve() / "tools"))
+    sys.modules.pop("preview_client", None)
+
+
 def _seed_db_worker(args: argparse.Namespace) -> int:
     """Seed the disposable DB using the previous release's own preview modules."""
     prev_root = args.prev_root.resolve()
@@ -1377,7 +1386,6 @@ def run_upgrade_reconciliation(
         )
         prev_migration_names = {migration.name for migration in prev_migrations}
 
-        seed_sub_env = {**env, "PYTHONPATH": str(prev_root / "tools")}
         print("Seeding standard synthetic data + regional market inputs...", flush=True)
         subprocess.run(
             [
@@ -1399,7 +1407,7 @@ def run_upgrade_reconciliation(
                 str(prev_api_dll),
             ],
             cwd=prev_root,
-            env=seed_sub_env,
+            env=env,
             check=True,
             timeout=300,
         )
@@ -1446,7 +1454,7 @@ def run_upgrade_reconciliation(
                 str(prev_api_port),
             ],
             cwd=prev_root,
-            env=seed_sub_env,
+            env=env,
             check=True,
             timeout=300,
         )
@@ -1622,7 +1630,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Build and test the current working tree instead of a clean detached worktree.",
     )
 
-    # Internal seeding subprocess flags (invoked with PYTHONPATH=<prev_root>/tools).
+    # Internal seeding subprocess flags.
     parser.add_argument("--seed-phase", choices=("db", "trades"), default=None)
     parser.add_argument("--prev-root", type=Path, default=None)
     parser.add_argument("--cluster-dir", type=Path, default=None)
@@ -1634,6 +1642,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api-port", type=int, default=None)
 
     args = parser.parse_args(argv)
+    if args.seed_phase is not None:
+        _use_previous_modules(args.prev_root)
     if args.seed_phase == "db":
         return _seed_db_worker(args)
     if args.seed_phase == "trades":

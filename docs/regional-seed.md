@@ -30,6 +30,18 @@ synthetic calendar without holiday exclusions. Samples cover 15 July and
 are 20:00 and 21:00 UTC. July has newly authored synthetic observations before
 both cutoffs; original December observations are never retimed.
 
+Each close keeps every observation of its day's example frame and lists the
+contracts still live at its own instant. New York's cutoff is hours after the
+16:00 UTC example frame, so an hourly contract that expires in between is listed at
+the UK close and not at the NYC close. An expired contract stays only where its
+curve freezes final settlements and that settlement is among the pins. A curve left
+without a contract stays required, and recording that close refuses.
+
+A close must carry every curve of its session. A curve leaves the sessions only once
+none of its contracts is live; each session then gets a further version from that
+day. A day whose frame lacks a curve that is still live is refused with
+`regional_seed_curve`, naming the day and the curve.
+
 The currency directory contains USD, GBP, EUR and CAD. GBP, EUR and CAD each have
 their own outright forward, index, observations, exact currency discount default
 and interest rate curve. Their three dated zero-rate pillars are 19 December 2020,
@@ -51,6 +63,14 @@ authorized reference data, series and calendars.
 The trades are economically booked at the July UK sample, so they can be inspected
 at every seeded regional close.
 
+Add `--with-ppa` to load the [PPA examples](experimental-ppa-testing.md) as well.
+They are booked at the example's 16:00 UTC close before the regional seed retires
+that session from discovery. Their catalogue runs past 2022, so the regional
+sources take the effective period of the standard definition they extend. That
+period is recorded once: a database in which an earlier version of the seed recorded
+2020–2022 cannot add these examples to a longer catalogue, and the seed refuses with
+`regional_seed_period`. Start a new preview instead.
+
 `tools/regional_seed.py` loads new source revisions and prepares exact source
 matrices and stable command IDs. `tools/OpenEtrm.Seed` publishes the catalogue and
 close sessions, grants capture authority, records qualified closes and books the
@@ -71,7 +91,9 @@ input evidence, and each operation/job attempt constructs its runtime context.
 No schema migration or new persistence table is required.
 
 The old synthetic UTC bootstrap convention is retired from discovery while its
-retained closes stay readable. Fresh preview users move from that known bootstrap
+retained closes stay readable. If any published version of that session has another
+calendar or cutoff, it is no longer the bootstrap convention and stays listed; its
+earlier closes hold no regional prices, so they cannot value the currency swaps. Fresh preview users move from that known bootstrap
 selection to NYC Close. A subsequent seed run preserves UK or another personal
 selection. Additive hosted runs leave personal selections unchanged.
 
@@ -92,11 +114,13 @@ Successful source phases revoke their temporary-schema runtime grants before
 commit; admission checks verify that no such grants remain.
 The focused reference demo separately qualifies the shared HTTP booking path.
 A separate `--regional-seed-startup-check` in the trading CI group runs the full interactive seed,
-including the compiled date schedules and mappings, checks initial discovery and
-then removes its owned database. It requires both regional close conventions and
-the selected NYC convention while allowing the additional synthetic close and
-end-of-day sessions supplied by the standard seed. Schedule authoring captures a
-new context after selecting its author; no read reference crosses a profile change.
+including the compiled date schedules and mappings and the demo curve shocks, checks
+initial discovery and then removes its owned database. It requires both regional
+close conventions with five closes each at their own cutoffs, and the selected NYC
+convention, while allowing the additional synthetic close and end-of-day sessions
+supplied by the standard seed. The PPA CI group repeats it with `--with-ppa`.
+Both also fail if a regional close leaves out a curve or contract that is live at it.
+Schedule authoring captures a new context after selecting its author; no read reference crosses a profile change.
 Full CI, release packaging and installation activation remain separate gates.
 
 Local qualification passed on .NET SDK 10.0.402 and unmodified PostgreSQL 18.7:

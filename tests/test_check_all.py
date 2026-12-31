@@ -680,6 +680,35 @@ class CheckAllTests(unittest.TestCase):
                 self.assertEqual([name for name, commands in previews.items()
                                   if any(flag in command for command in commands)], [group], flag)
 
+    def test_groups_that_start_the_regional_seed_build_it_first(self) -> None:
+        starts = 0
+        for group in ("all", *GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/dotnet"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, *, seen=commands, **_: seen.append(command),
+            )
+            seeded = [
+                i
+                for i, command in enumerate(commands)
+                if any(flag.startswith("--regional-seed") for flag in command)
+            ]
+            starts += len(seeded)
+            build = [
+                i
+                for i, command in enumerate(commands)
+                if command[1:2] == ["build"]
+                and "tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj" in command
+            ]
+            with self.subTest(group=group):
+                self.assertEqual(len(build), bool(seeded))
+                self.assertTrue(all(build[0] < i for i in seeded))
+        # The seed check and both startup checks, once in "all" and once in their own group.
+        self.assertEqual(starts, 6)
+
     def test_calendar_and_payment_contracts_and_populated_upgrade_cannot_be_omitted(self):
         commands=[]
         run_checks(Path('/stock postgres/bin'),Path('/managed sdk/dotnet'),Path('/browser executable'),run=lambda command,**options:commands.append(command))

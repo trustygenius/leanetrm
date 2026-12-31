@@ -4,10 +4,12 @@ from decimal import Decimal, localcontext, ROUND_HALF_EVEN
 from fractions import Fraction
 import json
 import time
+from collections.abc import Callable
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from authority_wait import lock_holder
 from preview_client import PreviewClient, initial_frame
+from regional_seed import DAYS
 
 
 def usd_values(client, snapshot):
@@ -24,7 +26,51 @@ def usd_baseline(url):
     return values
 
 
-def startup_checks(url):
+def regional_closes(client: PreviewClient) -> dict[tuple[str, str], dict]:
+    """Return the one recorded close of each session on each seeded day, by session and date."""
+    frames = {}
+    for session, zone, winter, summer in [
+        ("nyc_close", "America/New_York", "21:00", "20:00"),
+        ("uk_close", "Europe/London", "16:30", "15:30"),
+    ]:
+        available = client.call(
+            "market/dates", {"curve": None, "timeZone": zone, "session": session}
+        )
+        assert [d["date"] for d in available["dates"]] == list(DAYS), available
+        assert not available["unavailable"], available
+        for day in available["dates"]:
+            assert len(day["frames"]) == 1, day
+            selected = day["frames"][0]
+            frames[session, day["date"]] = selected
+            clock = summer if day["date"] == "2020-07-15" else winter
+            expected = f"{day['date']}T{clock}:00+00:00"
+            assert datetime.fromisoformat(selected["at"]) == datetime.fromisoformat(
+                expected
+            ), selected
+    return frames
+
+
+def complete_closes(query: Callable[[str], str]) -> None:
+    """Check that no regional close leaves out a curve or contract that is live at it.
+
+    The curves are those of any regional close; the contracts, those either session lists on the same day.
+    """
+    closes = "SELECT * FROM market_data.market_closes WHERE session_code IN('nyc_close','uk_close')"
+    omitted = query(f"""WITH closes AS({closes}),
+      listed AS(SELECT m.*,c.business_date FROM closes c JOIN market_data.market_close_members m ON(m.catalog_id,m.close_id)=(c.catalog_id,c.id)),
+      live AS(SELECT c.id,c.session_code,c.business_date,m.revision_id,m.curve_code,m.contract_id FROM closes c
+        JOIN market_data.curve_members m ON m.catalog_id=c.catalog_id
+        JOIN market_data.contracts t ON(t.catalog_id,t.revision_id,t.id)=(m.catalog_id,m.revision_id,m.contract_id) AND t.expiry_at>c.at)
+      SELECT DISTINCT v.session_code,v.business_date,v.curve_code FROM live v WHERE
+        EXISTS(SELECT 1 FROM listed l WHERE(l.definition_revision_id,l.curve_code)=(v.revision_id,v.curve_code))
+        AND NOT EXISTS(SELECT 1 FROM listed l WHERE(l.close_id,l.definition_revision_id,l.curve_code)=(v.id,v.revision_id,v.curve_code))
+        OR EXISTS(SELECT 1 FROM listed l WHERE(l.business_date,l.definition_revision_id,l.curve_code,l.contract_id)=(v.business_date,v.revision_id,v.curve_code,v.contract_id))
+        AND NOT EXISTS(SELECT 1 FROM listed l WHERE(l.close_id,l.definition_revision_id,l.curve_code,l.contract_id)=(v.id,v.revision_id,v.curve_code,v.contract_id));""")
+    assert not omitted, f"Regional closes omit live prices: {omitted}"
+
+
+def startup_checks(url: str, query: Callable[[str], str]) -> None:
+    """Check what the interactive regional preview offers when it opens, and the closes that it recorded."""
     client=PreviewClient(url);client.bootstrap()
     client.call('profile',{'profile':'viewer'})
     assert client.call('close-sessions/choice')['session']=='nyc_close'
@@ -33,7 +79,13 @@ def startup_checks(url):
     assert {'gas_delivery','forward_delivery'} <= {v['definition']['code'] for v in library if v['state']=='published'}
     sessions={session['code'] for session in client.call('close-sessions/catalog')['sessions']}
     assert {'nyc_close','uk_close'} <= sessions,sessions
-    print('PASS interactive regional startup: compiled dates, current authoring contexts, four currencies and two selected regional close conventions',flush=True)
+    assert "demo_close_1600" not in sessions, sessions
+    regional_closes(client)
+    complete_closes(query)
+    print(
+        "PASS interactive regional startup: compiled dates, current authoring contexts, four currencies and five complete closes of each regional close convention",
+        flush=True,
+    )
 
 
 def prepare(query, manifest):
@@ -149,17 +201,8 @@ def run_checks(url, manifest, regional, query, run_worker):
     assert codes == {'usd', 'gbp', 'eur', 'cad'}, f'Regional seed currency directory is incomplete: {sorted(codes)}'
     assert currencies['referenceRevision']['revisionId']==regional['referenceRevisionId']
     assert client.call('close-sessions/choice')['session']=='nyc_close'
-    expected_days=['2020-07-15','2020-12-15','2020-12-16','2020-12-17','2020-12-18']
-    frames={}
-    for session,zone,winter,summer in [('nyc_close','America/New_York','21:00','20:00'),('uk_close','Europe/London','16:30','15:30')]:
-        available=client.call('market/dates',dict(curve=None,timeZone=zone,session=session))
-        assert [d['date'] for d in available['dates']]==expected_days,available
-        assert not available['unavailable'],available
-        for day in available['dates']:
-            assert len(day['frames'])==1,day
-            selected=day['frames'][0];frames[session,day['date']]=selected
-            expected=day['date']+'T'+(summer if day['date']=='2020-07-15' else winter)+':00+00:00'
-            assert datetime.fromisoformat(selected['at'])==datetime.fromisoformat(expected),selected
+    frames = regional_closes(client)
+    complete_closes(query)
     print('PASS regional seed: NYC16:00 and UK16:30 native closes on five weekdays, including both DST offsets',flush=True)
     navigation=client.call('workspace/navigation')
     rates={c['code'] for c in navigation['curves'] if c['marketType']=='rates'}

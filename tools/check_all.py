@@ -481,7 +481,7 @@ def run_checks(
           [sys.executable, 'tools/check_postgresql_upgrade.py'], suite='recovery')
     check('independent settlement specification', [sys.executable, '-m', 'unittest', 'discover', '-s', 'specs/settlement', '-v'])
     check('standalone dependencies', [sys.executable, 'tools/check_standalone.py'])
-    if group in ('all','reference','trading'):
+    if group in ('all','reference','trading','ppa'):
         regional_group='reference' if group=='all' else group
         check('locked regional seed restore',[str(dotnet),'restore','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--locked-mode'],suite=regional_group,prepares=True)
         check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group,prepares=True)
@@ -1228,8 +1228,24 @@ def run_checks(
     preview_check('isolated jobs and infrastructure browser', [*preview, '--jobs-check', '--historical-pool-check', '--browser-check', '--browser', str(browser)])
     preview_check('additive reference demo and exact-version discounting',[*preview,'--reference-demo-check'], suite='reference')
     preview_check('regional closes and independent currency pricing seed',[*preview,'--regional-seed-check'],suite='reference')
-    check('interactive regional and date seed startup',[sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),
-        '--dotnet',str(dotnet),'--no-build','--regional-seed-startup-check'],suite='trading')
+    regional_startup = [
+        sys.executable,
+        "tools/run_preview.py",
+        "--pg-bin",
+        str(pg_bin),
+        "--dotnet",
+        str(dotnet),
+        "--no-build",
+        "--regional-seed-startup-check",
+    ]
+    check(
+        "interactive regional and date seed startup", regional_startup, suite="trading"
+    )
+    check(
+        "interactive regional seed startup with PPA examples",
+        [*regional_startup, "--with-ppa"],
+        suite="ppa",
+    )
     preview_check('isolated reference metadata editor',[*preview,'--reference-check','--browser-check','--browser',str(browser)], suite='reference')
     check(
         "risk worker transactional polling and cutover recovery",

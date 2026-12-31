@@ -514,6 +514,32 @@ class UpgradeReconcileTests(unittest.TestCase):
             self.assertEqual(ref2, "v0.1.0")
             self.assertEqual(kind2, "semver-release")
 
+    def test_seeding_imports_the_previous_release_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            previous = Path(raw)
+            (previous / "tools").mkdir()
+            for module in ("preview_fixture", "factor_history_fixture"):
+                (previous / "tools" / f"{module}.py").write_text(
+                    "raise SystemExit('previous ' + __name__)\n", encoding="utf-8"
+                )
+            for phase, first in (
+                ("db", "factor_history_fixture"),
+                ("trades", "preview_fixture"),
+            ):
+                command = [sys.executable, str(Path(harness.__file__).resolve())]
+                command += ["--seed-phase", phase, "--prev-root", raw]
+                command += ["--cluster-dir", raw, "--pg-port", "1", "--psql", "psql"]
+                result = subprocess.run(
+                    command,
+                    cwd=previous,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=60,
+                )
+                with self.subTest(phase=phase):
+                    self.assertEqual(result.stderr.strip(), "previous " + first)
+
     def test_upgrade_workflow_runs_nightly_and_on_rc_never_on_prs(self) -> None:
         workflow = (
             ROOT / ".github" / "workflows" / "upgrade-reconciliation.yml"

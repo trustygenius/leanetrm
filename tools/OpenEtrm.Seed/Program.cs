@@ -57,18 +57,24 @@ if(args[0]=="--apply")
         (object?)plan.Catalogue.ExpectedHead??DBNull.Value,JsonSerializer.Serialize(plan.Catalogue.Definition,json)));
     foreach(var session in plan.Sessions)
     {
-        var draft=new CloseSessionDraft(session.Code,session.Name,session.Calendar,session.Cutoff,session.Curves,session.EffectiveFrom,session.EffectiveTo);
-        var saved=await As(plan.Actors.Author,"WriteMarketDefinitions",(c,ct)=>CloseSessions.Save(c,database,new(session.SaveId,draft),ct));
-        var version=saved.GetProperty("version").GetInt32();
-        // An exact retry retains the first draft precondition even after Save
-        // returns the now-published generation. Native command replay owns it.
-        await As(plan.Actors.Publisher,"SealMarketDefinitions",(c,ct)=>CloseSessions.Publish(c,plan.CatalogId,new(session.PublishId,session.Code,version,1),ct));
+        foreach(var planned in session.Versions)
+        {
+            var draft=new CloseSessionDraft(session.Code,session.Name,session.Calendar,session.Cutoff,planned.Curves,planned.EffectiveFrom,planned.EffectiveTo);
+            var saved=await As(plan.Actors.Author,"WriteMarketDefinitions",(c,ct)=>CloseSessions.Save(c,database,new(planned.SaveId,draft),ct));
+            var version=saved.GetProperty("version").GetInt32();
+            // An exact retry retains the first draft precondition even after Save
+            // returns the now-published generation. Native command replay owns it.
+            await As(plan.Actors.Publisher,"SealMarketDefinitions",(c,ct)=>CloseSessions.Publish(c,plan.CatalogId,new(planned.PublishId,session.Code,version,1),ct));
+            // A listing names the latest version when it is first recorded. Listing the session before its later versions
+            // keeps the command of a load that knew only the first.
+            if(planned==session.Versions[0])
+                await As(plan.Actors.Publisher,"SealMarketDefinitions",(c,ct)=>CloseSessions.PublishListing(c,plan.CatalogId,
+                    new(session.ListingId,session.Code,version,session.ListingExpectedVersion,session.Name,true),ct));
+        }
         foreach(var grant in session.Grants)
             await As(plan.Actors.Administrator,"ManageAccess",(c,ct)=>CloseSessions.Grant(c,plan.CatalogId,
                 new(grant.RequestId,grant.PrincipalId,session.Code,DateTimeOffset.Parse("2020-01-01T00:00:00Z",CultureInfo.InvariantCulture),
                     DateTimeOffset.Parse("9999-01-01T00:00:00Z",CultureInfo.InvariantCulture)),ct),Admission.Administration);
-        await As(plan.Actors.Publisher,"SealMarketDefinitions",(c,ct)=>CloseSessions.PublishListing(c,plan.CatalogId,
-            new(session.ListingId,session.Code,version,session.ListingExpectedVersion,session.Name,true),ct));
         foreach(var selected in session.Frames)
         {
             var at=await Instant(session,selected.Day);
@@ -153,8 +159,9 @@ record HostedPlan(string ConfigurationFile,string SessionDigestFile,Guid Install
 record Actors(string Author,string Publisher,string Administrator,string Trader);
 record GrantPlan(Guid RequestId,Guid PrincipalId);
 record FramePlan(DateOnly Day,Guid FrameId,Guid RequestId,ImmutableArray<MarketSourceInputs> Parts);
-record SessionPlan(string Code,string Name,string Calendar,string TimeZone,string Cutoff,DateOnly EffectiveFrom,DateOnly EffectiveTo,
-    ImmutableArray<string> Curves,Guid SaveId,Guid PublishId,Guid ListingId,int ListingExpectedVersion,ImmutableArray<GrantPlan> Grants,ImmutableArray<FramePlan> Frames);
+record SessionVersionPlan(DateOnly EffectiveFrom,DateOnly EffectiveTo,ImmutableArray<string> Curves,Guid SaveId,Guid PublishId);
+record SessionPlan(string Code,string Name,string Calendar,string TimeZone,string Cutoff,
+    ImmutableArray<SessionVersionPlan> Versions,Guid ListingId,int ListingExpectedVersion,ImmutableArray<GrantPlan> Grants,ImmutableArray<FramePlan> Frames);
 record RetiredPlan(Guid RequestId,string Code,int SessionVersion,int ExpectedVersion,string Name);
 record BookPlan(Guid Id,Guid PortfolioId,string Name);
 record SeedPlan(string Version,Guid CatalogId,CatalogueSource Primary,CatalogueSource Regional,Actors Actors,HostedPlan? Hosted,

@@ -1608,6 +1608,18 @@ def main():
                 from delivery_price_seed import seed as seed_delivery_prices
                 seed_delivery_prices(query,manifest)
                 print('Collected seven synthetic days of hourly and quarter-hour delivery prices, including the 2026-11-01 fall-back day.',flush=True)
+        # The regional seed retires the session these trades are booked at from discovery, so they are booked first.
+        if args.with_ppa:
+            from seed_preview_ppa import seed_ppa
+
+            seed_ppa(url, manifest)
+            from seed_demo_instruments import owned_client, seed_ppas
+
+            seed_ppas(owned_client(url, run_id, temporary), manifest)
+            print(
+                "Loaded five synthetic physical, virtual and generation-linked PPA trades in the mixed book.",
+                flush=True,
+            )
         if args.with_regional_seed:
             from regional_seed import plan as regional_plan
             from preview_fixture import trade_booking
@@ -1645,12 +1657,6 @@ def main():
             from seed_exchange_positions import seed_positions as seed_exchange
             seed_exchange(url,run_id,temporary)
             print('Loaded thirteen source-listed monthly futures examples with original synthetic execution prices.',flush=True)
-        if args.with_ppa:
-            from seed_preview_ppa import seed_ppa
-            seed_ppa(url,manifest)
-            from seed_demo_instruments import owned_client,seed_ppas
-            seed_ppas(owned_client(url,run_id,temporary),manifest)
-            print('Loaded five synthetic physical, virtual and generation-linked PPA trades in the mixed book.',flush=True)
         schedulers_ready=[]
         if scheduler_enabled:
             from scheduler_fixture import DEMO_POLICIES,environment as scheduler_environment,provision as provision_scheduler,seed_policies,start as start_scheduler,watch as watch_scheduler
@@ -1664,7 +1670,7 @@ def main():
                 scheduler_env=scheduler_environment(env,temporary,logins,manifest_file,application=f'preview-{example}-scheduler')
                 scheduler_log=temporary/f'{example}-scheduler.log'
                 schedulers_ready.append((example,scheduler_env,scheduler_log))
-        if args.example=='standard' and not args.check and not args.regional_seed_startup_check:
+        if args.example == "standard" and not args.check:
             # D506: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
             # Finish all startup reads/writes before activating background EOD workers.
             seeded=seed_demo_curve_shocks(url,manifest)
@@ -1681,7 +1687,8 @@ def main():
         print('Private synthetic database. Ctrl+C stops the app and removes its owned database.',flush=True)
         if args.regional_seed_startup_check:
             from check_regional_seed import startup_checks
-            startup_checks(url)
+
+            startup_checks(url, query)
             return
         if args.check:
             if args.curve_risk_upgrade_check:
