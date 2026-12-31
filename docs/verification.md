@@ -33,7 +33,10 @@ The other groups and browser suites of `tools/check_all.py` were not run on this
 - **Changed tests:** the crude expiry check pauses inside the permission check. It now
   pauses before the recorded answer is read, or it would never have run. The count of
   calendar terms read for one swap now covers every multi-month swap instead of one, and
-  expects one read for a swap whose two sides are the same side.
+  expects one read for a swap whose two sides are the same side. The checks of access
+  that ends while a command waits (`Contexts.expiring`) ended a role grant by a write with
+  the triggers skipped, which a request that keeps the end from its admission does not
+  see. The grant now ends by the clock, from just before the request is admitted.
 
 ## A power location has a day-ahead and a real-time price (D655, `claude/elegant-gates-rjnjea` branch)
 
