@@ -68,7 +68,7 @@ Physical Side location + delivery product
 The physical Side retains location, delivery product and quantity terms, and may
 name its market, day-ahead or real-time. A location has at most one curve for each
 market ([D655](decisions.md#d655--a-power-location-has-a-day-ahead-and-a-real-time-price),
-migration 0584; built, not merged). See
+migration 0584). See
 [Day-ahead and real-time prices at one location](#day-ahead-and-real-time-prices-at-one-location).
 The location curve owns
 its physical settlement publication, index, captured-source binding and

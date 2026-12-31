@@ -603,7 +603,7 @@ PR #685) lets a workspace require that a second person approves
 a change to a booked trade, with migrations 0581 to 0583. Open after it: approval of new
 bookings, and telling the approver that a change waits.
 [D655](decisions.md#d655--a-power-location-has-a-day-ahead-and-a-real-time-price)
-(branch `claude/elegant-gates-rjnjea`, not merged) gives a power location a day-ahead
+(merged in PR #687) gives a power location a day-ahead
 and a real-time curve and lets a contract name the one it settles on, with migration
 0584. Open after it: one contract on the difference between the two, and moving a
 location to another curve.
@@ -4569,8 +4569,7 @@ live mark until a stated number of minutes has passed, and the one-day delivery
 settlement can settle named collected intervals of a day that is not yet
 complete (D639). The captured-price product inspection reports the mean of
 daily averages as well as the pooled-hour mean (D640). A location can have a
-day-ahead and a real-time curve, and a delivery names the one it settles on (D655,
-built, not merged).
+day-ahead and a real-time curve, and a delivery names the one it settles on (D655).
 
 See [supported behavior and limits](power-curve-composition.md) and
 [the booked numerical examples](power-booked-roll.md). Monthly shaping,
