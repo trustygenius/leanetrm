@@ -194,11 +194,15 @@ public sealed partial class SwapStore
         var resolved=ResolveAny(data,body,instrument,first,second);
         return(RetainedSideSchedules.Attach(resolved.Instrument,await (schedules??new RetainedScheduleStore(database)).Load(connection,instrument,frame.ContextId,frame.ContextId is null?null:frame.At,ct)),resolved.Quantity);
     }
+    // The retained read ResolveRetained makes of an instrument under a frame.
+    private static (Guid Instrument,Guid? Context,DateTimeOffset? AsOf) RetainedRead(Guid instrument,InputFrame frame)=>
+        (instrument,frame.ContextId,frame.ContextId is null?null:frame.At);
     private async Task<SwapWriteRequest> RetainedTerms(NpgsqlConnection connection,InputFrame frame,SwapWriteRequest body,
         Guid instrument,CancellationToken ct,RetainedScheduleStore? schedules=null)
     {
-        var programs=await (schedules??new RetainedScheduleStore(database)).LoadPrograms(connection,instrument,frame.ContextId,frame.ContextId is null?null:frame.At,ct);
-        return SideCalendarPolicies.Retain(body,slot=>programs.Single(p=>p.Slot==slot).Identity.EconomicIdentity);
+        schedules??=new RetainedScheduleStore(database);
+        var programs=await schedules.LoadPrograms(connection,instrument,frame.ContextId,frame.ContextId is null?null:frame.At,ct);
+        return SideCalendarPolicies.Retain(body,slot=>programs.Single(p=>p.Slot==slot).Identity.EconomicIdentity,schedules.CalendarPolicies);
     }
     private async Task<(PreviewData Data,InputFrame Frame)> ScheduledMarket(NpgsqlConnection connection,PreviewData data,InputFrame frame,Guid revision,CancellationToken ct)
     {
@@ -246,7 +250,8 @@ public sealed partial class SwapStore
     }
     private static string LockedReason(SwapLockedPeriod period)=>
         $"{Month(period.DeliveryFrom)} {period.Reason switch {"settled"=>"is settled","delivered"=>"has been delivered","in_progress"=>"is in progress",_=>"has started fixing"}}";
-    private static string Authored(object value)=>JsonSerializer.Serialize(value,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    private static string Authored(object value)=>JsonSerializer.Serialize(value,JsonSerializerOptions.Web);
+    private static readonly JsonSerializerOptions ScheduledJson=new(JsonSerializerDefaults.Web){Converters={new ExactDecimalJsonConverter()}};
     private static string Month(string? deliveryFrom)=>Date(deliveryFrom).ToString("MMMM yyyy",CultureInfo.InvariantCulture);
     // The contracts the running amendment rule covers (D441): index-settled sides in period, daily-rate or contract-total quantities.
     internal static bool RunningAmendmentCovers(SwapScheduledInput terms)=>terms.Factor is null&&new[]{terms.First,terms.Second}.All(side=>side.Power is null&&
@@ -398,9 +403,8 @@ public sealed partial class SwapStore
     }
     private async Task<JsonElement> WriteScheduled(NpgsqlConnection connection,SwapWriteRequest body,object compiled,string quantity,DateTimeOffset at,Guid[] pins,CancellationToken ct)
     {
-        var json=new JsonSerializerOptions(JsonSerializerDefaults.Web){Converters={new ExactDecimalJsonConverter()}};
         await using var command=ScheduleStore.Command(connection,"SELECT security.save_scheduled_swap($1,$2::jsonb,$3::jsonb,$4::numeric,$5,$6::jsonb,$7::uuid[])::text",manifest.CatalogId,
-            JsonSerializer.Serialize(body,json),JsonSerializer.Serialize(compiled,json),quantity,at,
+            JsonSerializer.Serialize(body,ScheduledJson),JsonSerializer.Serialize(compiled,ScheduledJson),quantity,at,
             TradeParties.Submitted(body.LegalEntityId,body.LegalEntityRevision,body.CounterpartyId,body.CounterpartyRevision),pins);
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
@@ -447,11 +451,10 @@ public sealed partial class SwapStore
     }
     private static SwapWriteRequest ScheduledTerms(JsonElement row,Guid snapshot)
     {
-        var json=new JsonSerializerOptions(JsonSerializerDefaults.Web){Converters={new ExactDecimalJsonConverter()}};
-        var original=row.GetProperty("request").GetProperty("body").Deserialize<SwapWriteRequest>(json)!;
+        var original=row.GetProperty("request").GetProperty("body").Deserialize<SwapWriteRequest>(ScheduledJson)!;
         var retained=row.GetProperty("scheduled_data");
         if(retained.ValueKind!=JsonValueKind.Object)throw Error("swap_definition","The exact scheduled contract is unavailable under the selected context and current authority.");
-        var input=retained.GetProperty("terms").Deserialize<SwapScheduledInput>(json)??throw Error("scheduled_swap_input","The exact scheduled terms are unavailable.");
+        var input=retained.GetProperty("terms").Deserialize<SwapScheduledInput>(ScheduledJson)??throw Error("scheduled_swap_input","The exact scheduled terms are unavailable.");
         input=input with{Retained=retained.GetProperty("bindings").EnumerateArray().Select((side,slot)=>new RetainedScheduledSide(side.Id("id"),
             side.GetProperty("periods").EnumerateArray().Select(p=>new ExactRatio(BigInteger.Parse(p.Text("n"),CultureInfo.InvariantCulture),BigInteger.Parse(p.Text("d"),CultureInfo.InvariantCulture))).ToImmutableArray(),
             slot==0?ExactRatio.One:new ExactRatio(BigInteger.Parse(row.Text("second_quantity_numerator"),CultureInfo.InvariantCulture),BigInteger.Parse(row.Text("second_quantity_denominator"),CultureInfo.InvariantCulture)),side.GetProperty("periods").EnumerateArray().ToImmutableArray())).ToImmutableArray()};

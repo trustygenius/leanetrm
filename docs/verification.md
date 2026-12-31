@@ -1,3 +1,40 @@
+## Large books of swaps and a request's permissions (D656 and D657, `claude/elegant-gates-rjnjea` branch)
+
+Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on `master` at
+`a0608e35`, on Linux against disposable PostgreSQL 19 clusters and synthetic data only.
+The measured times are in the [large-book benchmark](large-book-benchmark.md).
+
+| Check | Result |
+| --- | --- |
+| `tools/check_request_permissions.py` | Passed. Each kind of request holds exactly what its grants give, 500 repeated checks look up no grant, and access that ends, starts, is revoked or is disabled takes effect at once. |
+| `tools/run_preview.py --check` | Passed, 1,723 checks. |
+| `tools/check_large_swap_books.py`, run by `tools/run_preview.py --large-swap-books-check` | Passed. 21 reads agree with the functions they replace in 18 cases, and five reads that wait for a table do not answer from a permission or a worker's claim that ended meanwhile. |
+| `tools/run_preview.py --demo-instruments-check` | Passed, 148 checks. 66 swaps, read 64 at a time, give the same page, stream and refusals as each swap read alone. |
+| `--factor-swap-check`, `--scheduled-swap-check`, `--ppa-bookings-check`, `--physical-crude-check`, `--swap-risk-holdings-check` | Each passed. |
+| Deliberate faults in the two migrations | All five in 0585 are caught. In 0586, every fault that changes an answer in the synthetic data is caught. The rest leave a second rule that gives the same answer, or need a schedule larger than any swap here has. |
+| Upgrade of a populated 0584 database with booked, amended and settled swaps | 167 answers for seven profiles, 64 of them refusals, are the same before and after, from the 0584 API and from this one, apart from identifiers that also differ between two runs of the 0584 API, the build's fingerprint and one first-run work counter. |
+| `tools/check_all.py --group repository`, `managed`, `database` and `settlement` | Each passed. The settlement group ran the scheduled swap screens with Chromium. |
+| `check_booked_side_programs.py`, `check_swap_observation_reads.py`, `check_portfolio_risk_authority.py`, `check_retained_swap_schedule_reads.py` | Each passed. |
+
+The other groups and browser suites of `tools/check_all.py` were not run on this machine.
+
+- **Found by the first two independent adversarial reviews:** a permission that ended
+  while a set read waited for a table was still honoured; a set with several unreadable
+  swaps could name a later one's refusal; a swap that could not be read held back the good
+  rows before it; and the benchmark counted a wrong answer as a refusal. All were fixed.
+- **Found by the review of those fixes:** the calendar terms of a set could still be
+  answered from a permission, or a risk worker's claim, that ended while a nested function
+  waited. The read now asks again once it has its rows, and the new wait cases fail
+  without that.
+- **Found while testing:** in 0584 an unreadable swap ended a streamed list with a general
+  error that named no reason. It now ends with that swap's own reason.
+- **Found by the benchmark:** saving a swap looked its new side up again for every side in
+  the workspace, so booking slowed as the book grew.
+- **Changed tests:** the crude expiry check pauses inside the permission check. It now
+  pauses before the recorded answer is read, or it would never have run. The count of
+  calendar terms read for one swap now covers every multi-month swap instead of one, and
+  expects one read for a swap whose two sides are the same side.
+
 ## A power location has a day-ahead and a real-time price (D655, `claude/elegant-gates-rjnjea` branch)
 
 Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on

@@ -21,6 +21,7 @@ internal sealed partial class RetainedScheduleStore
     internal async Task<ImmutableArray<RetainedSideProgram>> LoadPrograms(NpgsqlConnection connection,Guid instrument,
         Guid? context,DateTimeOffset? asOf,CancellationToken cancellation,bool recoverMissing=false)
     {
+        if(together?.Holding(connection,instrument,context,asOf) is {} batch)return batch.Programs(instrument);
         var result=ImmutableArray.CreateBuilder<RetainedSideProgram>();
         await using var query=ScheduleStore.Command(connection,
             "SELECT * FROM security.read_instrument_side_programs($1,$2,$3,$4)",Catalog,instrument,
@@ -63,7 +64,7 @@ internal sealed partial class RetainedScheduleStore
     {
         if(instruments.Count==0)return;
         await using var authority=ScheduleStore.Command(connection,
-            "SELECT (SELECT count(*) FROM security.read_instrument_side_schedule_headers($1,u.id,$3,$4)) FROM unnest($2::uuid[]) WITH ORDINALITY u(id,n) ORDER BY u.n",
+            "SELECT members FROM security.require_instruments_side_schedules($1,$2,$3,$4) ORDER BY ordinal",
             Catalog,instruments.Select(item=>item.Instrument).ToArray(),(object?)context??DBNull.Value,(object?)asOf??DBNull.Value);
         var counts=new List<long>(instruments.Count);
         await using(var reader=await authority.ExecuteReaderAsync(cancellation))

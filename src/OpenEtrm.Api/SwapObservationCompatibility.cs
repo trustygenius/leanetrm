@@ -53,14 +53,18 @@ public static class SwapObservationCompatibility
         var references=References(data,curve);
         if(references.Index!=settlement.CurveTargetIndex)
             throw Error("swap_definition","The settlement selection must retain the projection curve's exact target.");
-        var index=settlement.SelectedIndex;var quote=references.Quote;
-        var periods = data.Definitions["index_fixing_observations"].Where(row => row.Text("index_code") == index.Code)
-            .ToLookup(row => (DateWorkspace.Date(row.Text("observation_from")), DateWorkspace.Date(row.Text("observation_to"))));
+        return data.ObservationDefinitions.Samplings(curve.Text("code"),settlement,()=>Samplings(data,curve,settlement,references.Quote));
+    }
+
+    private static ImmutableArray<SwapObservationMode> Samplings(PreviewData data,JsonElement curve,PriceSettlementSelection settlement,QuoteSpecification quote)
+    {
+        var index=settlement.SelectedIndex;
+        IEnumerable<JsonElement> Published((DateOnly From,DateOnly To) period)=>data.ObservationDefinitions.Fixings(index.Code,period.From,period.To);
         var projections = CurveContracts(data, curve).GroupBy(contract => (contract.DeliveryFrom, contract.DeliveryTo))
-            .Where(group => group.Count() == 1 && periods[group.Key].Count() == 1)
+            .Where(group => group.Count() == 1 && Published(group.Key).Count() == 1)
             .Select(group => group.Single()).Where(contract =>
             {
-                var row = periods[(contract.DeliveryFrom, contract.DeliveryTo)].Single();
+                var row = Published((contract.DeliveryFrom, contract.DeliveryTo)).Single();
                 return row.Id("reference_catalog_id") == index.Revision.CatalogId && row.Id("reference_revision_id") == index.Revision.RevisionId &&
                     row.Text("quote_code") == quote.Key.Code && row.Text("implementation") == IndexFixing.SupportedImplementation;
             }).Select(contract => new SwapProjection(new(new(data.DefinitionRevision, curve.Text("code")), contract.Key), contract)).ToImmutableArray();
@@ -162,13 +166,8 @@ public static class SwapObservationCompatibility
         return (index, quotes[0]);
     }
 
-    private static ImmutableArray<MarketContract> CurveContracts(PreviewData data, JsonElement curve)
-    {
-        var members = data.Definitions["curve_members"].Where(row => row.Text("curve_code") == curve.Text("code"))
-            .Select(row => row.Id("contract_id")).ToHashSet();
-        return [.. data.Contracts.Where(contract => members.Contains(contract.Key.Id) && contract.Kind == ContractKind.Forward)
-            .OrderBy(contract => contract.DeliveryFrom).ThenBy(contract => contract.DeliveryTo)];
-    }
+    private static ImmutableArray<MarketContract> CurveContracts(PreviewData data, JsonElement curve) =>
+        data.ObservationDefinitions.Forwards(curve.Text("code"));
 
     private static MarketDataException Error(string code, string message) => new(code, message);
 }

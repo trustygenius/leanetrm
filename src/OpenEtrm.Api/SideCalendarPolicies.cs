@@ -109,27 +109,37 @@ internal static class SideCalendarPolicies
     }
     // Call only with an identity supplied by a verified, authorized retained
     // program/publication. Reconstruction never selects another publication proof.
-    internal static SideCalendarPolicyInput FromRetained(string economicIdentity,SideCalendarPolicyInput? authored=null)
+    internal static SideCalendarPolicyInput FromRetained(string economicIdentity,SideCalendarPolicyInput? authored=null,RetainedCalendarPolicies? policies=null)=>
+        FromRetained((policies??new()).Read(economicIdentity),authored);
+    private static SideCalendarPolicyInput FromRetained(SideCalendarPolicy retained,SideCalendarPolicyInput? authored)
     {
-        var retained=RetainedSideCalendarPolicy.Read(economicIdentity);
         if(new[]{retained.Delivery,retained.Observation,retained.Payment}.Any(binding=>binding.Applicable&&binding.Calendar?.Publication is null))
             throw new MarketDataException("side_calendar_policy","The retained program requires the captured native calendar publication evidence.");
         if(authored is not null)RequireInput(authored,retained);
         CalendarBindingInput Input(CalendarBinding binding)=>new(binding.Applicable,binding.Calendar?.Key);
         return new(SideCalendarPolicy.Implementation,Input(retained.Delivery),Input(retained.Observation),Input(retained.Payment)){Retained=retained};
     }
-    internal static SwapWriteRequest Retain(SwapWriteRequest input,Func<int,string> identity)
+    internal static SwapWriteRequest Retain(SwapWriteRequest input,Func<int,string> identity,RetainedCalendarPolicies? policies=null)
     {
+        var read=policies??new();
+        return Retain(input,slot=>read.Read(identity(slot)),identity);
+    }
+    // A retained instrument's sides already hold the policies their identities state.
+    internal static SwapWriteRequest Retain(SwapWriteRequest input,SidedInstrument retained)=>
+        Retain(input,slot=>retained.Sides[slot].Side.CalendarPolicy,slot=>retained.Sides[slot].Side.EconomicIdentity.Canonical);
+    private static SwapWriteRequest Retain(SwapWriteRequest input,Func<int,SideCalendarPolicy> policy,Func<int,string> identity)
+    {
+        SideCalendarPolicyInput Policy(int slot,SideCalendarPolicyInput? authored)=>FromRetained(policy(slot),authored);
         if(input.Scheduled is {} scheduled)return input with{Scheduled=scheduled with
         {
-            First=scheduled.First with{CalendarPolicy=FromRetained(identity(0),scheduled.First.CalendarPolicy),RetainedPowerQuantity=ScheduledPowerParameters.FromRetained(identity(0))},
-            Second=scheduled.Second with{CalendarPolicy=FromRetained(identity(1),scheduled.Second.CalendarPolicy),RetainedPowerQuantity=ScheduledPowerParameters.FromRetained(identity(1))}
+            First=scheduled.First with{CalendarPolicy=Policy(0,scheduled.First.CalendarPolicy),RetainedPowerQuantity=ScheduledPowerParameters.FromRetained(identity(0))},
+            Second=scheduled.Second with{CalendarPolicy=Policy(1,scheduled.Second.CalendarPolicy),RetainedPowerQuantity=ScheduledPowerParameters.FromRetained(identity(1))}
         }};
         return input with
         {
-            Fixed=input.Fixed is {} fixedSide?fixedSide with{CalendarPolicy=FromRetained(identity(0),fixedSide.CalendarPolicy)}:null,
-            FirstFloating=input.FirstFloating is {} first?first with{CalendarPolicy=FromRetained(identity(0),first.CalendarPolicy)}:null,
-            Floating=input.Floating is {} second?second with{CalendarPolicy=FromRetained(identity(1),second.CalendarPolicy)}:null
+            Fixed=input.Fixed is {} fixedSide?fixedSide with{CalendarPolicy=Policy(0,fixedSide.CalendarPolicy)}:null,
+            FirstFloating=input.FirstFloating is {} first?first with{CalendarPolicy=Policy(0,first.CalendarPolicy)}:null,
+            Floating=input.Floating is {} second?second with{CalendarPolicy=Policy(1,second.CalendarPolicy)}:null
         };
     }
 

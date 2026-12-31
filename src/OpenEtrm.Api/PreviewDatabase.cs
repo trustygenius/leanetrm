@@ -1086,6 +1086,7 @@ public sealed class PreviewData
     public ImmutableArray<QuoteSpecification> Quotes { get; }
     public ImmutableArray<FuturesSeriesSpecification> FuturesSeries { get; }
     public ImmutableArray<FuturesOptionSeriesSpecification> FuturesOptionSeries { get; }
+    internal ObservationDefinitions ObservationDefinitions { get; }
     private readonly DefinitionRevision revision;
     public DefinitionRevision DefinitionRevision => revision;
     private readonly ReferenceRevision reference;
@@ -1102,7 +1103,7 @@ public sealed class PreviewData
         revision=metadata.revision;reference=metadata.reference;
         referenceRows=metadata.referenceRows;definitionRows=metadata.definitionRows;contractDefinitions=metadata.contractDefinitions;
         contractRows=metadata.contractRows;quoteRows=metadata.quoteRows;curveMembers=metadata.curveMembers;
-        quotedSeriesRows=metadata.quotedSeriesRows;
+        quotedSeriesRows=metadata.quotedSeriesRows;ObservationDefinitions=metadata.ObservationDefinitions;
         Observations=observations;observationRows=observations.ToLookup(row=>row.Id("id"));
         observationSeriesRows=observations.ToLookup(row=>row.Id("series_id"));
         correctionRows=observations.ToLookup(row=>row.OptionalId("corrects_id"));
@@ -1146,7 +1147,7 @@ public sealed class PreviewData
             int.Parse(i.Text("hour_beginning"),System.Globalization.CultureInfo.InvariantCulture),
             int.Parse(i.Text("minute"),System.Globalization.CultureInfo.InvariantCulture),int.Parse(i.Text("occurrence"),System.Globalization.CultureInfo.InvariantCulture)));
         var contracts=Contracts=definitions["contracts"].Select(c => ListedContract(c,intervals.GetValueOrDefault(c.Id("id")))).ToImmutableArray();
-        contractRows=contracts.ToLookup(c=>c.Key.Id);
+        contractRows=contracts.ToLookup(c=>c.Key.Id);ObservationDefinitions=new(Definitions,contracts);
         CurveModel BuildModel()
         {
             var mappings=definitions["constituent_mappings"].ToLookup(row=>(row.Text("curve_code"),row.Text("slot")));

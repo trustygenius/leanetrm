@@ -4,6 +4,7 @@ from synthetic_side_calendars import all_dates_policy
 from assistant_context import migration_body
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 import subprocess
 from copy import deepcopy
@@ -154,20 +155,44 @@ def selected_view_authority(query,read,role):
     print(f'PASS selected scheduled terms preserve current view and all five column permissions for {role}',flush=True)
 
 
-def selected_term_work(query,manifest,as_of):
-    catalog,tenant,workspace=(manifest[k]for k in('catalogId','tenantId','workspaceId'))
-    selected=json.loads(query(f"SELECT jsonb_build_object('trade',r.trade_id,'revision',r.revision,'instrument',r.instrument_id) FROM trading.swap_trade_revisions r JOIN trading.swap_instruments i ON(i.catalog_id,i.instrument_id)=(r.catalog_id,r.instrument_id) WHERE r.catalog_id='{catalog}' AND i.scheduled_first_id IS NOT NULL ORDER BY r.trade_id,r.revision LIMIT 1;"))
-    for revision,expected_calls in ((selected['revision'],2),(2147483647,0)):
-        token=query("SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
-            f"'https://preview.invalid','trader','human_interactive','{tenant}','{workspace}',NULL,'preview_runtime',60);")
-        result=query(rf"""SET track_functions='all';SET SESSION AUTHORIZATION preview_runtime;BEGIN;
+def selected_term_work(
+    query: Callable[[str], str], manifest: dict, as_of: str
+) -> None:
+    """Read each scheduled revision's terms alone, and count the Sides whose calendars that renders."""
+    catalog, tenant, workspace = (
+        manifest[k] for k in ("catalogId", "tenantId", "workspaceId")
+    )
+    selected = json.loads(
+        query(
+            "SELECT jsonb_agg(jsonb_build_array(r.trade_id,r.instrument_id,r.revision,CASE WHEN i.scheduled_first_id=i.scheduled_second_id THEN 1 ELSE 2 END) "
+            "ORDER BY r.trade_id,r.revision) FROM trading.swap_trade_revisions r JOIN trading.swap_instruments i ON(i.catalog_id,i.instrument_id)=(r.catalog_id,r.instrument_id) "
+            f"WHERE r.catalog_id='{catalog}' AND r.effective_at<='{as_of}' AND i.scheduled_first_id IS NOT NULL;"
+        )
+    )
+    absent = [*selected[0][:2], 2147483647, 0]
+    for trade, instrument, revision, sides in [*selected, absent]:
+        token = query(
+            "SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
+            f"'https://preview.invalid','trader','human_interactive','{tenant}','{workspace}',NULL,'preview_runtime',60);"
+        )
+        result = query(
+            rf"""SET track_functions='all';SET SESSION AUTHORIZATION preview_runtime;BEGIN;
           SELECT security.use_context('{token}');
           SELECT security.resolve_operation_context('{catalog}','{as_of[:10]}',NULL) AS context \gset
           SELECT security.use_market_context('{catalog}',:'context');SELECT security.use_trading_context('{catalog}','{as_of}');
-          SELECT trading.scheduled_swap_terms('{catalog}','{selected['trade']}',{revision},'{selected['instrument']}') IS NOT NULL;
-          SELECT coalesce(sum(calls),0) FROM pg_stat_xact_user_functions WHERE schemaname='security' AND funcname='side_calendar_policy_document';ROLLBACK;""").splitlines()
-        assert result[-2]==('t' if expected_calls else 'f') and int(result[-1])==expected_calls,result[-2:]
-    print('PASS exact scheduled-term selection renders only its two Sides and does no calendar work for an absent revision',flush=True)
+          SELECT trading.scheduled_swap_terms('{catalog}','{trade}',{revision},'{instrument}') IS NOT NULL;
+          SELECT coalesce(sum(calls),0) FROM pg_stat_xact_user_functions WHERE schemaname='security' AND funcname='side_calendar_policy_document';ROLLBACK;"""
+        ).splitlines()
+        assert result[-2:] == ["t" if sides else "f", str(sides)], (
+            trade,
+            revision,
+            sides,
+            result[-2:],
+        )
+    print(
+        f"PASS {len(selected)} exact scheduled-term selections each render only their own Sides, once each, and an absent revision does no calendar work",
+        flush=True,
+    )
 
 
 def projection_parity(query,manifest,as_of,require_observations=True):

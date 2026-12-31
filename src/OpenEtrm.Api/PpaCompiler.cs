@@ -356,12 +356,12 @@ internal static class PpaCompiler
         const string utc="yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
         PreflightWork([(terms,first.ToString(utc,CultureInfo.InvariantCulture),last.ToString(utc,CultureInfo.InvariantCulture),"retained_full_term")]);
     }
-    internal static PpaTermsInput RetainCalendarPolicies(PpaTermsInput input,Func<SideSlot,string> identity)
+    internal static PpaTermsInput RetainCalendarPolicies(PpaTermsInput input,Func<SideSlot,string> identity,RetainedCalendarPolicies? policies=null)
     {
         var members=input.Memberships.Select(member=>
         {
             var captured=identity(new(Role(member.Role),member.Ordinal));
-            return member with{Side=member.Side with{CalendarPolicy=SideCalendarPolicies.FromRetained(captured,member.Side.CalendarPolicy)}};
+            return member with{Side=member.Side with{CalendarPolicy=SideCalendarPolicies.FromRetained(captured,member.Side.CalendarPolicy,policies)}};
         }).ToArray();
         var clocks=input.Memberships.Select(member=>
         {

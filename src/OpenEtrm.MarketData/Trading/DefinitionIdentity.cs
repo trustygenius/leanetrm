@@ -32,20 +32,28 @@ public sealed class EconomicDefinitionAttribute(string version) : Attribute
 public sealed record DefinitionIdentity(string Version, string Digest, string Canonical)
 {
     private static readonly ConcurrentDictionary<Type, (PropertyInfo Field, bool Optional)[]> Fields = new();
+    // A type's own contract: null for one that is encoded by its terms. Reading an attribute costs more than writing the value.
+    private static readonly ConcurrentDictionary<Type, EconomicDefinitionAttribute?> Contracts = new();
+    private static EconomicDefinitionAttribute? Contract(Type type) =>
+        Contracts.GetOrAdd(type, t => t.GetCustomAttribute<EconomicDefinitionAttribute>(false));
 
-    // These immutable point assignments and settlement selections are verified
-    // on every dated price row. Cache only their canonical contract, by instance.
+    // These immutable point assignments and settlement selections are verified on every dated price row, and one calendar
+    // policy belongs to every side that shares it. Cache only their canonical contract, by instance. A Side keeps its own.
     private static readonly ConditionalWeakTable<object,DefinitionIdentity> PointDefinitions = new();
-    public static DefinitionIdentity For(object definition) =>
-        definition is Gas.GasValuationAssignment or PriceSettlementSelection ? PointDefinitions.GetValue(definition,Compute) : Compute(definition);
+    public static DefinitionIdentity For(object definition) => definition switch
+    {
+        Side side => side.EconomicIdentity,
+        Gas.GasValuationAssignment or PriceSettlementSelection or SideCalendarPolicy => PointDefinitions.GetValue(definition,Compute),
+        _ => Compute(definition)
+    };
 
-    private static DefinitionIdentity Compute(object definition)
+    internal static DefinitionIdentity Compute(object definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var contract = definition.GetType().GetCustomAttribute<EconomicDefinitionAttribute>(false)
+        var contract = Contract(definition.GetType())
             ?? throw Error();
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream)) Write(writer, definition);
+        using (var writer = new Utf8JsonWriter(stream)) WriteValue(writer, definition);
         var bytes = stream.ToArray();
         return new(ContractVersion(definition, contract), Convert.ToHexStringLower(SHA256.HashData(bytes)), Encoding.UTF8.GetString(bytes));
     }
@@ -71,12 +79,19 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
             _=>contract.Version
         };
 
+    // A side and its calendar policy are written from the canonical contract they already have.
     private static void Write(Utf8JsonWriter writer, object? value)
     {
-        if (value is null) { writer.WriteNullValue(); return; }
+        if (value is null) writer.WriteNullValue();
+        else if (value is Side or SideCalendarPolicy) writer.WriteRawValue(For(value).Canonical, skipInputValidation: true);
+        else WriteValue(writer, value);
+    }
+
+    private static void WriteValue(Utf8JsonWriter writer, object value)
+    {
         if(value is IRetainedSideComposition retained) retained.RequireRetainedSides();
         var type = value.GetType();
-        if (type.GetCustomAttribute<EconomicDefinitionAttribute>(false) is {} contract)
+        if (Contract(type) is {} contract)
         {
             var fields = Fields.GetOrAdd(type, t => t.GetProperties().Where(p => p.IsDefined(typeof(IdentityFieldAttribute)))
                 .OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p, p.GetCustomAttribute<IdentityFieldAttribute>()!.Optional)).ToArray());

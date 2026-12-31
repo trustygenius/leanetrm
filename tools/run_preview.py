@@ -180,7 +180,9 @@ def main():
     parser.add_argument('--blotter-option-benchmark',action='store_true',help='Time separate and mixed 22-series option and 22-contract swap scopes; write JSON to --output')
     parser.add_argument('--benchmark-processors',type=int,choices=(1,2),help='Explicit managed processor count for --blotter-option-benchmark; this is not an OS CPU cap')
     parser.add_argument('--blotter-stream-benchmark',action='store_true',help='Time standard, twenty-year and multiple-contract Blotter workloads; optionally measure the painted grid with --browser; write JSON to --output')
-    parser.add_argument('--output',type=Path,help='The JSON report file of a Blotter benchmark, outside the repository')
+    parser.add_argument('--large-book-benchmark',action='store_true',help='Grow one book of mixed trades through the ordinary booking API and time booking, the trade list and risk at each size, on a Release build; write JSON to --output')
+    parser.add_argument('--large-book-sizes',type=int,nargs='+',metavar='TRADES',help='Rising trade counts for --large-book-benchmark instead of 1000 5000 10000')
+    parser.add_argument('--output',type=Path,help='The JSON report file of a Blotter or large-book benchmark, outside the repository')
     parser.add_argument('--usage-benchmark',action='store_true',help='Measure a year of page-assistant usage at a stated volume in an owned fixture and print a JSON report')
     parser.add_argument('--index-fixing-check',action='store_true',help='Qualify published monthly and partially fixed daily index observations')
     parser.add_argument('--contract-dates-check',action='store_true',help='Qualify the shared contract-date library')
@@ -195,6 +197,7 @@ def main():
     parser.add_argument('--risk-jobs-check',action='store_true',help='Qualify nested risk and durable worker execution in a disposable database')
     parser.add_argument('--factor-swap-check',action='store_true',help='Qualify typed contractual factors and cross-commodity scheduled swaps in an owned fixture')
     parser.add_argument('--scheduled-swap-check',action='store_true',help='Qualify explicit recurring financial swap quantity schedules')
+    parser.add_argument('--large-swap-books-check',action='store_true',help='Compare the reads of a whole swap book with the functions they replaced (0586)')
     parser.add_argument('--lifecycle-swap-browser-check',action='store_true',help='Qualify shared swap lifecycle forms, exact recovery and current valuation invalidation in the real browser')
     parser.add_argument('--retained-schedule-check',action='store_true',help='Qualify staged graphs and shared Side reuse across reverse effective boundaries')
     parser.add_argument('--draft-check',action='store_true',help='Qualify temporary deal pricing and exposure')
@@ -428,14 +431,18 @@ def main():
     if args.lifecycle_swap_browser_check and not args.browser_check: parser.error('--lifecycle-swap-browser-check requires --browser-check and --browser')
     fixing_frames=args.lifecycle_swap_browser_check or args.price_authoring_check or args.gas_operations_check or args.gas_billing_check or args.settlement_statements_check or args.document_register_check or gas_demo or args.physical_crude_check or args.lng_cargo_check or args.crude_lifecycle_check or args.with_gas_quantity_dates or args.gas_amendments_check or args.gas_indexed_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check or args.factor_swap_check or args.scheduled_swap_check or args.index_fixing_check or args.swap_risk_holdings_check or args.side_observation_check or args.close_out_drafts_check
 
-    if (args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark) and (args.output is None or args.output.resolve().is_relative_to(ROOT)):
-        parser.error('Blotter benchmarks require an --output file outside the repository')
+    if (args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark or args.large_book_benchmark) and (args.output is None or args.output.resolve().is_relative_to(ROOT)):
+        parser.error('Blotter and large-book benchmarks require an --output file outside the repository')
+    if args.large_book_sizes is not None and not args.large_book_benchmark:
+        parser.error('--large-book-sizes applies only to --large-book-benchmark')
+    if args.large_book_sizes is not None and any(later-earlier<100 for earlier,later in zip([0,*args.large_book_sizes],args.large_book_sizes)):
+        parser.error('--large-book-sizes must rise by at least 100 trades at a time')
     if args.benchmark_processors is not None and not args.blotter_option_benchmark:
         parser.error('--benchmark-processors applies only to --blotter-option-benchmark')
     if args.blotter_option_benchmark and args.benchmark_processors!=2:
         parser.error('The option overlap comparison requires explicit --benchmark-processors 2')
-    if args.interval_series_benchmark or args.usage_benchmark or args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark:
-        if args.example != 'standard' or args.interval_series_benchmark+args.usage_benchmark+args.blotter_stream_benchmark+args.blotter_stage_benchmark+args.blotter_option_benchmark>1 or any(name.endswith('_check') and value for name,value in vars(args).items()):
+    if args.interval_series_benchmark or args.usage_benchmark or args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark or args.large_book_benchmark:
+        if args.example != 'standard' or args.interval_series_benchmark+args.usage_benchmark+args.blotter_stream_benchmark+args.blotter_stage_benchmark+args.blotter_option_benchmark+args.large_book_benchmark>1 or any(name.endswith('_check') and value for name,value in vars(args).items()):
             parser.error('Each --*-benchmark runs alone in the standard fixture, without another benchmark or any --*-check option')
         args.check = True
     if args.blotter_option_benchmark:args.with_exchange=True
@@ -449,7 +456,7 @@ def main():
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.iso_ftr_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_slice3_check or args.iso_virtuals_check or args.vol_surface_otc_check or args.gas_storage_extrinsic_check or args.thermal_toll_extrinsic_check or args.battery_extrinsic_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.large_swap_books_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.iso_ftr_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_slice3_check or args.iso_virtuals_check or args.vol_surface_otc_check or args.gas_storage_extrinsic_check or args.thermal_toll_extrinsic_check or args.battery_extrinsic_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -498,11 +505,13 @@ def main():
     if scheduler_enabled:fixing_frames=True
     env = {k:v for k,v in os.environ.items() if not k.startswith(('PG','OPENETRM_PREVIEW_','ASPNETCORE_','DOTNET_'))}
     env.update({'PGTZ':'UTC','DOTNET_CLI_TELEMETRY_OPTOUT':'1','DOTNET_NOLOGO':'1'})
+    # Checks and the other benchmarks run the Debug build. A large book is timed on the build an installation runs.
+    configuration='Release' if args.large_book_benchmark else 'Debug'
     if not args.no_build:
         subprocess.run(['npm','ci','--prefix','web','--ignore-scripts'],cwd=ROOT,env=env,check=True,timeout=120)
         subprocess.run(['npm','run','build','--prefix','web'],cwd=ROOT,env=env,check=True,timeout=60)
         subprocess.run([str(dotnet),'restore','src/OpenEtrm.Api','--locked-mode'],cwd=ROOT,env=env,check=True,timeout=120)
-        subprocess.run([str(dotnet),'build','src/OpenEtrm.Api','--no-restore'],cwd=ROOT,env=env,check=True,timeout=120)
+        subprocess.run([str(dotnet),'build','src/OpenEtrm.Api','--no-restore','-c',configuration],cwd=ROOT,env=env,check=True,timeout=120)
         if scheduler_enabled:
             subprocess.run([str(dotnet),'restore','src/OpenEtrm.Worker','--locked-mode'],cwd=ROOT,env=env,check=True,timeout=120)
             subprocess.run([str(dotnet),'build','src/OpenEtrm.Worker','--no-restore'],cwd=ROOT,env=env,check=True,timeout=120)
@@ -512,7 +521,7 @@ def main():
         if args.with_regional_seed:
             subprocess.run([str(dotnet),'restore','tools/OpenEtrm.Seed','--locked-mode'],cwd=ROOT,env=env,check=True,timeout=120)
             subprocess.run([str(dotnet),'build','tools/OpenEtrm.Seed','--no-restore'],cwd=ROOT,env=env,check=True,timeout=120)
-    dll=ROOT/'src/OpenEtrm.Api/bin/Debug/net10.0/OpenEtrm.Api.dll'
+    dll=ROOT/'src/OpenEtrm.Api/bin'/configuration/'net10.0/OpenEtrm.Api.dll'
     if not dll.is_file() or not (ROOT/'web/dist/index.html').is_file():
         parser.error('Build the API and web assets before using --no-build')
     from scheduler_fixture import WORKER_DLL as worker_dll,stale_worker_assemblies
@@ -818,6 +827,13 @@ def main():
             if migration.name in ('0339_assistant_installation_prompts.sql','0340_assistant_requested_context.sql'):
                 from check_assistant_prompt_upgrade import run_checks as check_assistant_prompt_upgrade
                 check_assistant_prompt_upgrade(query,migration)
+            if (
+                args.large_swap_books_check
+                and migration.name == "0586_large_swap_books.sql"
+            ):
+                from check_large_swap_books import predecessors
+
+                before_large_swap_books = predecessors(query)
             if args.scheduled_swap_check and migration.name=='0297_retained_swap_schedule_reads.sql':
                 from check_retained_swap_schedule_reads import predecessor_readers
                 predecessor_readers(query)
@@ -2144,8 +2160,13 @@ def main():
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
                     subprocess.run(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--demo-instruments'],cwd=ROOT,env=env,check=True,timeout=240)
                 # It books a long PPA in its own book, so it follows every other check and browser suite of this database.
-                from check_blotter_read_work import run_batch_checks
+                from check_blotter_read_work import (
+                    run_batch_checks,
+                    run_swap_batch_checks,
+                )
+
                 run_batch_checks(url,manifest,query,temporary)
+                run_swap_batch_checks(url, query, temporary)
             elif args.live_calculation_check:
                 from check_live_calculation import run_checks as check_live_calculation
                 check_live_calculation(url,manifest,query)
@@ -2275,6 +2296,19 @@ def main():
             elif args.blotter_stream_benchmark:
                 from benchmark_blotter_stream import run_benchmark as run_blotter_stream_benchmark
                 run_blotter_stream_benchmark(url,manifest,query,dotnet=dotnet,api_pid=child.pid,run_id=run_id,owned_root=temporary,output=args.output.resolve(),browser=args.browser)
+            elif args.large_book_benchmark:
+                import benchmark_large_book
+
+                benchmark_large_book.run_benchmark(
+                    url,
+                    query,
+                    dotnet=dotnet,
+                    api_pid=child.pid,
+                    run_id=run_id,
+                    owned_root=temporary,
+                    output=args.output.resolve(),
+                    sizes=args.large_book_sizes or benchmark_large_book.SIZES,
+                )
             elif args.usage_benchmark:
                 from benchmark_usage import run_benchmark as run_usage_benchmark
                 print(json.dumps(run_usage_benchmark(url,query,psql,manifest,app_env,dotnet,child.pid),indent=2),flush=True)
@@ -2605,6 +2639,13 @@ def main():
                     # Four owned browser suites: authoring, schedules, settlement and netting.
                     # Every action here re-reads scheduled swaps, so each may wait up to thirty seconds; keep an overall bound too.
                     if browser_process.wait(timeout=900):raise RuntimeError('Owned scheduled-swap browser checks failed')
+            elif args.large_swap_books_check:
+                import check_large_swap_books
+
+                check_large_swap_books.book_trades(url, run_id, temporary)
+                check_large_swap_books.run_checks(
+                    query, manifest, before_large_swap_books
+                )
             elif args.draft_check:
                 from check_draft_pricing import run_checks as check_draft
                 check_draft(url,query,manifest)

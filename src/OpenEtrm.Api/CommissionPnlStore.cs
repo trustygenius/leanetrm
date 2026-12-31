@@ -19,13 +19,15 @@ internal static class CommissionPnlStore
             WITH revisions AS(
              SELECT trade_id,revision,book_id FROM trading.trade_revisions WHERE catalog_id=$1
              UNION ALL SELECT trade_id,revision,book_id FROM trading.futures_option_trade_revisions WHERE catalog_id=$1
-            ),heads AS(SELECT DISTINCT ON(trade_id) * FROM revisions ORDER BY trade_id,revision DESC)
+            ),heads AS(SELECT DISTINCT ON(trade_id) * FROM revisions ORDER BY trade_id,revision DESC),
+            selected AS MATERIALIZED(SELECT * FROM heads WHERE book_id=ANY($2::uuid[]) AND($3::uuid[] IS NULL OR trade_id=ANY($3::uuid[]))),
+            assessed AS(SELECT x.* FROM(SELECT array_agg(trade_id) AS trades,array_agg(revision) AS revisions FROM selected) k
+             CROSS JOIN LATERAL security.execution_commission_states($1,k.trades,k.revisions) x)
             SELECT json_build_object('trade_id',h.trade_id,'book_id',h.book_id,'revision',h.revision,'kind',s->>'kind',
              'status',s->>'status','reason',s->>'reason','reference_catalog_id',r.reference_catalog_id,
              'reference_revision_id',r.reference_revision_id,'currency_code',r.currency_code)::text
-            FROM heads h CROSS JOIN LATERAL jsonb_array_elements(security.execution_commission_state($1,h.trade_id,h.revision)->'commissions') s
+            FROM selected h JOIN assessed a ON a.trade_id=h.trade_id CROSS JOIN LATERAL jsonb_array_elements(a.state->'commissions') s
             LEFT JOIN trading.execution_commission_rows r ON(r.catalog_id,r.id,r.revision)=($1,(s->'row'->>'id')::uuid,(s->'row'->>'revision')::integer)
-            WHERE h.book_id=ANY($2::uuid[]) AND($3::uuid[] IS NULL OR h.trade_id=ANY($3::uuid[]))
             ORDER BY h.trade_id,s->>'kind' LIMIT 20001
             """,[catalog,books.ToArray(),(object?)trades?.ToArray()??DBNull.Value],ct);
         if(states.Length>20000)throw new MarketDataException("commission_pnl_capacity","Select a scope with at most 20,000 commission assessments.");
