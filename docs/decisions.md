@@ -18615,8 +18615,7 @@ that books trades.
 
 ## D652 — Another administrator records the reason for an administrator's own account
 
-Requested by the owner on 2026-12-30; built on branch `separate-exception-recorder`,
-on top of D651, not merged.
+Requested by the owner on 2026-12-30; merged on `master` in PR #682, on top of D651.
 
 **Problem.** D651 lets an account hold conflicting roles for a recorded reason, and an
 administrator could write that reason for their own account. The person it excuses
@@ -18686,7 +18685,7 @@ permissions. The existing booking checks remain in force.
 
 ## D654 — A second person approves changes to booked trades
 
-Requested by the owner on 2026-12-30; built on branch `second-approvals`, not merged.
+Requested by the owner on 2026-12-30; merged on `master` in PR #685.
 The [guide](trade-changes.md) states the use, the requests and the limits.
 
 **Problem.** One trader could change the price, quantity or counterparty of a booked

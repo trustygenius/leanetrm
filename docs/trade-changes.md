@@ -1,6 +1,7 @@
 # Changes to booked trades that a second person approves
 
-Built on branch `second-approvals`, not merged and not deployed (D654, migrations 0581 to 0583).
+Merged on `master` in PR #685 (D654). An installation has it once migrations 0581 to 0583 are applied
+and a release that contains it is installed.
 
 A workspace can require that somebody else approves a change to a booked trade before
 it is saved. The rule is off until an access administrator turns it on.
