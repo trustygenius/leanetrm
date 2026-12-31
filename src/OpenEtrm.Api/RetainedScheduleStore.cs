@@ -67,6 +67,8 @@ internal sealed partial class RetainedScheduleStore
     private NpgsqlConnection? readConnection;
     private Guid? readContext;
     private DateTimeOffset? readAt;
+    // The captured calendar policies this store's read has decoded.
+    internal RetainedCalendarPolicies CalendarPolicies { get; }=new();
     private Guid Catalog { get; }
     internal RetainedScheduleStore(PreviewDatabase database){this.database=database;Catalog=database.Manifest.CatalogId;}
     internal RetainedScheduleStore(Guid catalog){Catalog=catalog;}
@@ -247,6 +249,7 @@ internal sealed partial class RetainedScheduleStore
     internal async Task<ImmutableDictionary<Guid,ScheduleDefinition>> Load(NpgsqlConnection connection,Guid instrument,
         Guid? context,DateTimeOffset? asOf,CancellationToken cancellation,bool recoverMissing=false)
     {
+        if(together?.Holding(connection,instrument,context,asOf) is {} batch)return await batch.Schedules(connection,instrument,cancellation);
         if(!ReferenceEquals(readConnection,connection)||readContext!=context||readAt!=asOf)
         {readSchedules.Clear();readConnection=connection;readContext=context;readAt=asOf;}
         var cacheable=context is not null&&asOf is not null;
@@ -306,23 +309,6 @@ internal sealed partial class RetainedScheduleStore
         {await Savepoint("RELEASE SAVEPOINT "+savepoint);throw;}
         if(recoverMissing)await Savepoint("RELEASE SAVEPOINT "+savepoint);
         return result;
-    }
-    internal async Task RequireCurrent(NpgsqlConnection connection,SidedInstrument instrument,Guid context,
-        DateTimeOffset asOf,CancellationToken cancellation)
-    {
-        var metadata=await ReadHeaders(connection,instrument.Id,context,asOf,cancellation,contentIdentity:true);
-        if(metadata.Length!=instrument.Sides.Length)throw Error("Current retained membership differs from resolved holdings.");
-        for(var slot=0;slot<metadata.Length;slot++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var side=instrument.Sides[slot].Side;var expected=side.RetainedSchedule;
-            var header=metadata[slot];
-            if(expected is null||header.GetProperty("slot").GetInt32()!=slot||header.Id("side_id")!=side.Id||
-                header.Text("manifest")!=expected.Manifest||header.Text("family")!=expected.Family||
-                header.Text("economic_identity")!=expected.EconomicIdentity||header.Text("pricing_binding_identity")!=expected.PricingBindingIdentity||
-                header.Text("schema_version")!=expected.SchemaVersion||header.Text("generator_version")!=expected.GeneratorVersion)
-                throw Error("Current retained content differs from resolved holdings.");
-        }
     }
 
     private async Task VerifyContent(ReadAccess authorized,

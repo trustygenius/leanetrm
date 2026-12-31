@@ -42,6 +42,7 @@ CUSTOM_PREVIEWS = {
     "historical_risk_check",
     "indexed_crude_check",
     "jobs_check",
+    "large_swap_books_check",
     "lng_cargo_check",
     "market_dates_check",
     "monte_carlo_risk_check",

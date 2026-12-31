@@ -59,6 +59,26 @@ Check("coverage is half-open and unknown dates fail instead of becoming open day
     Reject("date_coverage", () => DateSet.Create(from, to, [to]));
     Reject("date_coverage", () => DateSet.Create(to, from, []));
 });
+Check("one flag per covered day selects the same dates as listing them", () =>
+{
+    var random = new Random(256);
+    foreach (var length in new[] { 1, 6, 31, 366, 36_600 })
+    {
+        var end = from.AddDays(length);
+        var flags = Enumerable.Range(0, length).Select(_ => random.Next(7) < 5).ToArray();
+        var listed = DateSet.Create(from, end, flags.Index().Where(day => day.Item).Select(day => from.AddDays(day.Index)));
+        var flagged = DateSet.FromFlags(from, end, flags);
+        Equal(flagged.Equals(listed), true); Equal(flagged.GetHashCode(), listed.GetHashCode());
+        Equal(flagged.Dates.SequenceEqual(listed.Dates), true);
+        flags.AsSpan().Fill(false);
+        Equal(flagged.Equals(listed), true);
+    }
+    Equal(DateSet.FromFlags(from, to, new bool[31]).Count, 0);
+    Reject("date_coverage", () => DateSet.FromFlags(from, to, new bool[30]));
+    Reject("date_coverage", () => DateSet.FromFlags(from, to, new bool[32]));
+    Reject("date_coverage", () => DateSet.FromFlags(from, from, []));
+    Reject("date_coverage", () => DateSet.FromFlags(to, from, []));
+});
 Check("identical dates with different coverage remain different values", () =>
 {
     var a = pool.Intern(Set(5));

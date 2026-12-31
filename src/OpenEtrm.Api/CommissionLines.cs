@@ -27,8 +27,8 @@ internal static class CommissionLines
         var kinds=await PreviewDatabase.Rows(connection,"""
             SELECT json_build_object('trade_id',x.trade,'kind',c->>'kind','status',c->>'status','reason',c->>'reason','currency_display',c->>'currencyDisplay',
               'reference_catalog_id',r.reference_catalog_id,'reference_revision_id',r.reference_revision_id,'currency_code',r.currency_code)::text
-            FROM unnest($2::uuid[],$3::integer[]) x(trade,revision)
-            CROSS JOIN LATERAL jsonb_array_elements(security.execution_commission_state($1,x.trade,x.revision)->'commissions') c
+            FROM security.execution_commission_states($1,$2,$3) x(trade,state)
+            CROSS JOIN LATERAL jsonb_array_elements(x.state->'commissions') c
             LEFT JOIN trading.execution_commission_rows r ON(r.catalog_id,r.id,r.revision)=($1,(c->'row'->>'id')::uuid,(c->'row'->>'revision')::integer)
             """,[catalog,trades,heads.Select(h=>h.Revision).ToArray()],ct);
         // Every commission cash obligation of these trades the read sees: each determined fee and reversal, in the book that carries it.

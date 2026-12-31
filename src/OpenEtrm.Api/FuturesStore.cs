@@ -240,6 +240,7 @@ public sealed partial class FuturesStore(PreviewDatabase database)
         PreviewData References(ReferenceRevision revision)=>resolved.Sources.Values.FirstOrDefault(d=>d.ReferenceRevision==revision)
             ??throw Error("reference_pin_mismatch","The holding requires its exact reference inputs.");
         var bookById=books.ToDictionary(b=>b.Id("id"));
+        var rowOf=rows.ToDictionary(r=>(Trade:r.Id("trade_id"),Binding:r.Id("binding_id")));
         var result=ImmutableArray.CreateBuilder<ValuedFuturesPosition>();
         foreach(var trade in trades)
         {
@@ -251,7 +252,7 @@ public sealed partial class FuturesStore(PreviewDatabase database)
             {
                 var execution=FuturesExecution.Require(position);
                 var side=execution.MarketBinding;
-                var row=rows.Single(r=>r.Id("trade_id")==trade.Id&&r.Id("binding_id")==position.Id);
+                var row=rowOf[(trade.Id,position.Id)];
                 var src=Source(side.Contract.Key.Revision);
                 var refs=References(side.Quote.Currency.Revision);
                 var seriesRef=One(refs.ReferenceRows("futures_series","code",side.Series.Key.Code));
@@ -359,6 +360,7 @@ public sealed partial class FuturesStore(PreviewDatabase database)
         PreviewData Source(DefinitionRevision revision)=>resolved.Sources[revision.RevisionId];
         PreviewData References(ReferenceRevision revision)=>resolved.Sources.Values.FirstOrDefault(d=>d.ReferenceRevision==revision)
             ??throw Error("reference_pin_mismatch","The holding requires its exact reference inputs.");
+        var rowOf=rows.ToDictionary(r=>(Trade:r.Id("trade_id"),Binding:r.Id("binding_id")));
         // Every held binding in trade order, with its valuation or the reason the close cannot value it (D220).
         var positions=trades.SelectMany(t=>t.Instruments.Select(p=>
         {
@@ -387,7 +389,7 @@ public sealed partial class FuturesStore(PreviewDatabase database)
             convention=manifest.FuturesConvention,evaluatedContracts=evaluated,
             holdings=positions.Select(p=>
             {
-                var row=rows.Single(r=>r.Id("trade_id")==p.Trade.Id&&r.Id("binding_id")==p.Position.Id);var side=p.Execution.MarketBinding;
+                var row=rowOf[(p.Trade.Id,p.Position.Id)];var side=p.Execution.MarketBinding;
                 return new {booking=TradeParties.State(manifest.CatalogId,row),bookingFacts=TradeAnnotations.Facts(row),traderId=row.Id("booker_id"),trader=row.Text("booker_name"),traderCode=row.Text("booker_login"),memo=row.OptionalText("memo"),
                     tradeId=p.Trade.Id,tradeReference=TradingReference.Trade(row),instrumentReference=TradingReference.Instrument(row),revision=row.Number("revision").ToString(),revisionEffectiveAt=row.Text("revision_effective_at"),
                     bookId=p.Trade.BookId,book=Name(p.Trade.BookId),portfolioId=Portfolio(p.Trade.BookId),portfolio=books.Single(b=>b.Id("id")==p.Trade.BookId).Text("portfolio"),

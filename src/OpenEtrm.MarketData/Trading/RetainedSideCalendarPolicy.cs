@@ -11,11 +11,13 @@ public static class RetainedSideCalendarPolicy
     private static readonly ConditionalWeakTable<BookedSideProgram,SideCalendarPolicy> Policies=new();
     public static SideCalendarPolicy Read(BookedSideProgram program)=>Policies.GetValue(program,
         static saved=>Read(saved.Document.EconomicIdentity));
-    public static SideCalendarPolicy Read(string economicIdentity)
+    public static SideCalendarPolicy Read(string economicIdentity)=>new RetainedCalendarPolicies().Read(economicIdentity);
+    internal static SideCalendarPolicy Read(string economicIdentity,Dictionary<string,SideCalendarPolicy> read)
     {
         try
         {
             using var document=JsonDocument.Parse(economicIdentity);var saved=document.RootElement.GetProperty("CalendarPolicy");
+            if(read.TryGetValue(saved.GetRawText(),out var known))return known;
             static DateOnly Date(JsonElement row,string field)=>DateOnly.ParseExact(row.GetProperty(field).GetString()!,"yyyy-MM-dd",CultureInfo.InvariantCulture);
             CalendarBinding ReadBinding(string purpose)
             {
@@ -31,11 +33,20 @@ public static class RetainedSideCalendarPolicy
                 return CalendarBinding.Owned(calendar);
             }
             var policy=new SideCalendarPolicy(ReadBinding("Delivery"),ReadBinding("Observation"),ReadBinding("Payment"),saved.GetProperty("contract").GetString()!);
-            if(DefinitionIdentity.For(policy).Canonical!=saved.GetRawText())throw Invalid();
-            return policy;
+            var canonical=DefinitionIdentity.For(policy).Canonical;
+            if(canonical!=saved.GetRawText())throw Invalid();
+            read.Add(canonical,policy);return policy;
         }
         catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException or ArgumentException)
         {throw Invalid();}
     }
     private static MarketDataException Invalid()=>new("side_calendar_policy","The retained program has no complete, consistent captured calendar policy and publication evidence.");
+}
+
+// The captured policies of one authorized read, which owns this and is not concurrent: sides that retain the same exact
+// policy, its publication proof included, share one decoded copy. Refused text is never kept.
+public sealed class RetainedCalendarPolicies
+{
+    private readonly Dictionary<string,SideCalendarPolicy> read=new(StringComparer.Ordinal);
+    public SideCalendarPolicy Read(string economicIdentity)=>RetainedSideCalendarPolicy.Read(economicIdentity,read);
 }

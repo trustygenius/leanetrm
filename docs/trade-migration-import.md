@@ -66,13 +66,13 @@ Importing the same source trade with the same values returns the existing trade
 (D238). A different value for the same source trade is refused with
 `trade_migration_conflict`. Corrections after import are ordinary amendments.
 
-## Blocker found while scoping
+## Size of the opening book
 
-`security.record_futures_trade` refuses a futures booking once the catalog holds
-256 trades of any product (`futures_limit`, migration 0166). An open book of a
-large firm exceeds that on its own. Raising it needs its own decision and
-measured Blotter, valuation and risk performance at the new size, before or
-alongside this import.
+An earlier draft named a blocker here: a futures booking was refused once the
+workspace held 256 trades. D534 raised that ceiling to 100,000, and the
+[large-book benchmark](large-book-benchmark.md) measures the trade list and risk
+on growing books. The import itself is still unmeasured: it books a whole file in
+one transaction, so its size limit has to come from its own measurement.
 
 ## Verification needed
 

@@ -3,6 +3,8 @@ import json
 import re
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
+from typing import Literal
 from uuid import UUID, uuid4
 
 ISSUER = 'https://preview.invalid'
@@ -127,63 +129,120 @@ class Contexts:
             f"INSERT INTO security.role_grants VALUES('{uuid4()}','{self.administrator}',{ADMINISTRATOR_ROLE},'{self.tenant}','{workspace}',{WINDOW},false);",
             'admin', 'human_interactive', workspace, 'NULL', statement)
 
-    def expiring(self, psql, environment, expiry, lock, statement, grants='true', warm=None, held=None, subject='admin',
-                 admission='security.use_context'):
-        """Runs `statement` directly as the person `subject`, preview administrator by default, bound by
-        `admission`, while another session holds `lock`, until their role grants that `grants` selects
-        (`expiry` 'grant') or their request context ('context') have expired. The grants end by a write
-        once the statement is seen waiting. A context ends by the clock, as its transaction locks its
-        row: it is issued last, so only its binding and the guards before the wait fall inside its term.
+    def expiring(
+        self,
+        psql: Sequence[str],
+        environment: Mapping[str, str],
+        expiry: Literal["grant", "context"],
+        lock: str,
+        statement: str,
+        grants: str = "true",
+        warm: str | None = None,
+        held: tuple[str, str] | None = None,
+        subject: str = "admin",
+        admission: str = "security.use_context",
+    ) -> str | None:
+        """Run `statement` directly as a person whose access ends while it waits.
+
+        The person is `subject`, the preview administrator by default, bound by `admission`. Another
+        session holds `lock` until their role grants that `grants` selects (`expiry` 'grant') or their
+        request context ('context') have expired. Both end by the clock: a request keeps the instant
+        its permissions end from its admission (D656), and its transaction locks its context's row, so
+        a later write would reach neither. The term starts last, so only the binding and the guards
+        before the wait fall inside it.
+
         `warm` runs first in the same session, before the lock is taken, so a first-use wait such as
         compiling a function lands elsewhere. `held` names a (relation, lock mode) the session must
         already hold once it waits, proving where it waits. Returns the statement's verbose error
-        output, or None if it succeeded."""
-        principal = self.query(f"SELECT principal_id FROM security.identity_bindings WHERE issuer='{ISSUER}' AND subject='{subject}';")
-        saved = json.loads(self.query(f"SELECT json_agg(json_build_object('id',id,'until',granted_to)) FROM security.role_grants "
-                                      f"WHERE principal_id='{principal}';"))
+        output, or None if it succeeded.
+        """
+        principal = self.query(
+            f"SELECT principal_id FROM security.identity_bindings WHERE issuer='{ISSUER}' AND subject='{subject}';"
+        )
+        saved = json.loads(
+            self.query(
+                f"SELECT json_agg(json_build_object('id',id,'until',granted_to)) FROM security.role_grants "
+                f"WHERE principal_id='{principal}';"
+            )
+        )
         pending = None
         try:
-            application = 'synthetic-expiry-' + uuid4().hex
-            pending = subprocess.Popen([*psql, '--set=VERBOSITY=verbose'], env={**environment, 'PGAPPNAME': application},
-                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            application = "synthetic-expiry-" + uuid4().hex
+            pending = subprocess.Popen(
+                [*psql, "--set=VERBOSITY=verbose"],
+                env={**environment, "PGAPPNAME": application},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert pending.stdin and pending.stdout and pending.stderr, (
+                "The waiting session has its three pipes."
+            )
+            commands = pending.stdin
             if warm:
-                pending.stdin.write(f"{warm}\n\\echo WARM\n"); pending.stdin.flush()
-                while pending.stdout.readline().strip() != 'WARM':
+                commands.write(f"{warm}\n\\echo WARM\n")
+                commands.flush()
+                while pending.stdout.readline().strip() != "WARM":
                     assert pending.poll() is None, pending.stderr.read()
+            session = pending
 
-            def stalled():
-                token = self.query("SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
-                                   f"'{ISSUER}','{subject}','human_interactive','{self.tenant}','{self.workspace}',NULL,'preview_runtime',"
-                                   f"{2 if expiry == 'context' else 60});")
-                pending.stdin.write(f"SET SESSION AUTHORIZATION preview_runtime;BEGIN;SELECT {admission}('{token}');{statement}COMMIT;")
-                pending.stdin.close(); pending.stdin = None
+            def stalled() -> None:
+                if expiry == "grant":
+                    self.query(
+                        "UPDATE security.role_grants SET granted_to=clock_timestamp()+interval '2 seconds' "
+                        f"WHERE principal_id='{principal}' AND ({grants});"
+                    )
+                token = self.query(
+                    "SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
+                    f"'{ISSUER}','{subject}','human_interactive','{self.tenant}','{self.workspace}',NULL,'preview_runtime',"
+                    f"{2 if expiry == 'context' else 60});"
+                )
+                commands.write(
+                    f"SET SESSION AUTHORIZATION preview_runtime;BEGIN;SELECT {admission}('{token}');{statement}COMMIT;"
+                )
+                commands.close()
+                session.stdin = None
                 deadline = time.monotonic() + 4
-                while self.query(f"SELECT count(*) FROM pg_stat_activity WHERE application_name='{application}' AND wait_event_type='Lock';") != '1':
-                    assert time.monotonic() < deadline and pending.poll() is None, 'The operation never reached its intended wait.'
-                    time.sleep(.02)
+                while (
+                    self.query(
+                        f"SELECT count(*) FROM pg_stat_activity WHERE application_name='{application}' AND wait_event_type='Lock';"
+                    )
+                    != "1"
+                ):
+                    assert time.monotonic() < deadline and session.poll() is None, (
+                        "The operation never reached its intended wait."
+                    )
+                    time.sleep(0.02)
                 if held:
-                    assert self.query("SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) "
-                                      f"WHERE a.application_name='{application}' AND l.relation='{held[0]}'::regclass "
-                                      f"AND l.mode='{held[1]}' AND l.granted);") == 't', 'The operation waits before its intended point.'
-                if expiry == 'grant':
-                    # The write stands in for the clock only because these rechecks read the grants again; one that
-                    # compares the clock with a deadline kept at admission would not see it. The waiting statement
-                    # holds the epoch, which admits no control change, so the write skips the triggers, among them
-                    # the one that advances the epoch. Its instant follows the statement's start, so a recheck that
-                    # read transaction time would admit the statement and fail the check.
-                    self.query("BEGIN;SET LOCAL session_replication_role=replica;UPDATE security.role_grants "
-                               f"SET granted_to=clock_timestamp() WHERE principal_id='{principal}' AND ({grants});COMMIT;")
-                expired = (f"SELECT bool_and(granted_to<clock_timestamp()) FROM security.role_grants WHERE principal_id='{principal}' AND ({grants});"
-                           if expiry == 'grant' else f"SELECT expires_at<clock_timestamp() FROM security.request_contexts WHERE id='{token}';")
+                    assert (
+                        self.query(
+                            "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING(pid) "
+                            f"WHERE a.application_name='{application}' AND l.relation='{held[0]}'::regclass "
+                            f"AND l.mode='{held[1]}' AND l.granted);"
+                        )
+                        == "t"
+                    ), "The operation waits before its intended point."
+                expired = (
+                    f"SELECT bool_and(granted_to<clock_timestamp()) FROM security.role_grants WHERE principal_id='{principal}' AND ({grants});"
+                    if expiry == "grant"
+                    else f"SELECT expires_at<clock_timestamp() FROM security.request_contexts WHERE id='{token}';"
+                )
                 deadline = time.monotonic() + 4
-                while self.query(expired) != 't':
-                    assert time.monotonic() < deadline, 'The synthetic authority must expire before the lock is released.'
-                    time.sleep(.05)
+                while self.query(expired) != "t":
+                    assert time.monotonic() < deadline, (
+                        "The synthetic authority must expire before the lock is released."
+                    )
+                    time.sleep(0.05)
+
             holding(psql, environment, lock, stalled)
             _, errors = pending.communicate(timeout=10)
             return errors if pending.returncode else None
         finally:
             if pending is not None and pending.poll() is None:
-                pending.kill(); pending.wait(timeout=10)
+                pending.kill()
+                pending.wait(timeout=10)
             for grant in saved:
-                self.query(f"UPDATE security.role_grants SET granted_to='{grant['until']}'::timestamptz WHERE id='{grant['id']}';")
+                self.query(
+                    f"UPDATE security.role_grants SET granted_to='{grant['until']}'::timestamptz WHERE id='{grant['id']}';"
+                )

@@ -9,10 +9,26 @@ authority function in this disposable database only; the statement log is enable
 run_batch_checks compares the batched read with the same read made instrument by instrument, which a synthetic error in
 the batch forces, with healthy, needs-rebooking, corrupt and unseen-source instruments and a schedule beyond one typed
 page, and compares the batch's schedule content with the typed part reads of every retained schedule.
+
+run_swap_batch_checks makes the same comparison for a book of more swaps than one batch holds, whole and with a swap
+that cannot be read in the first batch and on both sides of the boundary.
 """
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from benchmark_large_book import (
+    STREAM,
+    booking,
+    rows,
+    session,
+    templates,
+    trade_list_request,
+)
+from seed_preview_positions import BOOKS
 
 AUTHORITY = 'security.require_side_schedule_read(uuid,uuid,uuid,uuid,timestamp with time zone)'
 # Position fact reads that only evaluate their product's authorized scope again; none may run when that scope is empty. The
@@ -21,6 +37,8 @@ FACT_READS = ('security.read_operating_positions(', 'security.read_rec_forward_p
               'security.read_gas_storage_positions(')
 # A delivery long enough that one of the booking's schedule parts exceeds one typed page of 1,024 rows.
 LARGE_DELIVERY_TO = '2042-11-01'
+# More swaps than one batch of 64 holds.
+SWAPS = 66
 STATEMENT = re.compile(r'LOG:  duration: [\d.]+ ms  (?:execute [^:]*|statement): (.*)', re.DOTALL)
 
 
@@ -262,3 +280,109 @@ def run_batch_checks(url, manifest, query, owned_root):
         change('instrument_side_schedules', f"INSERT INTO trading.instrument_side_schedules SELECT * FROM jsonb_populate_recordset(NULL::trading.instrument_side_schedules,'{literal}'::jsonb) ON CONFLICT DO NOTHING;")
     assert client.call('trading/workspace', body) == read
     print('PASS Blotter batch: needs-rebooking rows, a corrupt program and corrupt carried and paged content refuse as instrument by instrument, with the same codes and bindings', flush=True)
+
+
+def run_swap_batch_checks(
+    url: str, query: Callable[[str], str], owned_root: Path
+) -> None:
+    """A book of more swaps than one batch holds gives the answers of the same book read swap by swap.
+
+    A swap that cannot be read fails the whole page and ends the stream after the rows before it. The check books into
+    its own book.
+    """
+    run_id = (Path(owned_root) / ".openetrm-preview").read_text()
+    client = session(url, "trader")
+    # A session may name a recorded close by an id of its own; book only at those both sessions share.
+    shared = {frame["id"] for frame in client.call("workspace")["frames"]}
+    requests = {
+        kind: [body for body in bodies if body["snapshotId"] in shared]
+        for kind, bodies in templates(url, run_id, Path(owned_root)).items()
+    }
+    book = str(uuid4())
+    query(
+        f"INSERT INTO trading.books SELECT catalog_id,'{book}',portfolio_id,'Synthetic swaps beyond one batch',1,"
+        f"effective_at FROM trading.books WHERE id='{BOOKS[1]}';"
+    )
+    for number in range(SWAPS):
+        path, body = booking(
+            requests, "threeMonthSwap" if number % 10 == 0 else "monthlySwap", number
+        )
+        client.call(path, body | {"bookId": book})
+    frame = next(
+        f
+        for f in client.call("workspace")["frames"]
+        if f["at"].startswith("2020-12-18T16:00:00")
+    )
+    context = {
+        "snapshotId": frame["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    body = trade_list_request(context)
+    body["view"]["bookIds"] = [book]
+
+    def read() -> dict[str, Any]:
+        """The page, and the rows and the end of the stream."""
+        try:
+            page = client.call("trading/workspace", body, timeout=120)["blotter"][
+                "holdings"
+            ]
+        except AssertionError as error:
+            page = str(error)
+        frames = list(client.stream(STREAM, body, timeout=120))
+        end = {
+            k: v
+            for k, v in frames[-1].items()
+            if k in ("type", "code", "message", "affectedBindings")
+        }
+        return {"page": page, "rows": rows(frames), "end": end}
+
+    def compared(label: str) -> dict[str, Any]:
+        together = read()
+        restore = unbatched(query)
+        try:
+            alone = read()
+        finally:
+            restore()
+        assert together == alone, label
+        return together
+
+    whole = compared("a whole book")
+    order = [row["contractId"] for row in whole["page"]]
+    assert whole["rows"] == whole["page"] and len(set(order)) == SWAPS, len(
+        whole["page"]
+    )
+    assert all(row["presentValue"] is not None for row in whole["page"])
+    for position in (30, 63, 64):
+        kept = query(
+            f"SELECT jsonb_agg(to_jsonb(m)) FROM trading.instrument_side_schedules m WHERE instrument_id='{order[position]}';"
+        )
+        guarded = "SET session_replication_role=replica;{0};SET session_replication_role=origin;"
+        query(
+            guarded.format(
+                f"DELETE FROM trading.instrument_side_schedules WHERE instrument_id='{order[position]}'"
+            )
+        )
+        try:
+            broken = compared(f"swap {position} cannot be read")
+        finally:
+            query(
+                guarded.format(
+                    "INSERT INTO trading.instrument_side_schedules SELECT * FROM "
+                    f"jsonb_populate_recordset(NULL::trading.instrument_side_schedules,'{kept}'::jsonb)"
+                )
+            )
+        assert broken["rows"] == whole["rows"][:position], (
+            position,
+            len(broken["rows"]),
+        )
+        assert (
+            broken["end"]["code"] == "side_schedule_missing"
+            and "side_schedule_missing" in broken["page"]
+        ), broken
+    assert compared("a restored book") == whole
+    print(
+        f"PASS Blotter batch: {SWAPS} swaps read 64 at a time answer as swap by swap, whole and with an unreadable swap "
+        "in the first batch and on both sides of the boundary",
+        flush=True,
+    )

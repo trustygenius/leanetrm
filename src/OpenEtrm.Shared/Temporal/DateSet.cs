@@ -30,6 +30,17 @@ public sealed class DateSet : IEquatable<DateSet>
             throw new TemporalException("date_coverage", "A member is outside the supplied date coverage.");
         return new(from, to, days);
     }
+    // One flag for each covered day, in order: the set holds the days whose flag is set.
+    public static DateSet FromFlags(DateOnly from, DateOnly to, ReadOnlySpan<bool> flags)
+    {
+        if (from >= to || flags.Length != to.DayNumber - from.DayNumber)
+            throw new TemporalException("date_coverage", "Supply a nonempty half-open date coverage and one flag for each of its days.");
+        var days = new int[flags.Count(true)];
+        var next = 0;
+        for (var offset = 0; offset < flags.Length; offset++)
+            if (flags[offset]) days[next++] = from.DayNumber + offset;
+        return new(from, to, days);
+    }
     internal int Search(DateOnly day)
     {
         if (day < From || day >= To) throw new TemporalException("date_coverage", "The requested day is outside known coverage.");

@@ -56,13 +56,26 @@ public sealed partial class SwapStore
         var settlementStates=await SettlementStates(connection,[..rows.Select(r=>r.Id("trade_id"))],ct);
         var cachedInstruments=new Dictionary<(Guid RevisionId,Guid InstrumentId),SidedInstrument>();
         var staged=new List<(JsonElement Row,SidedInstrument Instrument,Quantity Quantity,(PreviewData Data,InputFrame Frame,MarketSnapshot Snapshot) Market,SwapSettlementInputs? Settlement,bool Discounting)>(rows.Length);
-        foreach(var row in rows)
+        (PreviewData Data,InputFrame Frame,MarketSnapshot Snapshot) Market(JsonElement row)
+        {
+            var selected=markets.Where(m=>m.Data.DefinitionRevision.RevisionId==row.Id("definition_revision_id")).ToArray();
+            if(selected.Length!=1)throw Error("swap_risk_model","Every held swap requires its exact explicitly retained market revision.");
+            return selected[0];
+        }
+        foreach(var chunk in rows.Chunk(RetainedScheduleStore.InstrumentBatch.Size))
+        {
+            // The holdings are staged, not published, until every chunk's authority is required again.
+            using var together=await schedules.Together(connection,chunk
+                .Where(row=>!cachedInstruments.ContainsKey((row.Id("definition_revision_id"),row.Id("instrument_id"))))
+                .Select(row=>RetainedRead(row.Id("instrument_id"),Market(row).Frame)),ct);
+            foreach(var row in chunk)await Stage(row);
+            await together.RequireAuthority(ct);
+        }
+        async Task Stage(JsonElement row)
         {
             ct.ThrowIfCancellationRequested();
             var revisionId=row.Id("definition_revision_id");
-            var selected=markets.Where(m=>m.Data.DefinitionRevision.RevisionId==revisionId).ToArray();
-            if(selected.Length!=1)throw Error("swap_risk_model","Every held swap requires its exact explicitly retained market revision.");
-            var market=selected[0];
+            var market=Market(row);
             var terms=Terms(market.Data,row,market.Frame.Id);
             var instrumentId=row.Id("instrument_id");
             SidedInstrument instrument;
