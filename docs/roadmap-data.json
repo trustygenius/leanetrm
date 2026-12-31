@@ -241,6 +241,16 @@
       "doc": "docs/plan.md"
     },
     {
+      "id": "c-cap-10",
+      "asset": "common",
+      "stage": "capture",
+      "status": "active",
+      "title": "Trading Controls & Second Approvals",
+      "built": "Users & access refuses roles that let one person act on both sides of a check unless a reason is recorded (D651, D652). A workspace can require a second person to approve changes to booked trades (D654).",
+      "gap": "Stop the person who drafts a price from publishing it. Lock a finished period and record who signed it off.",
+      "doc": "docs/trade-changes.md"
+    },
+    {
       "id": "c-prc-1",
       "asset": "common",
       "stage": "pricing",
@@ -370,6 +380,16 @@
       "built": "Two-date close comparisons supporting original as-known endpoints and common-cutoff restatement, table-backed FX reporting translation, North American/European clocks and attribution for delta, gamma, option vol and parallel rho.",
       "gap": "Vomma, skew-slope, correlation, non-parallel rate explain, whole-book owned-gas P&L and complete lifecycle-event P&L qualification remain upcoming.",
       "doc": "docs/trading-pnl.md"
+    },
+    {
+      "id": "c-rsk-14",
+      "asset": "common",
+      "stage": "risk",
+      "status": "planned",
+      "title": "Position, VaR & Loss Limits with Breach Monitoring",
+      "built": "Positions, VaR and trading P&L can be read for a selected book. Nothing compares them with a limit.",
+      "gap": "Set dated limits by book on position, VaR and trading loss. Show the amount used and the room left. Record each breach, who reviewed it and why. Show a limit as unknown when an input is missing. Checks before a trade is booked follow monitoring.",
+      "doc": "docs/plan.md"
     },
     {
       "id": "c-rsk-4",
@@ -1557,6 +1577,7 @@
         "c-prc-8",
         "c-prc-9",
         "c-prc-10",
+        "c-cap-10",
         "c-rsk-1",
         "c-rsk-2",
         "c-rsk-3",
@@ -1564,6 +1585,7 @@
         "c-rsk-5",
         "c-rsk-6",
         "c-rsk-7",
+        "c-rsk-14",
         "c-rsk-8",
         "c-rsk-11",
         "c-rsk-9",
@@ -1585,6 +1607,7 @@
         "c-rsk-11",
         "c-cap-3",
         "c-cap-5",
+        "c-cap-10",
         "c-cap-9",
         "g-cap-1",
         "g-cap-2",
@@ -1605,6 +1628,7 @@
         "c-prc-6",
         "c-rsk-1",
         "c-rsk-3",
+        "c-rsk-14",
         "c-rsk-7",
         "n-cap-1",
         "n-prc-1",
@@ -1685,7 +1709,7 @@
     {
       "id": "quants",
       "label": "Quants & risk",
-      "needs": "Build curves and volatility surfaces, value options and structured deals, and measure Greeks, VaR, margin and P&L explain.",
+      "needs": "Build curves and volatility surfaces, value options and structured deals, measure Greeks, VaR, margin and P&L explain, and watch limits.",
       "ids": [
         "c-prc-1",
         "c-prc-8",
@@ -1705,6 +1729,7 @@
         "l-prc-3",
         "c-rsk-1",
         "c-rsk-2",
+        "c-rsk-14",
         "c-rsk-4",
         "c-rsk-7",
         "c-rsk-8",
@@ -1724,6 +1749,7 @@
         "c-set-7",
         "c-set-5",
         "c-acc-1",
+        "c-cap-10",
         "c-acc-2",
         "c-acc-4",
         "c-acc-5",

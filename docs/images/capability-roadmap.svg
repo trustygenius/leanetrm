@@ -15,10 +15,10 @@
     <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (49)</text>
     <rect x="778" y="26" width="128" height="28" rx="8" fill="#382510" stroke="#7d5324" stroke-width="1" />
     <circle cx="792" cy="40" r="4" fill="#ffb267" />
-    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (8)</text>
+    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (9)</text>
     <rect x="914" y="26" width="136" height="28" rx="8" fill="#132645" stroke="#2d528a" stroke-width="1" />
     <circle cx="928" cy="40" r="4" fill="#7eb2ff" />
-    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (47)</text>
+    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (48)</text>
     <rect x="1058" y="26" width="172" height="28" rx="8" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
     <circle cx="1072" cy="40" r="4" fill="#c09cff" />
     <text x="1083" y="44" font-size="12" font-weight="600" fill="#c09cff">Known Unknowns (13)</text>
@@ -39,23 +39,23 @@
     <text x="36" y="170" font-size="14" font-weight="700" fill="#f3f5fa">Common Core</text>
     <text x="36" y="187" font-size="12" fill="#9aa3b9">Spans All Desks</text>
     <rect x="36.0" y="196.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="36.0" y="196.0" width="64.8" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="101.6" y="196.0" width="21.1" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="123.5" y="196.0" width="72.1" height="6.5" rx="2.5" fill="#7eb2ff" />
-    <rect x="196.5" y="196.0" width="24.7" height="6.5" rx="2.5" fill="#c09cff" />
-    <text x="36" y="218" font-size="12" fill="#9aa3b9">18 built · 6 flight · 20 next…</text>
+    <rect x="36.0" y="196.0" width="62.4" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="99.2" y="196.0" width="23.8" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="123.7" y="196.0" width="72.9" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="197.4" y="196.0" width="23.8" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="218" font-size="12" fill="#9aa3b9">18 built · 7 flight · 21 next…</text>
     <rect x="242" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
-    <text x="252" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/9 built</text>
+    <text x="252" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/10 built</text>
     <rect x="336" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
-    <text x="364.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">2 flight</text>
+    <text x="364.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">3 flight</text>
     <rect x="252.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="252.0" y="178.0" width="75.9" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="328.7" y="178.0" width="29.9" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="359.3" y="178.0" width="14.5" height="6.5" rx="2.5" fill="#7eb2ff" />
-    <rect x="374.7" y="178.0" width="14.5" height="6.5" rx="2.5" fill="#c09cff" />
+    <rect x="252.0" y="178.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="321.0" y="178.0" width="40.6" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="362.4" y="178.0" width="13.0" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="376.2" y="178.0" width="13.0" height="6.5" rx="2.5" fill="#c09cff" />
     <circle cx="256" cy="198" r="3" fill="#3dd68c" />
     <text x="264" y="202" font-size="12" fill="#d9e0f0">Exchange Futures,…</text>
-    <text x="264" y="219" font-size="12" fill="#8bb6ff">+8 more areas</text>
+    <text x="264" y="219" font-size="12" fill="#8bb6ff">+9 more areas</text>
     <rect x="408" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
     <text x="418" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/10 built</text>
     <rect x="502" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
@@ -69,16 +69,16 @@
     <text x="430" y="202" font-size="12" fill="#d9e0f0">Curve Authoring, V…</text>
     <text x="430" y="219" font-size="12" fill="#8bb6ff">+9 more areas</text>
     <rect x="574" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
-    <text x="584" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/13 built</text>
+    <text x="584" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/14 built</text>
     <rect x="668" y="155" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
     <text x="696.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
     <rect x="584.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="584.0" y="178.0" width="52.3" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="637.1" y="178.0" width="73.5" height="6.5" rx="2.5" fill="#7eb2ff" />
-    <rect x="711.4" y="178.0" width="9.8" height="6.5" rx="2.5" fill="#c09cff" />
+    <rect x="584.0" y="178.0" width="48.5" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="633.3" y="178.0" width="78.1" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="712.1" y="178.0" width="9.1" height="6.5" rx="2.5" fill="#c09cff" />
     <circle cx="588" cy="198" r="3" fill="#3dd68c" />
     <text x="596" y="202" font-size="12" fill="#d9e0f0">Shared-Scenario Gr…</text>
-    <text x="596" y="219" font-size="12" fill="#8bb6ff">+12 more areas</text>
+    <text x="596" y="219" font-size="12" fill="#8bb6ff">+13 more areas</text>
     <rect x="740" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
     <text x="750" y="168" font-size="12" font-weight="700" fill="#f3f5fa">2/5 built</text>
     <rect x="834" y="155" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
