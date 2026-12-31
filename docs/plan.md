@@ -272,7 +272,7 @@ composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates; see
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
-D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
+D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; the [large-book benchmark](large-book-benchmark.md) has since measured books of futures and swaps up to 10,000 trades (D657).
 
 
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
@@ -607,6 +607,13 @@ bookings, and telling the approver that a change waits.
 and a real-time curve and lets a contract name the one it settles on, with migration
 0584. Open after it: one contract on the difference between the two, and moving a
 location to another curve.
+[D656](decisions.md#d656--a-request-looks-up-its-permissions-once) and
+[D657](decisions.md#d657--the-swaps-of-a-book-are-read-together) (on branch
+`claude/elegant-gates-rjnjea`, not merged) look a request's permissions up once and read
+the swaps of a book together, with migrations 0585 and 0586. The
+[large-book benchmark](large-book-benchmark.md) measures them up to 10,000 trades. Open
+after them: a faster booking of swaps, physical trades and options in the benchmark,
+several people reading at once, close jobs, and 100,000 trades.
 D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
@@ -3498,8 +3505,9 @@ read instead of once for every schedule part. The remaining retained-read cost i
 those evaluations: in the measured book each `require_side_schedule_read` took
 about 6 ms on average, most of it in about 95 `has_permission` calls, and one
 part read's time rose from about 2 ms to 10 ms across the instruments of one
-read, a cause not yet isolated. Making one evaluation cheaper is open work for the security
-functions themselves; see [verification](verification.md#blotter-retained-program-batches-local).
+read, a cause not yet isolated; see [verification](verification.md#blotter-retained-program-batches-local).
+D656 made a permission check cheaper by looking a request's permissions up once. D657
+reads the retained schedules of swaps together, but not yet those of PPAs.
 Base connected valuation compiles the declared dependency closure; available quotes
 are additional roots only for explicit scenario discovery and retained risk replay.
 Qualification compares independently calculated prices, missing-input refusals,

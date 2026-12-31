@@ -704,6 +704,16 @@ def run_checks(
     )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
+        "a request looks up its permissions once (0585)",
+        [
+            sys.executable,
+            "tools/check_request_permissions.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
         "official trade ledger boundary over booked futures (0490)",
         [sys.executable, "tools/check_trade_ledger.py", "--pg-bin", str(pg_bin)],
         suite="database",
@@ -1164,6 +1174,11 @@ def run_checks(
     preview_check('retained graph admission and reverse-boundary independent Side reuse', [*preview, '--retained-schedule-check'], suite='trading')
     preview_check('mixed PPA and heat-rate trades, exact worker custody and browser', [*preview, '--demo-instruments-check', '--browser-check', '--browser', str(browser)], suite='trading')
     preview_check('scheduled swap settlement, delegated operations and lifecycle browser', [*preview, '--scheduled-swap-check', '--browser-check', '--browser', str(browser)], suite='settlement')
+    preview_check(
+        "whole swap books read as one, compared with each swap read alone (0586)",
+        [*preview, "--large-swap-books-check"],
+        suite="portfolio",
+    )
     preview_check('typed factor units, cross-commodity lifecycle and risk', [*preview, '--factor-swap-check', '--browser-check', '--browser', str(browser)], suite='trading')
     preview_check('published index fixing price and risk', [*preview, '--index-fixing-check'], suite='trading')
     preview_check('Blotter close-out drafts, settled periods, refusals and browser', [*preview, '--close-out-drafts-check', '--browser-check', '--browser', str(browser)], suite='trading')

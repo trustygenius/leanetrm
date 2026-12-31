@@ -307,9 +307,8 @@ def check_publication_expiry(client,query,manifest,positions,principal,grants):
       PERFORM nextval('security.publication_expiry_barrier');
       PERFORM pg_sleep(GREATEST(0,extract(epoch FROM ((SELECT granted_to FROM security.role_grants WHERE id='{market_grant}')-clock_timestamp())))+0.05);
     END IF;"""
-    # Single-pass dispatch (0475) reaches checked_at := clock_timestamp() for ordinary callers.
-    # Match that exact boundary rather than whitespace around its BEGIN token.
-    handoff='checked_at := clock_timestamp();'
+    # The first step reads what the request was recorded to hold (D656), so the barrier comes before it.
+    handoff = "\n held boolean;\nBEGIN\n"
     assert original.count(handoff)==1
     try:
         query(f"""CREATE SEQUENCE security.publication_expiry_barrier;
@@ -321,7 +320,7 @@ def check_publication_expiry(client,query,manifest,positions,principal,grants):
           ('{read_grant}','{principal}','{read_role}','{manifest['tenantId']}','{manifest['workspaceId']}',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',false),
           ('{market_grant}','{principal}','{market_role}','{manifest['tenantId']}','{manifest['workspaceId']}',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '2 seconds',false);
         UPDATE security.role_grants SET revoked=true WHERE id::text IN({grants});""")
-        query(original.replace(handoff,barrier+'\n '+handoff,1))
+        query(original.replace(handoff, handoff + barrier + "\n", 1))
         client.call('trading/positions',positions,expected=403)
         assert query('SELECT is_called FROM security.publication_expiry_barrier;')=='t', 'Grant must expire during Rights, not before the business read'
     finally:

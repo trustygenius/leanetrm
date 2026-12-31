@@ -1,3 +1,60 @@
+## Large books of swaps and a request's permissions (D656 and D657, `claude/elegant-gates-rjnjea` branch)
+
+Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on `master` at
+`a0608e35`, on Linux against disposable PostgreSQL 19 clusters and synthetic data only.
+The measured times are in the [large-book benchmark](large-book-benchmark.md).
+
+| Check | Result |
+| --- | --- |
+| `tools/check_request_permissions.py` | Passed. Each kind of request holds exactly what its grants give, 500 repeated checks look up no grant, and access that ends, starts, is revoked or is disabled takes effect at once. |
+| `tools/run_preview.py --check` | Passed, 1,723 checks. |
+| `tools/check_large_swap_books.py`, run by `tools/run_preview.py --large-swap-books-check` | Passed. 21 reads agree with the functions they replace in 18 cases, and five reads that wait for a table do not answer from a permission or a worker's claim that ended meanwhile. |
+| `tools/run_preview.py --demo-instruments-check` | Passed, 148 checks. 66 swaps, read 64 at a time, give the same page, stream and refusals as each swap read alone. |
+| `--factor-swap-check`, `--scheduled-swap-check`, `--ppa-bookings-check`, `--physical-crude-check`, `--swap-risk-holdings-check` | Each passed. |
+| Deliberate faults in the two migrations | All five in 0585 are caught. In 0586, every fault that changes an answer in the synthetic data is caught. The rest leave a second rule that gives the same answer, or need a schedule larger than any swap here has. |
+| Upgrade of a populated 0584 database with booked, amended and settled swaps | 167 answers for seven profiles, 64 of them refusals, are the same before and after, from the 0584 API and from this one, apart from identifiers that also differ between two runs of the 0584 API, the build's fingerprint and one first-run work counter. |
+| `tools/check_all.py --group repository`, `managed`, `database`, `settlement` and `assistant` | Each passed. The settlement group ran the scheduled swap screens with Chromium. |
+| `--side-observation-check`, `--lng-cargo-check`, `--valuation-status-check`, `--exchange-intake-check` | Each passed with Chromium. |
+| `--execution-commissions-check`, `--connected-portfolio-check`, `--desk-fields-check`, `--retained-schedule-check` | Each passed. |
+| `tools/check_retained_swap_schedule_reads.py` | Passed. |
+
+The other groups and browser suites of `tools/check_all.py` were not run on this machine.
+
+- **Found by the first two independent adversarial reviews:** a permission that ended
+  while a set read waited for a table was still honoured; a set with several unreadable
+  swaps could name a later one's refusal; a swap that could not be read held back the good
+  rows before it; and the benchmark counted a wrong answer as a refusal. All were fixed.
+- **Found by the review of those fixes:** the calendar terms of a set could still be
+  answered from a permission, or a risk worker's claim, that ended while a nested function
+  waited. The read now asks again once it has its rows, and the new wait cases fail
+  without that.
+- **Found while testing:** in 0584 an unreadable swap ended a streamed list with a general
+  error that named no reason. It now ends with that swap's own reason.
+- **Found by the benchmark:** saving a swap looked its new side up again for every side in
+  the workspace, so booking slowed as the book grew.
+- **Found by the pull request's checks:** the book read called the read of multi-month
+  terms even when no swap in it had any, so an ordinary swap depended on the observation
+  tables it does not use. It is now called only for a book with a multi-month swap.
+  `tools/run_preview.py --side-observation-check` failed before that and passes since. An
+  earlier version of this record listed the check that caught it as passed; that file only
+  defines the check for other runs, so running it by itself had tested nothing.
+- **Also found by them:** the LNG upgrade check runs the application on a database that
+  still lacks the later migrations, where the recheck of one instrument's schedules called
+  a function added by 0586. One instrument is again rechecked by its own read; the set
+  read is used for several. An installation applies its migrations before it starts the
+  application, so none was affected.
+- **A slow build machine:** the connected portfolio check once exceeded the worker's
+  15-second limit for loading its inputs. That machine's build steps took 402 s, against
+  274 s in an earlier run. Side by side on one machine, the ten loads of that check took
+  3.7 to 5.2 s with this change and 3.9 to 5.9 s without it.
+- **Changed tests:** the crude expiry check pauses inside the permission check. It now
+  pauses before the recorded answer is read, or it would never have run. The count of
+  calendar terms read for one swap now covers every multi-month swap instead of one, and
+  expects one read for a swap whose two sides are the same side. The checks of access
+  that ends while a command waits (`Contexts.expiring`) ended a role grant by a write with
+  the triggers skipped, which a request that keeps the end from its admission does not
+  see. The grant now ends by the clock, from just before the request is admitted.
+
 ## A power location has a day-ahead and a real-time price (D655, `claude/elegant-gates-rjnjea` branch)
 
 Verified on 31 December 2026 on branch `claude/elegant-gates-rjnjea`, on

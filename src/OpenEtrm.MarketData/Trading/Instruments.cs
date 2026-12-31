@@ -44,7 +44,7 @@ public abstract record Side
     internal virtual (ReferenceKey OutputQuantity, ExactDecimal Conversion, string Implementation)? NativeQuantityTransform => null;
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Side, DefinitionIdentity> identities = new();
-    public DefinitionIdentity EconomicIdentity => identities.GetValue(this, static side => DefinitionIdentity.For(side));
+    public DefinitionIdentity EconomicIdentity => identities.GetValue(this, DefinitionIdentity.Compute);
     internal bool TryEconomicIdentity(out DefinitionIdentity identity)
     {
         if (identities.TryGetValue(this, out identity!)) return true;

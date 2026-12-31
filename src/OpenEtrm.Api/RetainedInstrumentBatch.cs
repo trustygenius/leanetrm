@@ -39,6 +39,43 @@ internal sealed partial class RetainedScheduleStore
         await Execute(connection,"RELEASE SAVEPOINT "+savepoint,cancellation);
         return batch;
     }
+    // What this store's next reads of these instruments answer from, until it is disposed: one batch for each context. The
+    // owner requires its authority after the last of them and before publishing anything they returned. An instrument no
+    // batch holds is read on its own.
+    internal async Task<ReadTogether> Together(NpgsqlConnection connection,IEnumerable<(Guid Instrument,Guid? Context,DateTimeOffset? AsOf)> reads,CancellationToken ct)
+    {
+        if(together is not null)throw new InvalidOperationException("One set of instruments is read together at a time.");
+        var batches=new Dictionary<(Guid? Context,DateTimeOffset? AsOf),InstrumentBatch>();
+        foreach(var context in reads.Distinct().GroupBy(read=>(read.Context,read.AsOf),read=>read.Instrument))
+            if(await LoadBatch(connection,[..context],context.Key.Context,context.Key.AsOf,ct) is {} batch)batches.Add(context.Key,batch);
+        return together=new(this,connection,batches);
+    }
+    private ReadTogether? together;
+    internal sealed class ReadTogether(RetainedScheduleStore store,NpgsqlConnection connection,
+        IReadOnlyDictionary<(Guid? Context,DateTimeOffset? AsOf),InstrumentBatch> batches):IDisposable
+    {
+        internal InstrumentBatch? Holding(NpgsqlConnection reading,Guid instrument,Guid? context,DateTimeOffset? asOf)=>
+            ReferenceEquals(reading,connection)&&batches.TryGetValue((context,asOf),out var batch)&&batch.Holds(instrument)?batch:null;
+        internal async Task RequireAuthority(CancellationToken ct)
+        {foreach(var batch in batches.Values)await batch.RequireAuthority(connection,ct);}
+        public void Dispose()=>store.together=null;
+    }
+    // Runs reads and returns the failure that ended them, leaving the request usable: a read the database refuses aborts its
+    // transaction, and what was read before it still has to be authorized and published.
+    internal static async Task<ExceptionDispatchInfo?> Attempt(NpgsqlConnection connection,Func<Task> reads,CancellationToken ct)
+    {
+        const string savepoint="retained_reads";
+        ExceptionDispatchInfo? failure=null;
+        await Execute(connection,"SAVEPOINT "+savepoint,ct);
+        try{await reads();}
+        catch(MarketDataException error)
+        {
+            failure=ExceptionDispatchInfo.Capture(error);
+            await Execute(connection,"ROLLBACK TO SAVEPOINT "+savepoint,ct);
+        }
+        await Execute(connection,"RELEASE SAVEPOINT "+savepoint,ct);
+        return failure;
+    }
     private static async Task Execute(NpgsqlConnection connection,string sql,CancellationToken ct)
     {await using var command=ScheduleStore.Command(connection,sql);await command.ExecuteNonQueryAsync(ct);}
     private static MarketDataException Rebooking(string code)=>new(code,"The booked instrument has no supported complete retained schedule and must be rebooked.");
@@ -73,6 +110,7 @@ internal sealed partial class RetainedScheduleStore
             cancellation.ThrowIfCancellationRequested();
         }
 
+        internal bool Holds(Guid instrument)=>reads.ContainsKey(instrument);
         // The instrument's programs, or the refusal its own read would have raised.
         internal ImmutableArray<RetainedSideProgram> Programs(Guid instrument)
         {

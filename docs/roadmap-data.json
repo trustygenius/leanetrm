@@ -488,8 +488,8 @@
       "status": "unknown",
       "unknownCategory": "Scale & HA/DR Qualification",
       "title": "Production Workload Scale, Latency & Multi-Region HA/DR",
-      "built": "Workspace ceilings admit up to 100,000 trades/positions; synthetic 2-node Swarm workloads and 256-trade benchmarks are documented.",
-      "gap": "Performance above 256 trades/positions, 100k+ FTR paths under intraday concurrency, multi-desk peak load and production HA/DR failover preserving PostgreSQL commit-timestamp continuity must be qualified per installation.",
+      "built": "Workspace ceilings admit up to 100,000 trades/positions; synthetic 2-node Swarm workloads and a benchmark of futures and swaps up to 10,000 trades on one machine are documented.",
+      "gap": "Performance above 10,000 trades, large books of physical trades and options, 100k+ FTR paths under intraday concurrency, multi-desk peak load and production HA/DR failover preserving PostgreSQL commit-timestamp continuity must be qualified per installation.",
       "doc": "docs/hosted-pilot.md"
     },
     {

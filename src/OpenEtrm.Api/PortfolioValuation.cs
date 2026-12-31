@@ -718,9 +718,12 @@ public sealed class PortfolioValuation(PreviewDatabase database)
                 portfolio=new(portfolio.Instruments,portfolio.Positions,portfolio.Setup with{AccountingFacts=facts.ToImmutable()});
             }
             var source=holdings[0];materialized.Add(new(source.Data,source.Frame,source.Snapshot,portfolio,SwapMeasure){Trades=SwapTrades(holdings),Swaps=holdings});
-            var rows=marketHoldings.ToDictionary(h=>h.Row.Id("trade_id"),h=>h.Row);
+            var held=holdings.ToDictionary(h=>h.Row.Id("trade_id"));
             foreach(var position in portfolio.Positions)
-                evidence.Add(Evidence(rows[position.TradeId],position,SwapMeasure,"publication_order",marketHoldings.Single(h=>h.Row.Id("trade_id")==position.TradeId).Instrument is CrossCommodityScheduledSwap?"heat_rate":SwapType));
+            {
+                var holding=held[position.TradeId];
+                evidence.Add(Evidence(holding.Row,position,SwapMeasure,"publication_order",holding.Instrument is CrossCommodityScheduledSwap?"heat_rate":SwapType));
+            }
         }
         foreach(var preparedModule in preparedModules.Where(m=>m.AfterSwaps))
         {
@@ -956,8 +959,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         var kept=ExcludedPosition.Keep([..holdings.Select(holding=>holding.Row)],excluded)
             .Select(row=>(row.Id("trade_id"),row.Id("binding_id"))).ToHashSet();
         var schedules=new RetainedScheduleStore(database);
-        foreach(var instrument in holdings.Select(holding=>holding.Instrument).DistinctBy(instrument=>instrument.Id))
-            await schedules.RequireCurrent(connection,instrument,exact.ContextId!.Value,at,ct);
+        foreach(var batch in holdings.Select(holding=>holding.Instrument).DistinctBy(instrument=>instrument.Id).Chunk(RetainedScheduleStore.InstrumentBatch.Size))
+            await schedules.RequireProgramAuthority(connection,[..batch.Select(instrument=>(instrument.Id,instrument.Sides.Length))],exact.ContextId!.Value,at,ct);
         return [..holdings.Where(holding=>kept.Contains((holding.Row.Id("trade_id"),holding.Row.Id("binding_id"))))];
     }
 

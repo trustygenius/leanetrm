@@ -12719,8 +12719,9 @@ Decision.
 - `FuturesHoldings.MaximumTrades` (100,000) names the futures domain's existing
   bound; the Blotter pivot now admits that many positions instead of 256.
 
-Remaining limits. No benchmark has been run above 256 trades: Blotter,
-valuation, risk and close timings at thousands of trades are unmeasured.
+Remaining limits. When this was decided no benchmark had been run above 256 trades.
+[D657](#d657--the-swaps-of-a-book-are-read-together) has since measured the Blotter,
+booking and risk on growing books; close jobs are still unmeasured at that size.
 Revisions per trade stay at 256. Other reads keep their own bounds, including
 the settlement statement's 256 active gas trades, the crude position
 directory's latest 256 revisions and risk's explicit selection of up to 256
@@ -14669,6 +14670,8 @@ transactions; weakening `authorized_pre_pilot` parity on non-current `checked_at
 reads; bypassing `operation_knowledge`/`operation_trading` without guarding
 their view contracts; and skipping `security.epoch` or helper tamper attestation
 in the migration.
+Within one request, [D656](#d656--a-request-looks-up-its-permissions-once) has since
+kept a request's own permissions.
 
 Remaining limitations: updated full multi-group CI execution, PR review/merge
 and any hosted deployment qualification remain separate gates. Local disposable
@@ -18802,3 +18805,98 @@ nobody changed.
 - An assignment still cannot be moved to another curve or withdrawn, for either market.
 - A close comparison of booked power still covers one location and market per trade.
 - Structured power products and tolls keep their own price selection.
+
+## D656 — A request looks up its permissions once
+
+Requested by the owner on 2026-12-31. On branch `claude/elegant-gates-rjnjea`, not merged.
+It replaces one choice of D560, which rejected keeping authorization answers between
+calls.
+
+**Problem.** Every database routine checks the permissions it needs, and each check joined
+the request's grants again. Reading a book of swaps repeated one unchanged answer
+thousands of times.
+
+**Decision.** `security.use_context`, which admits a request, records what the request
+holds: every permission, the instant that record stops being true and the count of access
+changes so far. `security.has_permission` answers yes or no from the record and otherwise
+looks the permission up as before.
+
+- The record stops being true when the first permission ends or when a grant that has not
+  started yet starts, whichever is earlier.
+- Changing an account, a membership, a grant or a role's permissions moves the count. A
+  change by another session waits for the requests that are running, because each holds
+  the access record from its admission. A change by the request itself moves the count,
+  so its next check is looked up.
+- Only a person's or a service account's own request is recorded. An agent, an API token
+  and a scheduled run depend on more than grants, so each of their checks is still looked
+  up.
+- Nothing is carried from one request to the next.
+
+**Rejected alternatives.** A key that stays valid for later requests until it times out
+would let somebody whose access was just removed keep it until then. Dropping the checks
+inside each routine and trusting the caller would leave a routine open to any other
+caller.
+
+**What D560 said.** It rejected keeping authorization answers "across calls or
+transactions". Across transactions stays rejected. Within one request the answer cannot
+change unseen, for the reasons above, so repeating the lookup protected nothing.
+
+## D657 — The swaps of a book are read together
+
+Requested by the owner on 2026-12-31. On branch `claude/elegant-gates-rjnjea`, not merged.
+
+**Problem.** D534 let a workspace hold 100,000 trades but nothing had been measured above
+256. A book of 265 mixed trades took 8 seconds to list, and one of about 600 reached the
+15-second limit of a request. The time went into asking the same questions for every side
+of every swap: which publications the request knows, which reference data, market and
+calendars it may see, and whether the swap has settlements.
+
+**Decision.** A read asks each question once for the trades it covers.
+
+- `security.readable_swap_schedules` names the booked swaps of a set that a request may
+  read. It only ever answers yes. Every other instrument goes to the single read, which
+  decides it and names its refusal as before. Each batch of 64 is authorized when it is
+  read and again after it is decoded, before anything is published.
+- Settlement states, calendar terms, multi-month terms and commissions have one read for
+  many trades. The read of one trade is the same query for one key.
+- The row rules of five commission and option tables ask each question once for a
+  statement instead of once for a row.
+- Five indexes serve lookups that scanned every booked instrument, revision or settlement
+  record for one trade.
+- In the API, repeated searches of a list became keyed lookups. An immutable Side or
+  calendar policy works out its economic identity once. The observation definitions of a
+  market revision are indexed once.
+- Saving a swap looked its own new side up again for every side in the workspace, so
+  booking slowed as the book grew. `security.staged_economic_side` only reads, and is now
+  declared `STABLE`, so PostgreSQL asks it once and uses the table's key.
+- The rows of a list are prepared 64 at a time. When one cannot be read, the rows before
+  it are still valued and sent, and the read ends with that row's own reason. Before, an
+  unreadable swap ended a streamed list with a general error that did not name the reason.
+- `tools/benchmark_large_book.py` measures a growing book. The
+  [large-book benchmark](large-book-benchmark.md) records what was measured, on what, and
+  what was not.
+
+**A permission that ends during a read.** A read that waits for a table must not answer
+from what it was allowed before the wait. A set read that decides access itself therefore
+asks again once it has its rows. The same holds for a risk worker whose claim on its job
+ends.
+
+**What does not change.** No value, identity, stored record or interface changes, and the
+only refusal that changes is the general error above. `tools/check_large_swap_books.py`
+compares 21 reads with the functions they replace, in 18 cases that include earlier
+knowledge, archived history, withdrawn sources, unpublished schedules, physical sides and
+an account that lost its roles, and ends a permission or a claim while a read waits.
+`run_swap_batch_checks` compares a book of more swaps than one batch holds with the same
+book read swap by swap, as a page and as a stream, whole and with a swap that cannot be
+read on each side of the boundary.
+
+**Remaining.**
+
+- Booking a swap takes about 0.7 seconds whatever the size of the book, and bookings take
+  turns.
+- A single request for a list or risk reaches its 15-second limit at about 10,000 of the
+  benchmark's trades. The screens' streams allow 60 seconds.
+- A list reads the settlement states of all its swaps before it sends the first row.
+- Agents, API tokens and scheduled runs still look up each permission check (D656).
+- The other limits of 256 stay: revisions of one trade, an explicit choice of trades for
+  risk, a settlement statement's active gas trades.

@@ -56,7 +56,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
  private static T One<T>(IEnumerable<T> source)
  {var rows=source.Take(2).ToArray();return rows.Length==1?rows[0]:throw Error("swap_definition","An exact side reference is missing or ambiguous.");}
  private static string Exact(ExactMoney value)=>value.ToExactString();
- private static JsonElement Json(object value)=>JsonSerializer.SerializeToElement(value,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+ private static JsonElement Json(object value)=>JsonSerializer.SerializeToElement(value,JsonSerializerOptions.Web);
  private PaymentRule Payment(PreviewData data,SwapPaymentInput input,SideCalendarPolicy policy)
  {
   if(input.Calendar is not null)throw Error("side_calendar_conflict","Select the payment calendar in the Side policy, not inside a period rule.");
@@ -208,7 +208,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
   }
   if(frame.ContextId is not {} contextId)throw Error("swap_context","Pricing requires the retained financial context.");
   var context=await ReadContext(connection,frame,ct,inputs);
-  if(retained is not null)body=SideCalendarPolicies.Retain(body,slot=>DefinitionIdentity.For(retained.Sides[slot].Side).Canonical);
+  if(retained is not null)body=SideCalendarPolicies.Retain(body,retained);
   else if(instrumentId is {} published)body=await RetainedTerms(connection,frame,body,published,ct);
   else data=await SideCalendarPolicies.Prepare(connection,data,SideCalendarPolicies.Inputs(body),ct);
   var terms=Resolve(data,body,instrumentId,fixedId,floatingId);var snapshot=data.Snapshot(frame).WithKnowledge(contextId,SchedulePreview.ParseAt(context.KnownAt));
@@ -336,7 +336,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
   new{code="swap_price_source_unavailable",message="This market has no swap-eligible index or published contract schedule, so a swap has no floating price to choose."};
  private static SwapPaymentInput? StoredPayment(JsonElement row,string key)
  {
-  var input=row.GetProperty(key);return input.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapPaymentInput>(input.GetRawText(),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+  var input=row.GetProperty(key);return input.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapPaymentInput>(input.GetRawText(),JsonSerializerOptions.Web);
  }
  // Position and risk reads select RLS-visible heads before book scope and term
  // hydration, so an older book cannot resurrect a moved trade.
@@ -389,7 +389,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
    row.Id("reference_revision_id")!=data.ReferenceRevision.RevisionId||row.Text("implementation")!=Convention)
    throw Error("swap_definition","The retained swap requires its exact supported reference and model versions.");
   SideCalendarPolicyInput? CalendarPolicy(string key)=>row.TryGetProperty(key,out var policy)&&policy.ValueKind==JsonValueKind.Object?
-   JsonSerializer.Deserialize<SideCalendarPolicyInput>(policy.GetRawText(),new JsonSerializerOptions(JsonSerializerDefaults.Web)):null;
+   JsonSerializer.Deserialize<SideCalendarPolicyInput>(policy.GetRawText(),JsonSerializerOptions.Web):null;
   var sampling=SwapObservationCompatibility.Mode(StoredAveraging(row.Text("averaging")));
   var first=row.GetProperty("first_floating");
   if(row.OptionalId("first_floating_side_id") is not null&&first.ValueKind==JsonValueKind.Null)
@@ -407,11 +407,11 @@ public sealed partial class SwapStore(PreviewDatabase database)
    row.OptionalId("first_floating_side_id") is null?new(row.Text("fixed_price"),row.Text("quote_currency_code"),row.Text("fixed_from"),row.Text("fixed_to"),null,fixedPayment){CalendarPolicy=CalendarPolicy("fixed_calendar_policy")}:null,
    new(row.Text("curve_code"),row.Text("index_code"),row.Text("quote_currency_code"),row.Text("floating_from"),row.Text("floating_to"),null,
     null,null,floatingPayment,sampling.ResetFrequency,sampling.AveragingMethod,
-    custom.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<CustomCurveProjectionInput>(custom.GetRawText(),new JsonSerializerOptions(JsonSerializerDefaults.Web)),row.Text("floating_spread"),
-    observation.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapObservationScheduleInput>(observation.GetRawText(),new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+    custom.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<CustomCurveProjectionInput>(custom.GetRawText(),JsonSerializerOptions.Web),row.Text("floating_spread"),
+    observation.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapObservationScheduleInput>(observation.GetRawText(),JsonSerializerOptions.Web),
     new(row.Text("settlement_mode"),row.Text("settlement_mode")=="override"?row.Text("settlement_index_code"):null,row.OptionalText("settlement_projection_policy"))){CalendarPolicy=CalendarPolicy("floating_calendar_policy")},DefinitionRevisionId:row.Id("definition_revision_id"),
     Commodity:row.Text("quote_commodity_code"),TraderId:row.OptionalId("trader_id"),TraderRevision:row.OptionalText("trader_revision") is {} tv?int.Parse(tv,CultureInfo.InvariantCulture):null,Memo:row.OptionalText("memo"),TradeDate:row.OptionalText("trade_date")??row.Text("booking_date"),LegalEntityId:row.OptionalId("legal_entity_id"),LegalEntityRevision:row.OptionalText("legal_entity_revision") is {} lev?int.Parse(lev,CultureInfo.InvariantCulture):null,CounterpartyId:row.OptionalId("counterparty_id"),CounterpartyRevision:row.OptionalText("counterparty_revision") is {} cpv?int.Parse(cpv,CultureInfo.InvariantCulture):null,
-    FirstFloating:first.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapFloatingInput>(first.GetRawText(),new JsonSerializerOptions(JsonSerializerDefaults.Web)),SwapType:row.OptionalId("first_floating_side_id") is null?"financial_fixed_floating":"financial_floating_floating",FirstCoefficient:row.OptionalId("first_floating_side_id") is null?null:row.Text("fixed_coefficient"));
+    FirstFloating:first.ValueKind==JsonValueKind.Null?null:JsonSerializer.Deserialize<SwapFloatingInput>(first.GetRawText(),JsonSerializerOptions.Web),SwapType:row.OptionalId("first_floating_side_id") is null?"financial_fixed_floating":"financial_floating_floating",FirstCoefficient:row.OptionalId("first_floating_side_id") is null?null:row.Text("fixed_coefficient"));
  }
  private static void ValidateProjections(FinancialSwapValue value,JsonElement row)
  {
@@ -680,18 +680,37 @@ public sealed partial class SwapStore(PreviewDatabase database)
   // positions share only the unit value of their exact retained instrument.
   var bindingValuations=0;
   work.SupplementalMarketLoads=markets.IsEmpty?0:1;
-  foreach(var row in rows)
+  var settlements=await SettlementStates(connection,[..rows.Select(r=>r.Id("trade_id"))],ct);
+  bool Settling(JsonElement row)=>settlements[row.Id("trade_id")].GetProperty("occurrences").GetArrayLength()!=0;
+  (PreviewData Data,InputFrame Frame) Market(JsonElement row)
   {
    var revision=row.Id("definition_revision_id");
-   var market=data.DefinitionRevision.RevisionId==revision?(Data:data,Frame:frame):One(markets.Where(m=>m.Data.DefinitionRevision.RevisionId==revision));
+   return data.DefinitionRevision.RevisionId==revision?(data,frame):One(markets.Where(m=>m.Data.DefinitionRevision.RevisionId==revision));
+  }
+  // An instrument whose unit an earlier row prepared is not read again, unless the row is valued by its settlement.
+  bool Unread(JsonElement row)=>Settling(row)||!identities.ContainsKey(row.Id("instrument_id"))&&
+   !scheduledValues.ContainsKey((Market(row).Data.DefinitionRevision,row.Id("instrument_id")));
+  foreach(var chunk in rows.Chunk(RetainedScheduleStore.InstrumentBatch.Size))
+  {
+   using var together=await schedules.Together(connection,chunk.Where(Unread).Select(row=>RetainedRead(row.Id("instrument_id"),Market(row).Frame)),ct);
+   var prepared=new List<Func<CancellationToken,PricedRow>>(chunk.Length);
+   // The rows before one that fails are still valued and published, so the read reports the failure of the first row in order.
+   var failure=await RetainedScheduleStore.Attempt(connection,async()=>{foreach(var row in chunk)prepared.Add(await Prepare(row));},ct);
+   await together.RequireAuthority(ct);
+   foreach(var unit in prepared)yield return unit;
+   failure?.Throw();
+  }
+  async Task<Func<CancellationToken,PricedRow>> Prepare(JsonElement row)
+  {
+   var market=Market(row);
    var terms=Terms(market.Data,row,market.Frame.Id);var id=row.Id("instrument_id");
    var source=market.Data;
    var book=One(books.Where(b=>b.Id("id")==row.Id("book_id")));
    SidedInstrument instrument;Func<CancellationToken,HeldValue> calculate;
    // D220: a position-specific failure leaves the position unvalued at the close, with that code; any other failure fails the read.
-   var settlement=await SettlementState(connection,row.Id("trade_id"),ct);
-   if(settlement.GetProperty("occurrences").GetArrayLength()!=0)
+   if(Settling(row))
    {
+    var settlement=settlements[row.Id("trade_id")];
     bindingValuations++;
     PreparedLifecycle? lifecycle=null;string? reason=null;
     try{lifecycle=await PrepareLifecycle(connection,source,market.Frame,row,terms,settlement,ct,schedules,sourceHistories,preparationScope,inputs);}
@@ -758,7 +777,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
     };
    }
    work.Valuations=values.Count+scheduledValues.Count+bindingValuations;
-   yield return cancellation=>
+   return cancellation=>
    {
     var held=calculate(cancellation);
     var holding=JsonNode.Parse(HoldingRow(source,row,book,terms,instrument,held).GetRawText())!.AsObject();

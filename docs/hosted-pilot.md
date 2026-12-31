@@ -1067,6 +1067,32 @@ Merged on `master` in PR #687. It needs migration 0583 and no other stop.
   curve, nothing beyond the ordinary release backup. After it, go back only by restoring
   the backup taken before the upgrade.
 
+### Large books of swaps (D656 and D657, migrations 0585 and 0586)
+
+On branch `claude/elegant-gates-rjnjea`, not merged. It needs migration 0584 and no other
+stop.
+
+- **Migrations.** `0585_request_permissions.sql` adds three columns to
+  `security.request_contexts` and changes `security.use_context` and
+  `security.has_permission`. `0586_large_swap_books.sql` adds five indexes, the reads that
+  cover several trades and a view, changes the reads of one trade to use them, and
+  replaces the row rules of five commission and option tables with the same rules asked
+  once. It also declares `security.staged_economic_side` `STABLE`. Both refuse to run if
+  the text, owner, settings or privileges of a function they build on differ from 0584.
+  Both take the write epoch and the database-wide publication lock, with a five-second
+  lock timeout. Building the indexes holds that lock for as long as it takes to read the
+  swap tables.
+- **Stored data.** No trade, schedule, settlement, account or grant changes.
+- **Prerequisite.** Stop the API and workers, apply both migrations and start this
+  release's API and workers. This release's API needs functions 0586 adds. An API of 0584
+  can run on the migrated database, because the reads it calls keep their signatures.
+- **Affected interfaces.** The same requests return the same answers, with one exception: a
+  streamed trade list that meets a swap it may not read ends with that swap's own reason
+  instead of a general error.
+- **After the upgrade.** Qualify the installation with its own trades: see the
+  [large-book benchmark](large-book-benchmark.md).
+- **Recovery.** Nothing beyond the ordinary release backup.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

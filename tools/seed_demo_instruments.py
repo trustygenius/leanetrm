@@ -2,6 +2,7 @@
 from synthetic_side_calendars import all_dates_policy
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid5
 import json
 from preview_client import PreviewClient
@@ -27,33 +28,133 @@ def owned_client(url, run_id, owned_root):
     return c
 
 
-def seed_heat_rates(c):
-    frames = sorted(execution_frames(c.call('workspace')), key=lambda f: f['at'])
+def heat_rate_commands(c: PreviewClient) -> list[dict[str, Any]]:
+    """The booking requests of the example's heat-rate swaps."""
+    frames = sorted(execution_frames(c.call("workspace")), key=lambda f: f["at"])
     commands = []
-    payment = dict(frequency='monthly', rule='day_of_following_month', days=None, dayOfMonth=18,
-                   dayBasis=None, shortMonth='reject', adjustment='unadjusted', calendar=None, implementation='monthly_payment_date_rules_v1')
+    payment = {
+        "frequency": "monthly",
+        "rule": "day_of_following_month",
+        "days": None,
+        "dayOfMonth": 18,
+        "dayBasis": None,
+        "shortMonth": "reject",
+        "adjustment": "unadjusted",
+        "calendar": None,
+        "implementation": "monthly_payment_date_rules_v1",
+    }
     for frame in frames:
-        context = dict(snapshotId=frame['id'], convention='independent_side_financial_swap_v2', knowledgeMode='current')
-        catalog = c.call('swaps/catalog', context)
-        gas = next(i for i in catalog['indices'] if i['definitionRevisionId'] == REV and i['curve'] == 'base_forward')
-        power = next(i for i in catalog['indices'] if i['definitionRevisionId'] == REV and i['curve'] == 'local_power_all_in')
-        for sample, amount, rate, coefficient in [('receive_power', '1000', '7', '1'), ('pay_power', '250', '8', '-1')]:
-            def side(index, quantity):
-                return dict(calendarPolicy=all_dates_policy(observation=True), basis='period_total', quantity=next(q['specification'] for q in index['quantityChoices'] if q['specification']['code'] == index['quantityCode']), amount=None,
-                            allocation=None, priceApplication='period_average_times_quantity_v1', power=None,
-                            periods=[dict(amount=quantity, fixed=None, floating=dict(settlement=dict(mode='curve_target',index=None,projectionPolicy=None),curve=index['curve'], index=index['index'], currency=index['currencyCode'],
-                                deliveryFrom='2021-01-01', deliveryTo='2021-02-01', paymentSchedule=payment, resetFrequency='monthly', averagingMethod='none', spread='0'))])
+        context = {
+            "snapshotId": frame["id"],
+            "convention": "independent_side_financial_swap_v2",
+            "knowledgeMode": "current",
+        }
+        catalog = c.call("swaps/catalog", context)
+        gas = next(
+            i
+            for i in catalog["indices"]
+            if i["definitionRevisionId"] == REV and i["curve"] == "base_forward"
+        )
+        power = next(
+            i
+            for i in catalog["indices"]
+            if i["definitionRevisionId"] == REV and i["curve"] == "local_power_all_in"
+        )
+        for sample, amount, rate, coefficient in [
+            ("receive_power", "1000", "7", "1"),
+            ("pay_power", "250", "8", "-1"),
+        ]:
+
+            def side(index: dict[str, Any], quantity: str | None) -> dict[str, Any]:
+                return {
+                    "calendarPolicy": all_dates_policy(observation=True),
+                    "basis": "period_total",
+                    "quantity": next(
+                        q["specification"]
+                        for q in index["quantityChoices"]
+                        if q["specification"]["code"] == index["quantityCode"]
+                    ),
+                    "amount": None,
+                    "allocation": None,
+                    "priceApplication": "period_average_times_quantity_v1",
+                    "power": None,
+                    "periods": [
+                        {
+                            "amount": quantity,
+                            "fixed": None,
+                            "floating": {
+                                "settlement": {
+                                    "mode": "curve_target",
+                                    "index": None,
+                                    "projectionPolicy": None,
+                                },
+                                "curve": index["curve"],
+                                "index": index["index"],
+                                "currency": index["currencyCode"],
+                                "deliveryFrom": "2021-01-01",
+                                "deliveryTo": "2021-02-01",
+                                "paymentSchedule": payment,
+                                "resetFrequency": "monthly",
+                                "averagingMethod": "none",
+                                "spread": "0",
+                            },
+                        }
+                    ],
+                }
+
             # The managed factor contract derives the second-side schedule exactly.
             first, second = side(power, amount), side(gas, None)
-            commands.append({**context, **trade_booking(), 'operationId': str(uuid5(NAMESPACE, frame['at'] + ':' + sample)), 'bookId': BOOKS[1], 'executedAt': None,
-                'quantity': None, 'fixedCoefficient': None, 'discounting': False, 'fixed': None, 'floating': None, 'definitionRevisionId': REV,
-                'commodity': power['commodity'], 'swapType': 'scheduled_financial_swap', 'firstCoefficient': coefficient,
-                'scheduled': dict(implementation=catalog['factorOptions']['swapImplementation'], first=first, second={**second, 'basis': catalog['factorOptions']['quantityBasis']},
-                    factor=dict(denominatorQuantity=first['quantity'], numeratorQuantity=second['quantity'], value=rate, implementation=catalog['factorOptions']['factorImplementation'], unitConversionImplementation=catalog['factorOptions']['unitConversionImplementation']))})
+            commands.append(
+                {
+                    **context,
+                    **trade_booking(),
+                    "operationId": str(uuid5(NAMESPACE, frame["at"] + ":" + sample)),
+                    "bookId": BOOKS[1],
+                    "executedAt": None,
+                    "quantity": None,
+                    "fixedCoefficient": None,
+                    "discounting": False,
+                    "fixed": None,
+                    "floating": None,
+                    "definitionRevisionId": REV,
+                    "commodity": power["commodity"],
+                    "swapType": "scheduled_financial_swap",
+                    "firstCoefficient": coefficient,
+                    "scheduled": {
+                        "implementation": catalog["factorOptions"][
+                            "swapImplementation"
+                        ],
+                        "first": first,
+                        "second": {
+                            **second,
+                            "basis": catalog["factorOptions"]["quantityBasis"],
+                        },
+                        "factor": {
+                            "denominatorQuantity": first["quantity"],
+                            "numeratorQuantity": second["quantity"],
+                            "value": rate,
+                            "implementation": catalog["factorOptions"][
+                                "factorImplementation"
+                            ],
+                            "unitConversionImplementation": catalog["factorOptions"][
+                                "unitConversionImplementation"
+                            ],
+                        },
+                    },
+                }
+            )
+    return commands
+
+
+def seed_heat_rates(c: PreviewClient) -> list[dict[str, Any]]:
+    """Preview and book the example's heat-rate swaps, or return the trades an earlier run booked."""
+    commands = heat_rate_commands(c)
     for body in commands:
-        if not c.call('swaps/status', {'operationId': body['operationId']}).get('tradeId'):
-            c.call('swaps/preview', body)
-    return [c.call('swaps/book', body) for body in commands]
+        if not c.call("swaps/status", {"operationId": body["operationId"]}).get(
+            "tradeId"
+        ):
+            c.call("swaps/preview", body)
+    return [c.call("swaps/book", body) for body in commands]
 
 
 def seed_ppas(c, manifest):

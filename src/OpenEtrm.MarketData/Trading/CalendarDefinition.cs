@@ -36,9 +36,11 @@ public sealed record CalendarDefinition
             implementation!=Implementation||publication is {} proof&&(proof.CatalogId==Guid.Empty||proof.EventOrder<=0||!TradingInstant.IsSupported(proof.KnownFrom)))
             throw new MarketDataException("calendar_definition","Supply an exact calendar reference, bounded coverage, explicit weekend mask and distinct dated open/closed exceptions.");
         Key=key;From=from;To=to;WeekendMask=weekendMask;Exceptions=[..exceptions.OrderBy(e=>e.Date)];Publication=publication;
-        var overrides=Exceptions.ToDictionary(e=>e.Date,e=>e.Open);
-        BusinessDays=DateSet.Create(from,to,Enumerable.Range(0,to.DayNumber-from.DayNumber).Select(from.AddDays)
-            .Where(day=>overrides.TryGetValue(day,out var open)?open:(weekendMask&(1<<(((int)day.DayOfWeek+6)%7)))==0));
+        var open=new bool[to.DayNumber-from.DayNumber];
+        var firstWeekday=((int)from.DayOfWeek+6)%7;
+        for(var day=0;day<open.Length;day++)open[day]=(weekendMask&(1<<((firstWeekday+day)%7)))==0;
+        foreach(var exception in Exceptions)open[exception.Date.DayNumber-from.DayNumber]=exception.Open;
+        BusinessDays=DateSet.FromFlags(from,to,open);
     }
 
     public void RequireCoverage(DateOnly from,DateOnly to)

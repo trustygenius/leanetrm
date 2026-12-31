@@ -5,6 +5,7 @@ An editor drives the same authorized HTTP routes as the Interval series screen; 
 step checks its own interval counts and values, and a refusal, timeout or wrong count fails the run
 naming the workload and step. The report is a dictionary of measurements; the launcher prints it as
 JSON (docs/implementation.md, "Audited interval series")."""
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 import platform
 import subprocess
 import time
+from typing import Any
 from uuid import uuid4
 
 from preview_client import PreviewClient
@@ -222,13 +224,27 @@ def api_resident_bytes(pid):
     return int(kibibytes) * 1024
 
 
-def environment(query, dotnet):
-    sdk = subprocess.run([str(dotnet), '--version'], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30,
-                         env={**os.environ, 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1'}).stdout.strip()
-    return {'postgres': query('SHOW server_version;').split()[0], 'dotnet': sdk,
-            'cpu': f'{platform.machine()}, {os.cpu_count()} logical processors',
-            'memoryBytes': os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES'), 'os': platform.platform(),
-            'topology': 'One machine: client, API (the launcher\'s Debug build) and PostgreSQL; loopback HTTP and a Unix-socket database.'}
+def environment(
+    query: Callable[[str], str], dotnet: Path | str, build: str = "Debug"
+) -> dict[str, Any]:
+    """The software, processors and memory of a benchmark, and which build of the API it ran."""
+    sdk = subprocess.run(
+        [str(dotnet), "--version"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+        env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"},
+    ).stdout.strip()
+    return {
+        "postgres": query("SHOW server_version;").split()[0],
+        "dotnet": sdk,
+        "cpu": f"{platform.machine()}, {os.cpu_count()} logical processors",
+        "memoryBytes": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"),
+        "os": platform.platform(),
+        "topology": f"One machine: client, API (the launcher's {build} build) and PostgreSQL; loopback HTTP and a Unix-socket database.",
+    }
 
 
 def run_benchmark(url, query, dotnet, api_pid):

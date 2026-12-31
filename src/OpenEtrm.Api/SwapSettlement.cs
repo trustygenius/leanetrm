@@ -139,7 +139,7 @@ public sealed partial class SwapStore
         var states=new Dictionary<Guid,JsonElement>(distinct.Length);
         if(distinct.Length==0)return states;
         await using var command=ScheduleStore.Command(connection,
-            "SELECT t.trade_id,settlement_data.swap_state($1,t.trade_id)::text FROM unnest($2::uuid[]) AS t(trade_id)",
+            "SELECT trade_id,state::text FROM settlement_data.swap_states($1,$2)",
             manifest.CatalogId,distinct);
         await using var reader=await command.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))

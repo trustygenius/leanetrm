@@ -89,8 +89,12 @@ Not in this version:
   tank accounting for crude and LNG.
 - **Live data:** licensed exchange, broker and market-data feeds.
 
-Performance above 256 trades or positions has not been qualified, and any
-installation needs its own qualification before production use. The
+The trade list, booking and risk have been measured on synthetic books of up to 10,000
+futures and swaps on one 4-processor machine. A book of 5,000 lists in 7 seconds, with
+its first rows after 2, and a risk run takes about 7. The
+[large-book benchmark](docs/large-book-benchmark.md) names the workload and what it leaves
+out: physical trades and options, several people at once, the daily close and more than
+10,000 trades. Any installation needs its own qualification before production use. The
 [coverage map](docs/front-to-back-coverage.md) compares what works with what remains
 for each desk and commodity, and the [verified release](docs/hosted-pilot.md#verified-release-baseline)
 records what has been checked in a controlled hosted deployment.
@@ -147,7 +151,8 @@ Hosted activation requires separate qualification.
   Close-out creates an offsetting trade; it does not terminate the original.
   The supported futures, option, swap and PPA booking paths admit up to 100,000
   trades per workspace; the futures Blotter pivot admits up to 100,000 position
-  rows (D534). Performance above 256 trades or positions remains unqualified.
+  rows (D534). The [large-book benchmark](docs/large-book-benchmark.md) measures futures
+  and swaps up to 10,000 trades.
 - **Agreements, credit and confirmations:** versioned legal entities and
   counterparties, executed agreements with retained PDF evidence, product-specific
   credit clearance, and matched/disputed confirmations against the exact trade
@@ -1368,6 +1373,7 @@ automatically enrolled or ready to net.
 - [Physical power curves, hourly settlement and current limits](docs/power-curve-composition.md)
 - [Booked peak and shaped ATC close comparisons](docs/power-booked-roll.md)
 - [Power example and its limits](docs/power-preview.md)
+- [Large-book benchmark](docs/large-book-benchmark.md)
 - [Risk calculation benchmark](docs/risk-benchmark.md)
 - [Large dependency-graph benchmark](docs/connected-graph-benchmark.md)
 - [Curve risk settings, parallel rate attribution and FX risk](docs/curve-risk-settings.md)

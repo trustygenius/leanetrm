@@ -21,6 +21,26 @@ internal static class CalendarPolicyReplayChecks
             throw new Exception("The pure retained definition must preserve nullable synthetic publication evidence exactly.");
         try{SideCalendarPolicies.FromRetained(pureCanonical);throw new Exception("Native calendar hydration must still require its original publication proof.");}
         catch(MarketDataException error)when(error.Code=="side_calendar_policy"){}
+        // The sides of one read that retain the same policy share one decoded copy; a policy with another proof stays apart.
+        var policies=new RetainedCalendarPolicies();
+        string Terms(string side,SideCalendarPolicy policy)=>
+            $$"""{"contract":"synthetic_calendar_replay_v1","Side":"{{side}}","CalendarPolicy":{{DefinitionIdentity.For(policy).Canonical}}}""";
+        var shared=policies.Read(Terms("first",original));
+        if(!ReferenceEquals(shared,policies.Read(Terms("second",original)))||DefinitionIdentity.For(shared)!=DefinitionIdentity.For(original)||
+            DefinitionIdentity.For(policies.Read(Terms("first",newlyVisible)))!=DefinitionIdentity.For(newlyVisible)||
+            ReferenceEquals(shared,new RetainedCalendarPolicies().Read(Terms("first",original))))
+            throw new Exception("One read must share exactly the captured policies that are identical, and no other read's.");
+        if(!ReferenceEquals(SideCalendarPolicies.FromRetained(Terms("third",original),policies:policies).Retained,shared))
+            throw new Exception("Retained terms must take their captured policy from their own read.");
+        // The second text covers another period than the digest beside it.
+        foreach(var text in new[]{Terms("first",original).Replace("\"WeekendMask\":0","\"WeekendMask\":0.0",StringComparison.Ordinal),
+            Terms("first",original).Replace("2042-01-01","2043-01-01",StringComparison.Ordinal),"{}","[]","not a policy"})
+            for(var attempt=0;attempt<2;attempt++)
+                try{policies.Read(text);throw new Exception("A policy that is not complete and canonical must be refused on every read.");}
+                catch(MarketDataException error)when(error.Code=="side_calendar_policy"){}
+        var longer=SideCalendarPolicy.UseOne(new(reference,new(2040,1,1),new(2043,1,1),0,[],CalendarDefinition.Implementation,originalProof),true,false,true);
+        if(policies.Read(Terms("first",longer)).Payment.Calendar!.To!=new DateOnly(2043,1,1)||policies.Read(Terms("first",original)).Payment.Calendar!.To!=new DateOnly(2042,1,1))
+            throw new Exception("A policy with another coverage must never be answered with an earlier one.");
         // No current metadata is consulted to reinterpret a verified retained identity.
         var replay=SideCalendarPolicies.Resolve(null!,input);
         if(DefinitionIdentity.For(replay)!=DefinitionIdentity.For(original)||DefinitionIdentity.For(replay)==DefinitionIdentity.For(newlyVisible))
