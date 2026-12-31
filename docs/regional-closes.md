@@ -306,10 +306,14 @@ release declared unsupported:
 - The expanded As of details has a **Close convention** choice, offers unrecorded snapshots as
   "Working snapshot ·" entries, and lists a day's replaced closes under
   **Earlier closes for this day**.
-- Previews record every built-in frame as a close of a synthetic UTC session per
+- Previews record their built-in frames as closes of a synthetic UTC session per
   cutoff time (`tools/seed_session_closes.py`), with a new session version
   wherever the frame's curves change, and record each synthetic member's choice
-  of the session with the most closes.
+  of the session with the most closes. A frame of a separate bundle, between
+  minutes, without observations or listing a curve without contracts stays a
+  working snapshot. A close cannot carry a curve whose last contract has
+  expired, so a fixture leaves that curve out of its later frames and pins the
+  published fixing.
 
 Implementation calls, recorded for review:
 

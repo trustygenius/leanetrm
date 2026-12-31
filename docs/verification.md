@@ -17376,3 +17376,48 @@ over `master` `690b418`, synthetic data and owned disposable databases only.
   Python checks.
 
 Not run: hosted CI, the other `tools/check_all.py` groups and the web tests.
+
+### Preview with PPA examples: no close at the example's instant — 2026-12-31
+
+`tools/run_preview.py --with-ppa` stopped while recording the demo curve shocks:
+there was no recorded close at `2020-12-18T16:00:00Z`. The interval fixture
+listed the synthetic capacity curve without contracts from 16 December 2020,
+when its one contract expires, and a frame that lists a curve without contracts
+is not recorded as a close. The fixture now leaves the expired curve out and
+still pins its published fixing. Checked on Linux, 4 CPUs, PostgreSQL 19.0,
+.NET SDK 10.0.402, Node 24.24.0 (the repository pins 24.22.0) and Chrome for
+Testing 159, over `master` `a0608e3`, synthetic data and owned disposable
+databases only.
+
+- **Before** the fix, `--with-ppa` stopped with the reported error, and
+  `tests/test_preview_session_closes.py` failed on unmodified `a0608e3`: 16, 17
+  and 18 December had no recorded close, and the end-of-day session listed the
+  expired curve. `tools/check_all.py` runs this file with the Python tests.
+- **After** it, `--with-ppa` started and kept serving until it was stopped, a
+  minute after it was ready. It opens on the 18 December close and records
+  shocks for 22 held curves: the 12 of the plain preview and 10 that only the
+  PPA examples hold. The capacity curve reads its published price on that
+  close. The plain preview is unchanged.
+- `--with-ppa --with-custom-curves` and `--with-gas-basis-demo` also started and
+  kept serving for a minute.
+- `tools/run_preview.py --check` passed with `--ppa-check`,
+  `--close-risk-check`, `--close-risk-lease-check`, `--settlement-quarter-check`,
+  `--side-calendar-check`, `--retained-schedule-check`, `--power-context-check`
+  and `--scheduler-check`, and, each with `--browser-check`, with
+  `--ppa-bookings-check`, `--demo-instruments-check`,
+  `--ephemeral-context-check`, `--power-booked-roll-check` and
+  `--interval-curves-check`.
+- The Python tests (555), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the new test
+  file.
+
+An independent review of a first version, which dropped any curve without
+contracts while recording closes, found that it would also record a frame left
+incomplete on purpose. The recording rule is therefore unchanged and only the
+fixture was corrected.
+
+`--with-ppa --with-regional-seed` still stops while applying the regional seed,
+with `catalogue_source`. Unmodified `a0608e3` stops with the same error.
+
+Not run: hosted CI, the web tests, the other `tools/check_all.py` groups and
+`tools/check_all.py` itself, which refuses the local Node version.
