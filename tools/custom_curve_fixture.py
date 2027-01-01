@@ -1,8 +1,10 @@
 """Bounded original synthetic NG panels for custom-curve previews; no exchange claims."""
 from copy import deepcopy
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from preview_fixture import CAT, REV, R, M
+from zoneinfo import ZoneInfo
+
+from preview_fixture import CAT, REV, M, R
 
 
 def prepare(
@@ -12,11 +14,14 @@ def prepare(
     *,
     daily_lifecycle: bool = False,
     missing_final: bool,
+    closes: tuple[tuple[str, str], ...] = (),
 ) -> tuple[str, str, dict]:
     """Add the synthetic monthly, daily and frozen-source panels and their daily frames.
 
     missing_final leaves the published final settlement out of the 17 December frame, which then cannot price the curves
-    that freeze it; a preview that prices every close needs complete frames.
+    that freeze it; a preview that prices every close needs complete frames. closes are the time zones and local times at
+    which the monthly panel also has its day's price, for a history sampled at those times; each frame names them in
+    pricesAtClose, by instant and by its own price.
     """
     manifest=deepcopy(manifest)
     refs=[f"INSERT INTO ref_data.futures_products SELECT (jsonb_populate_record(NULL::ref_data.futures_products,to_jsonb(p)||'{{\"code\":\"custom_ng_future\",\"name\":\"Synthetic NG recipe future\"}}'::jsonb)).* FROM ref_data.futures_products p WHERE(p.catalog_id,p.revision_id,p.code)=({R},'test_gas_future');",
@@ -106,6 +111,23 @@ def prepare(
                 event=f'custom_curve_{code}_{day_index}_{ordinal}'
                 observations.append(f"INSERT INTO market_data.observations VALUES('{CAT}','{oid}','{REV}','{sid}',{R},'fixture','{event}','1','{role}','final','{instant}','{now}',{value},NULL);")
                 frame['observationIds'].append(oid);frame['curveContracts'][code].append(cid)
+                for position, (zone, local) in enumerate(
+                    closes if code == "ng_monthly" else ()
+                ):
+                    close = datetime.combine(
+                        day, time.fromisoformat(local), ZoneInfo(zone)
+                    ).astimezone(UTC)
+                    later = key(
+                        "f",
+                        1000000 + position * 100000 + day_index * 1000 + ordinal,
+                    )
+                    observations.append(
+                        f"INSERT INTO market_data.observations VALUES('{CAT}','{later}','{REV}','{sid}',{R},"
+                        f"'fixture','{event}_{close:%H%M}','1','{role}','final','{close.isoformat()}','{now}',{value},NULL);"
+                    )
+                    frame.setdefault("pricesAtClose", {}).setdefault(
+                        close.isoformat(), {}
+                    )[oid] = later
     market=market.replace('UPDATE ref_data.revisions SET','\n'.join(refs)+'\nUPDATE ref_data.revisions SET',1)
     market=market.replace('UPDATE market_data.revisions SET','\n'.join(definitions)+'\nUPDATE market_data.revisions SET',1)
     market=market.rsplit('COMMIT;',1)[0]+'\n'+'\n'.join(observations)+'\nCOMMIT;\n'

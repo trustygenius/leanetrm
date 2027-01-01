@@ -31,6 +31,47 @@ outcome for a request that may or may not have arrived.
 
 Not run: hosted CI, the browser suites and the other `tools/check_all.py` groups.
 
+## A crashed browser page is reported as a crash (`claude/browser-page-crash` branch)
+
+Verified on 1 January 2027 on branch `claude/browser-page-crash`, on `master` at
+`4792e6278`, on Linux with Chrome for Testing 158.0.8127.88 and 159.0.8154.112 and
+synthetic data only.
+
+The gas swing browser check failed once in hosted CI, on Chrome 158, when the page
+stopped answering just after "Quant details" was opened. The log could not say
+whether the page had crashed or hung: both ended in `Browser command timed out`, 20
+seconds after the first unanswered command. Chrome reports a crash at once, and the
+browser driver ignored the report. It now fails the check with it
+([browser scenarios](../tests/README.md#browser-scenarios)).
+
+| Check | Result |
+| --- | --- |
+| New test in `web/tests/browser-page.test.mjs`, which crashes a page in a real browser | Failed before the change with `Browser command timed out: Page.crash`, after 20 seconds (Chrome 158). Passes on both versions, the whole file in under 2 seconds. |
+| `tests/browser/owned-browser.test.mjs`, with four new tests and one that now expects the crash note in a timeout | The two crash tests, the crash dump test and the changed one failed before the change. All 41 pass. |
+| `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed with Chrome 159. With Chrome for Testing 158 it stops at two hosted request guard tests, which fail there on `master` too. |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` on Chrome 158, the check that failed in CI | Passed, 220 printed checks. It ran with `--no-build` on application assets built from an earlier commit. |
+| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The [close convention record](#a-close-convention-is-listed-once-claudezealous-meitner-g1ein6-branch) has the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. This run came before browsers were started without crash dumps. |
+
+In hosted CI the real-browser test first failed on `5055576bc`: Chrome reported no crash
+within 20 seconds. Linux ends a crashed process only once its dump has been taken, and
+GitHub's runner passes dumps to a collector (`systemd-coredump`), so the report probably
+came too late. That could not be reproduced here, where no dump is taken and trying it
+needs a machine-wide setting. The checks now start every browser without a dump, and the
+test prints where the machine sends dumps. On `5b850da8`, the first hosted run with that,
+the test passed in 0.4 seconds and every web test passed.
+
+That run stopped at the market board check, in a step this change had not
+touched. It asked whether a card whose read had failed was left, and scrolled to it in a
+second call. The board reads such cards again itself, so the last one can recover between
+the two. The step now finds the card and scrolls to it in one call. With each read slowed
+by half a second and a pause before the third card, the old step failed with the hosted
+error, and the new one passed.
+
+The cause of the gas swing failure is not known. About 600 repeats of the step on Chrome
+158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
+The change does not prevent the failure. It makes the next one say which it was, though
+not why the page crashed.
+
 ## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
 
 Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at
@@ -17729,7 +17770,98 @@ with `--with-ppa` and with `--with-custom-curves`, and the Python tests passed a
 
 `ng_average` is also refused in `--with-custom-curves` alone, as
 `custom_curve_observation_ambiguity`: the interactive history fixture records a second
-price on weekdays from 18 November to 14 December. This is unchanged.
+price on weekdays from 18 November to 14 December. That change left it as it was; the
+[twenty-day average record](#the-twenty-day-average-recipe-prices-in-the-interactive-preview-claudepeaceful-galileo-kfz2in-branch)
+covers its correction.
 
 Not run: hosted CI on this change, the web tests, and `tools/check_all.py` itself, which
 refuses the local Node version.
+
+### Rolling average recipe at the regional closes — 2027-01-01
+
+With `--with-custom-curves --with-regional-seed`, `ng_average` was refused with
+`missing_observation` at all ten regional closes: it samples earlier days at the close's own
+UTC time, and the panel had prices at 16:00 UTC only. Checked on the environment of the
+previous record, synthetic data and owned disposable databases only.
+
+- **Before** the fix, `--regional-seed-startup-check --with-custom-curves`, extended with
+  the recipe, stopped with that error.
+- **After** it, that check passes, also with `--with-ppa`. The recipe returns twelve values
+  at the eight December closes, equal to those of the same days' 16:00 UTC closes in
+  `--with-custom-curves` alone. The expected first values, 3.06275, 3.065, 3.06725 and
+  3.0695 on 15 to 18 December, were calculated by hand from the panel. The July closes still
+  refuse.
+- A price raised by 0.20 in the UK close of 17 December raises the UK average of 18 December
+  by 0.01 and leaves New York's unchanged.
+- An independent review found that the check did not prove which price New York's closes
+  hold, that a frame without prices for a close's instant fell back to 16:00 UTC without an
+  error, and that the guide did not mention day-end risk history. The check now reads the
+  recorded prices of all eight closes and fails when they keep the 16:00 UTC ones, and such a
+  frame is refused.
+- In a started preview, `ng_prompt` and `ng_balmo` return the same values as before, the
+  component history of `ng_prompt` returns twenty days at each December close, and an average
+  of the daily panel refuses with `missing_observation`.
+- `--check --regional-seed-check` with and without custom curves, whose repeated seed adds no
+  business facts, and `--custom-curves-check` with a browser passed. The stored observations
+  of the regional preview without custom curves are the same as before, apart from the time
+  they were received.
+- The Python tests (575), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+After `master` `aa2e9ff6` was merged, which corrects the recipe without the regional seed,
+these passed again: the regional startup check alone, with custom curves, and with both
+custom curves and `--with-ppa`; `--check --regional-seed-check` with custom curves;
+`--custom-curves-startup-check`; and `--custom-curves-check` with a browser. So did
+`tools/check_all.py --group repository`, with the pinned Node. Hosted CI had passed on
+`01ffb43f`, before that merge.
+
+Not run: the web tests and the other `tools/check_all.py` groups.
+
+### Frozen settlement in the custom curve preview — 2027-01-01
+
+In `tools/run_preview.py --with-custom-curves`, history of `ng_fixed_location` and
+`ng_fixed_bridge` was refused with `custom_curve_observation_ambiguity`. The panels record
+the final settlement of the December 2020 future, 3.25 on 28 November. The end-of-day setup
+recorded it again at the same time and once more at the 1 February 2021 close, and that
+close pinned the last copy. The browser check passed because it runs without the end-of-day
+setup. Checked on Linux with 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402 and Node 24.22.0,
+synthetic data and owned disposable databases only, on `master` at `aa2e9ff6` with the
+regional prices of the previous record (pull request #697, since merged). This is the refusal that
+the record of the `claude/peaceful-galileo-kfz2in` branch names as known and unchanged.
+
+- **Before** the fix, `--custom-curves-startup-check`, extended to sample both curves, stopped
+  with that error after its three recipes had passed.
+- **After** it, that check passes. From the 18 December close, the five days before it
+  return 3.65, 3.75, 3.85, 3.95 and 4.05 for `ng_fixed_location` and 0.2 less for
+  `ng_fixed_bridge`, as calculated by hand. The close itself still gives 4.15 and 3.95.
+- Two observations fewer are stored with the custom curves, the two copies. Every series
+  has at most one final settlement, and the 1 February close pins the recorded one.
+- The stored observations and the pins of every close are the same as before without custom
+  curves, with and without `--with-exchange`, apart from the time they were received.
+- `--scheduler-check` passes with and without `--with-custom-curves`: margin, swap and gas
+  reviews, one exercised and one abandoned option, and a repeated seed that adds nothing.
+- `--ppa-startup-check` and `--regional-seed-startup-check --with-custom-curves` passed.
+- An independent review found no error in the stored facts. It found that the check was
+  left out without a message when combined with another startup check, that the guide did not
+  say that the regional closes refuse these samples, and that a condition added to the
+  end-of-day frame had no effect. The combinations are now refused, the guide says so and the
+  condition is removed.
+- The review also found an older repetition: with `--with-ppa`, the end-of-day setup recorded
+  the published capacity index fixing of 16 December again at the 1 February close, with the
+  same value, and that close pinned the copy. `--ppa-startup-check`, extended to read this
+  fixing, stopped on the copy. The copy is no longer recorded, the close pins the published
+  fixing, and the check passes. Nothing else differs in the observations and close pins of
+  that preview with `--with-exchange`.
+- A second independent review found no defect in that correction. It found that
+  `--ppa-startup-check` was also left out without a message beside
+  `--regional-seed-startup-check`, and could not pass with `--with-regional-seed`. It now
+  refuses both, like the custom curve check. The regional startup check, which left out other
+  named checks such as `--factor-history-check` in the same way, refuses them too.
+- The Python tests (577), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+The five days also need the correction of the generated price history in `master`: without it,
+14 December still has a generated second price of each spread.
+
+Not run: hosted CI on this revision, the browser and web tests, and the other
+`tools/check_all.py` groups.

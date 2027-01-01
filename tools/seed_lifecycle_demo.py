@@ -3,6 +3,7 @@
 Fixture prices are invented observations, distinct from the original trader marks.
 Product configuration and enrollment use the normal authenticated HTTP operations.
 """
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
@@ -39,23 +40,26 @@ def prepare_market(market, manifest, example):
     return market.replace(marker, additions + marker)
 
 
-def finish_market(query, manifest, example):
+def finish_market(query: Callable[[str], str], manifest: dict, example: str) -> None:
     """Supply labelled synthetic daily/final evidence, and one EOD frame with its exact pins."""
-    catalog, revision = manifest['catalogId'], manifest['revisionId']
-    day, cutoff = DAYS[example], '16:00:00' if example == 'baseline' else '19:30:00'
-    at = day + 'T' + cutoff + 'Z'
-    source_at = {'baseline':'2020-12-18T16:00', 'exchange':'2026-10-16T16:00'}[example]
-    original = next(f for f in manifest['frames'] if f['at'].startswith(source_at))
-    pins = ','.join("'"+p+"'::uuid" for p in original['observationIds'])
+    catalog, revision = manifest["catalogId"], manifest["revisionId"]
+    day, cutoff = DAYS[example], "16:00:00" if example == "baseline" else "19:30:00"
+    at = day + "T" + cutoff + "Z"
+    source_at = {"baseline": "2020-12-18T16:00", "exchange": "2026-10-16T16:00"}[
+        example
+    ]
+    original = next(f for f in manifest["frames"] if f["at"].startswith(source_at))
+    pins = ",".join("'" + p + "'::uuid" for p in original["observationIds"])
     # These flat illustrative settlements intentionally use the original fixture's stated numbers.
     # Their own role, event key and observed instant make them new synthetic facts, not conversions of marks.
+    # A contract settles once and an index fixing is published once: neither is repeated at the close. A final settlement is supplied only where the series has none.
     query(f"""INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/'||o.id::text||'/{at}/'||r.role)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
  o.source_code,'synthetic_eod/'||o.id::text||'/{at}/'||r.role,'1',r.role,'final','{at}',clock_timestamp(),o.value,NULL
  FROM market_data.observations o CROSS JOIN LATERAL(SELECT o.role UNION SELECT 'daily_settlement'
  WHERE o.role='trader_mark' AND EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(s.catalog_id,s.revision_id,s.contract_id)
  WHERE(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id) AND m.curve_code LIKE '%_eod_settlement'))r(role)
- WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND NOT EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
+ WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND o.role NOT IN('final_contract_settlement','index_fixing') AND NOT EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
  WHERE(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id) AND c.futures_option_series_code IS NOT NULL);
  INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/final/'||o.id::text||'/'||r.role)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
@@ -63,8 +67,9 @@ def finish_market(query, manifest, example):
  FROM market_data.observations o JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
  JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
  CROSS JOIN unnest(ARRAY['daily_settlement','final_contract_settlement'])r(role)
- WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND c.kind='future' AND c.expiry_at<='{at}';""")
-    if example == 'exchange':
+ WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND c.kind='future' AND c.expiry_at<='{at}'
+ AND NOT EXISTS(SELECT 1 FROM market_data.observations f WHERE r.role='final_contract_settlement' AND(f.catalog_id,f.series_id,f.role)=(o.catalog_id,o.series_id,r.role));""")
+    if example == "exchange":
         query(f"""INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/opening/'||o.id::text)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
  o.source_code,'synthetic_eod/opening/'||o.id::text,'1','daily_settlement','final',o.observed_at,clock_timestamp(),o.value,NULL
@@ -78,24 +83,53 @@ def finish_market(query, manifest, example):
  FROM market_data.observations o JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
  JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
  WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND c.futures_series_code='nymex_ng_20261201';""")
-    allowed = "AND role IN('daily_settlement','parameter','final_contract_settlement','index_fixing')" if example=='exchange' else ''
-    def frame_at(instant):
-        selected = json.loads(query(f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role='index_fixing' OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"))
-        return dict(at=instant, observationIds=selected, curveContracts=deepcopy(original['curveContracts']))
+    allowed = (
+        "AND role IN('daily_settlement','parameter','final_contract_settlement','index_fixing')"
+        if example == "exchange"
+        else ""
+    )
+
+    def frame_at(instant: str) -> dict:
+        selected = json.loads(
+            query(
+                f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role='index_fixing' OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"
+            )
+        )
+        return {
+            "at": instant,
+            "observationIds": selected,
+            "curveContracts": deepcopy(original["curveContracts"]),
+        }
+
     frame = frame_at(at)
-    if example == 'exchange':
-        curves = json.loads(query(f"SELECT coalesce(jsonb_object_agg(code,left(code,length(code)-length('_eod_settlement'))),'{{}}') FROM market_data.curves WHERE(catalog_id,revision_id)=('{catalog}','{revision}') AND code LIKE '%_eod_settlement';"))
-        frame['curveContracts'].update({curve:deepcopy(original['curveContracts'][source]) for curve,source in curves.items()})
+    if example == "exchange":
+        curves = json.loads(
+            query(
+                f"SELECT coalesce(jsonb_object_agg(code,left(code,length(code)-length('_eod_settlement'))),'{{}}') FROM market_data.curves WHERE(catalog_id,revision_id)=('{catalog}','{revision}') AND code LIKE '%_eod_settlement';"
+            )
+        )
+        frame["curveContracts"].update(
+            {
+                curve: deepcopy(original["curveContracts"][source])
+                for curve, source in curves.items()
+            }
+        )
         for source in curves.values():
-            del frame['curveContracts'][source]
-    manifest['frames'].append(frame)
+            del frame["curveContracts"][source]
+    manifest["frames"].append(frame)
     close_ats = [at]
-    if example == 'exchange':
-        first = frame_at('2026-11-24T19:30:00Z')
-        first['curveContracts'] = deepcopy(frame['curveContracts'])
-        manifest['frames'].append(first)
-        close_ats.insert(0, first['at'])
-    manifest['eodDemo'] = dict(day=day, at=at, session='demo_eod', sourceAt=original['at'], closeAts=close_ats)
+    if example == "exchange":
+        first = frame_at("2026-11-24T19:30:00Z")
+        first["curveContracts"] = deepcopy(frame["curveContracts"])
+        manifest["frames"].append(first)
+        close_ats.insert(0, first["at"])
+    manifest["eodDemo"] = {
+        "day": day,
+        "at": at,
+        "session": "demo_eod",
+        "sourceAt": original["at"],
+        "closeAts": close_ats,
+    }
 
 
 class DemoCommands:

@@ -2,7 +2,7 @@
 
 import subprocess
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from preview_client import PreviewClient, example_frame
@@ -11,9 +11,12 @@ TICK = {"basis": "trading_ticks", "amount": None, "ticks": 1}
 
 
 def startup_checks(
-    url: str, manifest: dict, schedulers: Sequence[subprocess.Popen]
+    url: str,
+    manifest: dict,
+    schedulers: Sequence[subprocess.Popen],
+    query: Callable[[str], str],
 ) -> None:
-    """Read the started preview as its risk reader does."""
+    """Read the started preview as its risk reader does, then the capacity price that its end-of-day close holds."""
     client = PreviewClient(url)
     client.bootstrap()
     client.call("profile", {"profile": "risk"})
@@ -45,10 +48,22 @@ def startup_checks(
     }
     assert stated, "The demo books hold no curve with a default shock."
     assert all(default == TICK for default in stated.values()), stated
+
+    recorded, pinned = query(
+        "WITH fixing AS(SELECT catalog_id,id,source_event_id FROM market_data.observations WHERE role='index_fixing' AND series_id="
+        "(SELECT series_id FROM market_data.observations WHERE source_event_id='capacity_index_fixing')) "
+        "SELECT (SELECT string_agg(source_event_id,',') FROM fixing),(SELECT string_agg(f.source_event_id,',') FROM fixing f "
+        "JOIN market_data.market_close_pins p ON(p.catalog_id,p.observation_id)=(f.catalog_id,f.id) "
+        f"WHERE(p.catalog_id,p.close_id)=('{manifest['catalogId']}','{manifest['eodDemo']['closeId']}'));"
+    ).split("|")
+    assert recorded == "capacity_index_fixing", (
+        f"Expected one published capacity fixing, recorded {recorded!r}."
+    )
+    assert pinned == "capacity_index_fixing", f"The end-of-day close pins {pinned!r}."
     assert schedulers, "The interactive preview runs its lifecycle scheduler."
     assert all(process.poll() is None for process in schedulers), "A scheduler stopped."
     print(
         f"PASS interactive PPA startup: five PPAs in the mixed book, a one-tick default shock for each of the "
-        f"{len(stated)} curves held at the example's recorded close, and a running scheduler",
+        f"{len(stated)} curves held at the example's recorded close, one published capacity index fixing, and a running scheduler",
         flush=True,
     )

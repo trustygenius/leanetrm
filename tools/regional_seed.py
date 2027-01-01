@@ -7,6 +7,7 @@ market data service, holiday calendar, FX model or regional gas product.
 """
 import json
 from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID, uuid5
 
 from rate_curve_fixture import admitted_curve, _id as rate_id
@@ -17,6 +18,11 @@ from synthetic_side_calendars import side_calendar_policy
 VERSION = 'regional_currency_examples_v1'
 DAYS = ('2020-07-15', '2020-12-15', '2020-12-16', '2020-12-17', '2020-12-18')
 PILLARS = ('2020-12-19', '2021-02-03', '2022-02-03')
+# Each close session's code, name, calendar, time zone and local cutoff.
+CLOSES = (
+    ("nyc_close", "NYC Close", "test_new_york_days", "America/New_York", "16:00"),
+    ("uk_close", "UK Close", "test_london_days", "Europe/London", "16:30"),
+)
 CURRENCIES = (
     ('gbp', 'GBP', 'Pound Sterling', '50', '40', ('0.025', '0.030', '0.035')),
     ('eur', 'EUR', 'Euro', '60', '50', ('0.015', '0.020', '0.025')),
@@ -73,6 +79,24 @@ def live_contracts(
         curve: [c for c in listed if c not in expired.get(curve, ())]
         for curve, listed in curves.items()
     }
+
+
+def close_pins(frame: dict, close_at: str) -> list[str]:
+    """Return the prices a close keeps from its day's frame.
+
+    A frame can name prices again at each close of its day; those of the close's own instant then take the place of the
+    frame's, and a close at any other instant is refused.
+    """
+    if "pricesAtClose" not in frame:
+        return frame["observationIds"]
+    named = {
+        datetime.fromisoformat(instant): prices
+        for instant, prices in frame["pricesAtClose"].items()
+    }
+    again = named.get(datetime.fromisoformat(close_at))
+    if again is None:
+        raise ValueError(f"regional_seed_source: the frame has no prices at {close_at}")
+    return [again.get(pin, pin) for pin in frame["observationIds"]]
 
 
 def july_role(role: str, live_roles: list[str]) -> str:
@@ -335,8 +359,9 @@ END IF;"""
                 }
             )
         observations(new_rows)
+        # The prices at the December closes are not copied, so the July closes keep the copied frame's.
         return {
-            **frame,
+            **{k: v for k, v in frame.items() if k != "pricesAtClose"},
             "at": at,
             "observationIds": [pin_map[p] for p in frame["observationIds"]],
             "frozenObservationIds": [],
@@ -412,7 +437,8 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
         An expired contract stays only where its curve freezes a final settlement that is among the pins.
         """
         scope = f"{literal(cat)},{literal(selected['definitionRevisionId'])}"
-        pins = ",".join(literal(pin) for pin in frame["observationIds"]) or "NULL"
+        observed = close_pins(frame, close_at)
+        pins = ",".join(literal(pin) for pin in observed) or "NULL"
         facts = json.loads(
             query(f"""WITH final AS(SELECT id,series_id,role FROM market_data.observations WHERE(catalog_id,definition_revision_id)=({scope})
             AND id IN({pins}) AND role IN('final_contract_settlement','index_fixing')),
@@ -429,7 +455,7 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
         frozen = sorted({*frame.get("frozenObservationIds", []), *facts["final"]})
         return {
             "source": selected,
-            "observationIds": frame["observationIds"],
+            "observationIds": observed,
             "frozenObservationIds": frozen,
             "curveContracts": live_contracts(frame["curveContracts"], facts["expired"]),
             "rootCurves": sorted(frame["curveContracts"]),
@@ -477,10 +503,7 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
         return frames
 
     sessions: list[dict] = []
-    for code, name, calendar, zone, cutoff in [
-        ("nyc_close", "NYC Close", "test_new_york_days", "America/New_York", "16:00"),
-        ("uk_close", "UK Close", "test_london_days", "Europe/London", "16:30"),
-    ]:
+    for code, name, calendar, zone, cutoff in CLOSES:
         frames = frames_at(calendar, cutoff)
         sessions.append(
             {

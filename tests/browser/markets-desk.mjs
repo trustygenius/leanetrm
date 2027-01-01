@@ -179,8 +179,10 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await click('#nav-market');
   await check('the active workspace entry keeps the current read instead of reloading it',`window.__shapeReads.length===${readsBeforeRetry}`);
   await click('#nav-schedules');await click('#nav-market');
-  for(let attempt=0;attempt<20&&await evaluate("!!document.querySelector('.market-card[data-state=failed]')");attempt++){
-    const code=await evaluate("(()=>{const card=document.querySelector('.market-card[data-state=failed]');card.scrollIntoView({block:'center'});return card.dataset.curve;})()");
+  for(let attempt=0;attempt<20;attempt++){
+    // Find and scroll to the card in one call: the board reads the cards in view again meanwhile, and the last can stop being failed.
+    const code=await evaluate("(()=>{const card=document.querySelector('.market-card[data-state=failed]');card?.scrollIntoView({block:'center'});return card?.dataset.curve??null;})()");
+    if(code===null)break;
     await wait(`[...document.querySelectorAll('.market-card')].find(card=>card.dataset.curve===${JSON.stringify(code)}).dataset.state!=='failed'`);
   }
   await wait("!document.querySelector('.market-card[data-state=failed]')&&document.querySelectorAll('.market-card[data-state=priced]').length>0");

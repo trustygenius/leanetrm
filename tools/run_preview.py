@@ -337,18 +337,28 @@ def main():
     if args.regional_seed_check:
         args.reference_demo_check=True
         args.with_regional_seed=True
-    if args.regional_seed_startup_check:
-        if args.check or args.regional_seed_check:parser.error('The regional startup gate runs the interactive seed; use its flag alone')
-        args.with_regional_seed=True
-    if args.ppa_startup_check:
-        if args.check:
-            parser.error('The PPA startup check runs the interactive preview; use its flag alone')
-        args.with_ppa=True
-    if args.custom_curves_startup_check:
-        if args.check:
+    # The regional preview has no close at the example's instant, which the other two startup checks read.
+    regional = args.with_regional_seed and not args.regional_seed_startup_check
+    for startup in (
+        "regional_seed_startup_check",
+        "ppa_startup_check",
+        "custom_curves_startup_check",
+    ):
+        others = [
+            name
+            for name, value in vars(args).items()
+            if value and name.endswith(("_check", "_benchmark")) and name != startup
+        ]
+        if getattr(args, startup) and (args.check or regional or others):
             parser.error(
-                "The custom-curve startup check runs the interactive preview; use its flag alone"
+                f"--{startup.replace('_', '-')} runs alone in the interactive preview; omit --check"
+                f"{', --with-regional-seed' if regional else ''} and other named checks and benchmarks"
             )
+    if args.regional_seed_startup_check:
+        args.with_regional_seed = True
+    if args.ppa_startup_check:
+        args.with_ppa = True
+    if args.custom_curves_startup_check:
         args.with_custom_curves = True
     if args.with_regional_seed and (args.example!='standard' or args.check and not args.regional_seed_check):
         parser.error('Use --with-regional-seed for the interactive standard preset or --regional-seed-check --check for qualification')
@@ -1218,6 +1228,8 @@ def main():
                 reference,market,security,manifest=prepare_close_risk(reference,market,security,manifest)
         if args.live_calculation_check or args.connected_portfolio_check or args.custom_curves_check or args.contract_observation_curve_check or args.with_custom_curves or args.market_dates_check or args.valuation_status_check:
             from custom_curve_fixture import prepare as prepare_custom_curves
+            from regional_seed import CLOSES
+
             # The regional seed prices every close it records, so its frames cannot leave out the final that other runs probe.
             reference, market, manifest = prepare_custom_curves(
                 reference,
@@ -1225,6 +1237,9 @@ def main():
                 manifest,
                 daily_lifecycle=args.connected_portfolio_check,
                 missing_final=not args.with_regional_seed,
+                closes=tuple(close[-2:] for close in CLOSES)
+                if args.with_regional_seed
+                else (),
             )
             if args.contract_observation_curve_check:
                 from crude_formula_fixture import prepare as prepare_crude_formula
@@ -1711,18 +1726,18 @@ def main():
         if args.regional_seed_startup_check:
             from check_regional_seed import startup_checks
 
-            startup_checks(url, query)
+            startup_checks(url, query, custom_curves=args.with_custom_curves)
             return
         if args.ppa_startup_check:
             from check_ppa_startup import startup_checks as check_ppa_startup
-            check_ppa_startup(url,manifest,scheduler_processes)
+            check_ppa_startup(url, manifest, scheduler_processes, query)
             return
         if args.custom_curves_startup_check:
             from check_custom_curves_startup import (
                 startup_checks as check_custom_curves_startup,
             )
 
-            check_custom_curves_startup(url, query)
+            check_custom_curves_startup(url, manifest, query)
             return
         if args.check:
             if args.curve_risk_upgrade_check:

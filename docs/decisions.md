@@ -7352,7 +7352,10 @@ lists the contracts it can price at its own cutoff. A curve leaves a session, th
 a further version, only once none of its contracts is live; a missing live curve
 refuses. The July sample repeats December values under the role each contract had in
 July: a final settlement becomes the price of the one curve role that marks the
-still-trading contract, and is otherwise refused. This adds no saved-context storage
+still-trading contract, and is otherwise refused. A recipe samples earlier days at its
+close's own UTC time, so the custom curve panel records its monthly price at both cutoffs
+as well, and each December close keeps the price of its own cutoff; no other sampling rule
+or time tolerance is introduced. This adds no saved-context storage
 or schema migration. See the [preset and qualification contract](regional-seed.md).
 
 ## D438 — Exact currency and price-unit ownership

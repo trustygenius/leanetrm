@@ -447,14 +447,32 @@ The normal preview remains unchanged unless this flag is selected. The 17 Decemb
 frame leaves out the published final settlement of the December 2020 future, so
 `ng_fixed_bridge` and `ng_fixed_location` have no price there. With
 `--with-regional-seed` the frame is complete; see the
-[regional examples](regional-seed.md). Verification
-uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
+[regional examples](regional-seed.md).
+
+The panel has a price on every calendar day from 18 November to 31 December 2020. Without
+`--with-regional-seed`, `ng_average` therefore returns values at the closes from 8 to 31
+December, which have twenty earlier days, and refuses with `missing_observation` at
+earlier ones. With it, the monthly panel also has its prices at the regional cutoffs, and
+the recipe returns values at the December regional closes.
+
+The December 2020 future settled at 3.25 on 28 November, which is its only final
+settlement. The [end-of-day setup](end-of-day.md#seeded-end-of-day-walkthrough-d526)
+supplies one only to an expired future that has none. Earlier days of a recipe read the
+recorded settlement, not the pins of their own closes. Without `--with-regional-seed`,
+`ng_fixed_bridge` and `ng_fixed_location` can therefore be sampled on 17 December too, from
+the 18 December close. With it, each December regional close prices them on its own day and
+refuses earlier days with `missing_observation`, because their panels have 16:00 UTC prices
+only.
+
+Verification uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
 
-That check's fixture has no generated price history. `--custom-curves-startup-check`
-starts the interactive preview above, which does, previews the three starting recipes
-at the 18 December 2020 close and exits. The `risk` group of `tools/check_all.py`
-runs it, with the other checks of the generated history.
+That check's fixture has no generated price history and no end-of-day setup.
+`--custom-curves-startup-check` starts the interactive preview above, which has both,
+previews the three starting recipes at the 18 December 2020 close, samples
+`ng_fixed_bridge` and `ng_fixed_location` on the five days before it and exits. It runs
+alone: other named checks, `--check` and `--with-regional-seed` are refused. The `risk`
+group of `tools/check_all.py` runs it, with the other checks of the generated history.
 
 The booked projection and retained worker check uses `--connected-portfolio-check`.
 Managed targeted checks include `--connected-recipes`, `--custom-projection` and

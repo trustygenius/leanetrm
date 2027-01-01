@@ -1344,7 +1344,7 @@ def run_checks(
     preview_check('parametric VaR/ES, retained history custody and graphical reports', [*preview, '--parametric-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('aligned held-factor history and graphical diagnostics', [*preview, '--factor-history-check', '--browser-check', '--browser', str(browser)], suite='risk')
     check(
-        "generated price history in the interactive custom-curve preview",
+        "recorded prices and settlements in the interactive custom-curve preview",
         [
             sys.executable,
             "tools/run_preview.py",
