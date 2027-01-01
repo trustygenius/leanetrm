@@ -36,8 +36,9 @@ and any fixing, is refused with `regional_seed_source`. A contract that had expi
 15 December without a value in that frame has no July price, and the July closes leave
 it out although it was still trading.
 
-Each close keeps every observation of its day's example frame and lists that frame's
-contracts that are still live at its own instant. New York's cutoff is hours after the
+Each close keeps every observation of its day's example frame, with the custom curve
+exception described below, and lists that frame's contracts that are still live at its own
+instant. New York's cutoff is hours after the
 16:00 UTC example frame, so an hourly contract that expires in between is listed at
 the UK close and not at the NYC close. An expired contract stays only where its
 curve freezes final settlements and that settlement is among the pins. A curve left
@@ -85,8 +86,19 @@ stay in the retired 16:00 UTC session; the regional sessions have the five seede
 only. The July closes leave out the November 2020 future and the daily forwards of 1–14
 December, which have no value on 15 December. The `ng_prompt` and `ng_balmo` recipes work
 at the December regional closes and refuse at the July ones, which lack the contracts
-they select. `ng_average` samples earlier days at the close's own UTC time, where the
-panels have no prices, and refuses with `missing_observation`.
+they select.
+
+`ng_average` samples earlier days at the close's own UTC time. The monthly panel therefore
+has its day's price a second and third time in this preset, at the New York and the London
+cutoff of every panel day, weekends included. These are further synthetic observations with
+the same value; the 16:00 UTC ones are not retimed. The December closes keep the monthly
+prices of their own cutoff instead of the frame's 16:00 UTC ones, so a corrected price of a
+close reaches the averages of that session's later closes and not those of the other
+session. [Day-end risk history](risk-factor-history.md) takes a day's latest settlement,
+which on panel days is then New York's, so it does not see a corrected UK price. The recipe
+returns values at all eight December closes. It refuses with
+`missing_observation` at the July ones, because the panel starts on 18 November. The other
+panels have their 16:00 UTC prices only, so an average of them still refuses.
 
 `tools/regional_seed.py` loads new source revisions and prepares exact source
 matrices and stable command IDs. `tools/OpenEtrm.Seed` publishes the catalogue and
@@ -140,6 +152,8 @@ portfolio CI group with `--with-custom-curves`. Each also fails if a regional cl
 session, a live contract that the other session lists that day, or a live contract of a
 listed curve whose price is among its pins, or if it holds the final settlement of a
 contract that still trades. It does not report contracts without a price, as in July.
+With custom curves it also checks that each December close holds the monthly prices of its
+own cutoff, the `ng_average` values at every close and the reach of a corrected price.
 Schedule authoring captures a new context after selecting its author; no read reference crosses a profile change.
 Full CI, release packaging and installation activation remain separate gates.
 

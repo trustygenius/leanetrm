@@ -1,4 +1,5 @@
 """Behavior checks for the demo contract-date guard and the panels it leaves out."""
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -86,6 +87,50 @@ class CustomCurveFixtureTests(unittest.TestCase):
                     and final not in frame["observationIds"]
                 ]
                 self.assertEqual(without, expected)
+
+    def test_has_the_monthly_price_of_each_day_at_every_named_close(self) -> None:
+        def prices(closes: tuple[tuple[str, str], ...]) -> tuple[dict, set, dict]:
+            _, market, manifest = prepare(
+                "",
+                self.MARKET,
+                {"frames": [], "schedules": []},
+                missing_final=False,
+                closes=closes,
+            )
+            rows = re.findall(
+                r"observations VALUES\('[^']+','([^']+)','[^']+','(e0000000-0000-0000-0000-00000000(?:10[0-9]{2}))',.*?'daily_settlement','final','([^']+)','[^']+',([0-9.]+),NULL\)",
+                market,
+            )
+            found = {
+                (series, datetime.fromisoformat(at)): (value, row)
+                for row, series, at, value in rows
+            }
+            self.assertEqual(len(found), len(rows), "one price at a time")
+            return found, {row[0] for row in rows}, manifest
+
+        plain, plain_ids, plain_manifest = prices(())
+        regional, regional_ids, regional_manifest = prices(
+            (("America/New_York", "16:00"), ("Europe/London", "16:30"))
+        )
+        self.assertEqual({at.strftime("%H:%M") for _, at in plain}, {"16:00"})
+        self.assertEqual(len(regional), 3 * len(plain))
+        self.assertEqual(len(regional_ids), 3 * len(plain_ids))
+        named = {}
+        for frame in regional_manifest["frames"]:
+            for instant, again in frame.pop("pricesAtClose").items():
+                for pin, later in again.items():
+                    named[pin, datetime.fromisoformat(instant)] = later
+        for (series, at), (value, pin) in plain.items():
+            for close in (at.replace(hour=21), at.replace(minute=30)):
+                self.assertEqual(
+                    regional[series, close], (value, named.pop((pin, close)))
+                )
+        self.assertFalse(named)
+        self.assertEqual(
+            regional_manifest["frames"],
+            plain_manifest["frames"],
+            "the daily frames keep their own prices",
+        )
 
 
 class PpaFixtureTests(unittest.TestCase):
