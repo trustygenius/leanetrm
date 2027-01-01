@@ -17752,7 +17752,7 @@ recorded it again at the same time and once more at the 1 February 2021 close, a
 close pinned the last copy. The browser check passed because it runs without the end-of-day
 setup. Checked on Linux with 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402 and Node 24.22.0,
 synthetic data and owned disposable databases only, on `master` at `aa2e9ff6` with the
-regional prices of the previous record (pull request #697, pending). This is the refusal that
+regional prices of the previous record (pull request #697, since merged). This is the refusal that
 the record of the `claude/peaceful-galileo-kfz2in` branch names as known and unchanged.
 
 - **Before** the fix, `--custom-curves-startup-check`, extended to sample both curves, stopped
