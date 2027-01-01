@@ -17711,7 +17711,7 @@ recorded it again at the same time and once more at the 1 February 2021 close, a
 close pinned the last copy. The browser check passed because it runs without the end-of-day
 setup. Checked on Linux with 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402 and Node 24.22.0,
 synthetic data and owned disposable databases only, on the commit of the previous record
-(pull request #697, pending).
+(pull request #697, pending) and with the corrections that followed the review below.
 
 - **Before** the fix, the new `--custom-curves-startup-check` stopped with that error.
 - **After** it, that check passes. From the 18 December close, the five days before it
@@ -17724,11 +17724,19 @@ synthetic data and owned disposable databases only, on the commit of the previou
 - `--scheduler-check` passes with and without `--with-custom-curves`: margin, swap and gas
   reviews, one exercised and one abandoned option, and a repeated seed that adds nothing.
 - `--ppa-startup-check` and `--regional-seed-startup-check --with-custom-curves` passed.
-- The Python tests (571), `tools/check_standalone.py` and
+- An independent review found no error in the stored facts. It found that the new check was
+  left out without a message when combined with another startup check, that the guide did not
+  say that the regional closes refuse these samples, and that a condition added to the
+  end-of-day frame had no effect. The combinations are now refused, the guide says so and the
+  condition is removed.
+- The review also found an older repetition that remains: with `--with-ppa`, the end-of-day
+  setup records the published capacity index fixing of 16 December again at the 1 February
+  close, with the same value, and that close pins the copy.
+- The Python tests (576), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
-Both corrections are needed for the five days: without the previous one, 14 December still
-has a generated second price of each spread.
+The five days also need the correction recorded under "Rolling average recipe in the custom
+curve preview": without it, 14 December still has a generated second price of each spread.
 
-Not run: hosted CI, the browser and web tests, and the other `tools/check_all.py` groups.
-The change has not had an independent review.
+Not run: hosted CI on this revision, the browser and web tests, and the other
+`tools/check_all.py` groups.

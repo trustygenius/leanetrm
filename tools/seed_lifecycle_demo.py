@@ -92,7 +92,7 @@ def finish_market(query: Callable[[str], str], manifest: dict, example: str) -> 
     def frame_at(instant: str) -> dict:
         selected = json.loads(
             query(
-                f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role IN('final_contract_settlement','index_fixing') OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"
+                f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role='index_fixing' OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"
             )
         )
         return {

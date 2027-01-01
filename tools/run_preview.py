@@ -345,9 +345,18 @@ def main():
             parser.error('The PPA startup check runs the interactive preview; use its flag alone')
         args.with_ppa=True
     if args.custom_curves_startup_check:
-        if args.check:
+        others = [
+            name
+            for name, value in vars(args).items()
+            if value and name.endswith(("_check", "_benchmark"))
+        ]
+        if (
+            args.check
+            or args.with_regional_seed
+            or others != ["custom_curves_startup_check"]
+        ):
             parser.error(
-                "The custom curve startup check runs the interactive preview; use its flag alone"
+                "--custom-curves-startup-check runs alone in the interactive preview; omit --check, other named checks and benchmarks, and --with-regional-seed"
             )
         args.with_custom_curves = True
     if args.with_regional_seed and (args.example!='standard' or args.check and not args.regional_seed_check):
