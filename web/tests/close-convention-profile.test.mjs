@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {closeConventionProfile} from '../dist/close-convention-profile.js';
-const catalog={sessions:[{code:'london',name:'London',state:'published'},{code:'ny',name:'New York',state:'published'},{code:'draft',name:'Draft',state:'draft'}]};
+const catalog={sessions:[{code:'london',version:1,name:'London',state:'published'},{code:'ny',version:1,name:'New York',state:'published'},{code:'draft',version:1,name:'Draft',state:'draft'}]};
 const apiFor=(saved=null,write=async body=>({session:body.session}))=>async(path,body)=>path==='close-sessions/catalog'?catalog:body?write(body):{session:saved};
 test('a missing or withdrawn profile default does not choose another convention',async()=>{
  for(const saved of [null,'withdrawn']){
@@ -28,4 +28,16 @@ test('account changes invalidate delayed reads and queued default saves',async()
 test('an uncertain first default cannot be confirmed as no default by a later blank save',async()=>{
  let lost=true;const profile=closeConventionProfile(apiFor(null,async body=>{if(lost){lost=false;throw Error('reply lost');}return {session:body.session};}));
  await profile.load('owner-a');await assert.rejects(profile.save('ny'),/reply lost/);await assert.rejects(profile.save(null),/Choose/);
+});
+test('the profile offers a convention with several published versions once, under its highest published version',async()=>{
+ const sessions=[{code:'london',version:1,name:'London',state:'published'},{code:'ny',version:1,name:'New York',state:'published'},
+  {code:'ny',version:2,name:'New York EOD',state:'published'},{code:'ny',version:3,name:'New York draft',state:'draft'}];
+ const writes=[],profile=closeConventionProfile(async(path,body)=>{
+  if(path==='close-sessions/catalog')return {sessions};
+  if(body){writes.push(body);return {session:body.session};}
+  return {session:'london'};
+ });
+ const read=await profile.load('owner-a');
+ assert.deepEqual(read.conventions.map(c=>[c.code,c.name]),[['london','London'],['ny','New York EOD']]);
+ await profile.save('ny');assert.deepEqual(writes,[{session:'ny'}]);
 });

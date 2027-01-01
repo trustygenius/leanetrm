@@ -468,13 +468,15 @@ the 18 December close. With it, each December regional close prices them on its 
 refuses earlier days with `missing_observation`, because their panels have 16:00 UTC prices
 only.
 
-`--custom-curves-startup-check` starts the preview without the regional seed, samples both
-curves on the five days before the 18 December close and exits. It runs alone: other named
-checks, `--check` and `--with-regional-seed` are refused. The `portfolio` group of
-`tools/check_all.py` runs it.
-
 Verification uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
+
+That check's fixture has no generated price history and no end-of-day setup.
+`--custom-curves-startup-check` starts the interactive preview above, which has both,
+previews the three starting recipes at the 18 December 2020 close, samples
+`ng_fixed_bridge` and `ng_fixed_location` on the five days before it and exits. It runs
+alone: other named checks, `--check` and `--with-regional-seed` are refused. The `risk`
+group of `tools/check_all.py` runs it, with the other checks of the generated history.
 
 The booked projection and retained worker check uses `--connected-portfolio-check`.
 Managed targeted checks include `--connected-recipes`, `--custom-projection` and

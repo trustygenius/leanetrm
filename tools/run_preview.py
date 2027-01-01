@@ -251,7 +251,7 @@ def main():
     parser.add_argument(
         "--custom-curves-startup-check",
         action="store_true",
-        help="Qualify the complete interactive custom curve preview and exit",
+        help="Qualify the complete interactive custom-curve preview and exit",
     )
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
     parser.add_argument('--exchange-intake-check',action='store_true',help='Qualify persisted exchange settlement intake, native observation promotion and clearing statement reconciliation')
