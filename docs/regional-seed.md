@@ -144,7 +144,8 @@ commit; admission checks verify that no such grants remain.
 The focused reference demo separately qualifies the shared HTTP booking path.
 A separate `--regional-seed-startup-check` in the trading CI group runs the full interactive seed,
 including the compiled date schedules and mappings and the demo curve shocks, checks
-initial discovery and then removes its owned database. It requires both regional
+initial discovery and then removes its owned database. It runs alone: other named checks
+and `--check` are refused. It requires both regional
 close conventions with five closes each at their own cutoffs, and the selected NYC
 convention, while allowing the additional synthetic close and end-of-day sessions
 supplied by the standard seed. The PPA CI group repeats it with `--with-ppa` and the

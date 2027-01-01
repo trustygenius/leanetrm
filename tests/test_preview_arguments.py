@@ -29,23 +29,33 @@ class StartupCheckArguments(unittest.TestCase):
         return errors.getvalue()
 
     def test_startup_checks_run_alone(self) -> None:
-        """Each of these would replace the check, or open a preview that it cannot read."""
-        startup = ("--ppa-startup-check", "--custom-curves-startup-check")
+        """Each of these would be left out, replace the check, or open a preview that it cannot read."""
+        regional = "--regional-seed-startup-check"
+        startup = (regional, "--ppa-startup-check", "--custom-curves-startup-check")
         for check in startup:
             for other in (
                 *(flag for flag in startup if flag != check),
                 "--check",
-                "--regional-seed-startup-check",
                 "--scheduler-check",
                 "--custom-curves-check",
+                "--factor-history-check",
                 "--gas-quantity-benchmark",
-                "--with-regional-seed",
+                *(() if check == regional else ("--with-regional-seed",)),
             ):
                 with self.subTest(check=check, other=other):
                     self.assertIn(
                         "startup-check runs alone in the interactive preview",
                         self.refusal(check, other),
                     )
+
+    def test_regional_startup_check_accepts_other_examples(self) -> None:
+        """It reads the regional closes of a preview that holds further examples; only the missing binary stops these."""
+        for example in ("--with-regional-seed", "--with-ppa", "--with-custom-curves"):
+            with self.subTest(example=example):
+                self.assertIn(
+                    "Missing installed binary",
+                    self.refusal("--regional-seed-startup-check", example),
+                )
 
 
 if __name__ == "__main__":

@@ -17781,8 +17781,9 @@ the record of the `claude/peaceful-galileo-kfz2in` branch names as known and unc
 - A second independent review found no defect in that correction. It found that
   `--ppa-startup-check` was also left out without a message beside
   `--regional-seed-startup-check`, and could not pass with `--with-regional-seed`. It now
-  refuses both, like the custom curve check.
-- The Python tests (576), `tools/check_standalone.py` and
+  refuses both, like the custom curve check. The regional startup check, which left out other
+  named checks such as `--factor-history-check` in the same way, refuses them too.
+- The Python tests (577), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
 The five days also need the correction of the generated price history in `master`: without it,
