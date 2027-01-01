@@ -455,12 +455,13 @@ December, which have twenty earlier days, and refuses with `missing_observation`
 earlier ones. With it, the monthly panel also has its prices at the regional cutoffs, and
 the recipe returns values at the December regional closes.
 
-The preview also [generates weekday closes](risk-factor-history.md) for 2020 up to 14
-December. It keeps the panel's price where there is one and generates only the others, so
-each contract has one price at a close.
-
 Verification uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
+
+That check's fixture has no generated price history. `--custom-curves-startup-check`
+starts the interactive preview above, which does, previews the three starting recipes
+at the 18 December 2020 close and exits. The `risk` group of `tools/check_all.py`
+runs it, with the other checks of the generated history.
 
 The booked projection and retained worker check uses `--connected-portfolio-check`.
 Managed targeted checks include `--connected-recipes`, `--custom-projection` and

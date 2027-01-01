@@ -248,6 +248,11 @@ def main():
     parser.add_argument('--valuation-status-check',action='store_true',help='Qualify Blotter reads and risk runs at closes that cannot value every seeded position')
     parser.add_argument('--desk-fields-check',action='store_true',help='Qualify the commodity, swap direction and mark minus price of Blotter rows, commodity pivots, and the desk\'s summary groupings and curve shapes, in the seeded standard example')
     parser.add_argument('--with-custom-curves',action='store_true',help='Load synthetic monthly and daily NG panels for the custom curve editor')
+    parser.add_argument(
+        "--custom-curves-startup-check",
+        action="store_true",
+        help="Qualify the complete interactive custom-curve preview and exit",
+    )
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
     parser.add_argument('--exchange-intake-check',action='store_true',help='Qualify persisted exchange settlement intake, native observation promotion and clearing statement reconciliation')
     parser.add_argument(
@@ -339,6 +344,12 @@ def main():
         if args.check:
             parser.error('The PPA startup check runs the interactive preview; use its flag alone')
         args.with_ppa=True
+    if args.custom_curves_startup_check:
+        if args.check:
+            parser.error(
+                "The custom-curve startup check runs the interactive preview; use its flag alone"
+            )
+        args.with_custom_curves = True
     if args.with_regional_seed and (args.example!='standard' or args.check and not args.regional_seed_check):
         parser.error('Use --with-regional-seed for the interactive standard preset or --regional-seed-check --check for qualification')
     if args.ephemeral_context_check or args.curve_marks_check: args.check=True
@@ -1243,18 +1254,7 @@ def main():
             query(combined)
 
             print('PASS fresh hosted seed validates on an empty stock database without synthetic users, observations or trades, and grants its owner the human roles',flush=True)
-        generated_history = args.example == "standard" and (
-            gas_demo
-            or not args.check
-            or args.custom_curves_check
-            or args.async_workbench_check
-            or args.factor_history_check
-            or args.parametric_risk_check
-            or args.historical_risk_check
-            or args.monte_carlo_risk_check
-            or args.risk_pool_workload_check
-        )
-        if generated_history:
+        if args.example=='standard' and (gas_demo or not args.check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.risk_pool_workload_check):
             from factor_history_fixture import calendar as history_calendar
             reference=history_calendar(reference,manifest)
         query(reference)
@@ -1329,7 +1329,7 @@ def main():
             query("INSERT INTO security.role_permissions SELECT id,'RunScenario' FROM security.roles "
                   "WHERE code IN('market_data_editor','trader') ON CONFLICT DO NOTHING;")
         query(f"SELECT security.initialize_operating_policies('{manifest["tenantId"]}','{manifest["workspaceId"]}');")
-        if generated_history:
+        if args.example=='standard' and (gas_demo or not args.check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.risk_pool_workload_check):
             from factor_history_fixture import seed as seed_history
             seed_history(query,manifest)
             if gas_demo and not args.physical_assistant_check:
@@ -1721,6 +1721,13 @@ def main():
         if args.ppa_startup_check:
             from check_ppa_startup import startup_checks as check_ppa_startup
             check_ppa_startup(url,manifest,scheduler_processes)
+            return
+        if args.custom_curves_startup_check:
+            from check_custom_curves_startup import (
+                startup_checks as check_custom_curves_startup,
+            )
+
+            check_custom_curves_startup(url, query)
             return
         if args.check:
             if args.curve_risk_upgrade_check:

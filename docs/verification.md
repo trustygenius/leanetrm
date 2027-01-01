@@ -1,3 +1,65 @@
+## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
+
+Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at
+`e7ed65a1c`, on Linux against disposable PostgreSQL 19.0 clusters and synthetic data only.
+
+In `tools/run_preview.py --with-custom-curves`, `ng_average` was refused at the
+18 December 2020 close with `custom_curve_observation_ambiguity`. The generated price
+history wrote a second price on 19 weekdays where the custom-curve panels already had
+one: 1,273 in all, 323 of them in the monthly panel the recipe reads. The history now
+leaves a price that is already recorded as the only one. The refusal is unchanged.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --custom-curves-startup-check`, new in the `risk` group of `tools/check_all.py` | Failed before the fix with the refusal above, after `ng_prompt` and `ng_balmo` had passed. Passes with it: the three recipes give 1, 1 and 12 rows at the expected prices, and no generated price repeats a recorded one. |
+| Every observation in the interactive preview without `--with-custom-curves`, before and after | Identical, 26,993 rows. |
+| Whole-book risk history in that preview, 6 January to 18 December 2020, before and after | Identical apart from the time each run loaded its prices: 249 changes of 67 factors, none rejected. |
+| Every observation with `--with-custom-curves`, before and after, on `master` at `a81fb9c5d` | Only the 1,273 repeated prices are gone. |
+| `--factor-history-check`, `--custom-curves-check`, `--gas-basis-demo-check` and `--ppa-startup-check` | Passed, without the browser suites. |
+| `--regional-seed-startup-check` with `--with-custom-curves` and with `--with-ppa` | Passed. |
+| `tools/check_all.py --group repository` | Passed. |
+
+- **Known and unchanged:** in the same preview the lifecycle demo writes a second final
+  settlement for the expired December 2020 monthly contract
+  (`tools/seed_lifecycle_demo.py`). Sampling the history of `ng_fixed_location`, which
+  reads that settlement through `ng_fixed_bridge`, is therefore still refused as
+  ambiguous. Its price at the selected close is not affected.
+
+Not run: the browser suites, the rest of the `risk` group, the other
+`tools/check_all.py` groups and hosted CI.
+
+## A close convention is listed once (`claude/zealous-meitner-g1ein6` branch)
+
+Verified on 1 January 2027 over `master` at `af9c699bd`, on Linux with 4 CPUs,
+PostgreSQL 19.0 (the conda-forge build, not the Debian packages the workflow
+installs), .NET SDK 10.0.402, Node 24.24.0 (the workflow pins 24.22.0), Chrome for
+Testing 159 and synthetic data in disposable databases only.
+
+The close session catalog returns one row per session version. The profile's
+default close convention and the two close session choices of the pilot-close job
+offered every published row, so a session with two published versions appeared
+twice. They now share the reduction to one entry per convention, under the name of
+its highest published version ([regional closes](regional-closes.md#reading-and-selecting)).
+
+| Check | Result |
+| --- | --- |
+| New tests in `web/tests/close-convention-profile.test.mjs` and `web/tests/pilot-close-view-browser.test.mjs` | Failed before the change, with the second version listed again. Pass on this branch. |
+| New test in `web/tests/close-sessions.test.mjs` | Passes: versions 2 and 10 in either row order give version 10's name, and drafts are not offered. |
+| `tools/run_preview.py --with-ppa`, read in the browser | The API returned two published versions of `demo_close_1600`. The profile listed it twice with the web client of `af9c699bd` and once with this branch's. |
+| `tools/run_preview.py --check --browser-check`, alone and with `--market-dates-check` and `--pilot-close-check` | Passed, with 1,592, 74 and 16 browser checks. |
+| Web tests | 3,277 of 3,288 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`, which fail here on unmodified `af9c699bd` too. |
+| Python tests in `tests/`; `tools/check_standalone.py`; `tools/check_module_boundaries.py` | Passed, 555 tests. |
+
+- **Read and not affected:** the close lifecycle sweep and the volatility surface
+  sweep read one row per session, and event-aware risk reads the one version that
+  governs the business day.
+- **Not checked in a running application:** the pilot-close choices with two
+  published versions. No demo user of the `--with-ppa` preview can load them; the
+  new browser test draws them from the page's own markup.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and the issue's
+`--with-ppa --with-regional-seed` preview.
+
 ## A check starts the PPA preview (`claude/elegant-gates-rjnjea` branch)
 
 Verified on 1 January 2027 on branch `claude/elegant-gates-rjnjea`, on `master` at
@@ -17634,39 +17696,12 @@ with `--with-ppa` and with `--with-custom-curves`, and the Python tests passed a
 
 `ng_average` is also refused in `--with-custom-curves` alone, as
 `custom_curve_observation_ambiguity`: the interactive history fixture records a second
-price on weekdays from 18 November to 14 December. That change left it as it was; the next
-record covers its correction.
+price on weekdays from 18 November to 14 December. That change left it as it was; the
+[twenty-day average record](#the-twenty-day-average-recipe-prices-in-the-interactive-preview-claudepeaceful-galileo-kfz2in-branch)
+covers its correction.
 
 Not run: hosted CI on this change, the web tests, and `tools/check_all.py` itself, which
 refuses the local Node version.
-
-### Rolling average recipe in the custom curve preview — 2027-01-01
-
-In `tools/run_preview.py --with-custom-curves`, `ng_average` was refused with
-`custom_curve_observation_ambiguity`. The preview generates weekday closes for 2020, and
-generated one also where the custom curve panel already had a price: 1,273 duplicates from
-18 November to 14 December. The browser check passed because it ran without the generated
-closes. Checked on the environment of the previous record, synthetic data and owned
-disposable databases only.
-
-- **Before** the fix, `--custom-curves-check` with the generated closes that a started
-  preview has stopped with that error. In `--with-custom-curves` the recipe was refused at
-  all 24 closes from 8 to 31 December.
-- **After** it, that check passes with a browser, and the recipe returns twelve values at
-  each of those closes. On 18 December the first is 3.0695, as calculated by hand from
-  the twenty panel prices of 28 November to 17 December. Closes before 8 December have
-  fewer than twenty earlier days in the panel and refuse with `missing_observation`.
-- No series has two original prices at a time. The stored observations of a preview
-  without custom curves are the same as before, apart from the time they were received.
-- `--price-authoring-check` and `--factor-history-check` with a browser, and
-  `--regional-seed-startup-check` with and without custom curves, passed. At the regional
-  closes `ng_average` still refuses with `missing_observation`; the next record covers
-  that.
-- The Python tests (571), `tools/check_standalone.py` and
-  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
-
-Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
-`tools/check_all.py` itself, which refuses the local Node version.
 
 ### Rolling average recipe at the regional closes — 2027-01-01
 
@@ -17699,5 +17734,11 @@ previous record, synthetic data and owned disposable databases only.
 - The Python tests (575), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
-Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
-`tools/check_all.py` itself, which refuses the local Node version.
+After `master` `aa2e9ff6` was merged, which corrects the recipe without the regional seed,
+these passed again: the regional startup check alone, with custom curves, and with both
+custom curves and `--with-ppa`; `--check --regional-seed-check` with custom curves;
+`--custom-curves-startup-check`; and `--custom-curves-check` with a browser. So did
+`tools/check_all.py --group repository`, with the pinned Node. Hosted CI had passed on
+`01ffb43f`, before that merge.
+
+Not run: the web tests and the other `tools/check_all.py` groups.

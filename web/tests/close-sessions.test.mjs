@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparableDates,otherSessionRefusal,sessionOffer} from '../dist/close-sessions.js';
+import {comparableDates,otherSessionRefusal,publishedConventions,sessionOffer} from '../dist/close-sessions.js';
 
 const close=(id,session,businessDate)=>({id,at:`${businessDate}T16:00:00Z`,businessDate,name:id,originCloseId:id,close:{session,sessionVersion:1,businessDate,replacedBy:null}});
 const working=(id,at)=>({id,at,businessDate:at.slice(0,10),name:'Edited inputs',originCloseId:null});
 
+test('each published convention is offered once, named by its highest published version whatever the row order',()=>{
+ const version=(code,number,name,state='published')=>({code,version:number,name,state});
+ const rows=[version('london',1,'London EOD'),version('new_york',2,'New York EOD'),version('new_york',10,'New York EOD 16:00'),
+  version('new_york',11,'New York draft','draft'),version('tokyo',1,'Tokyo draft','draft')];
+ const offered=list=>publishedConventions(list).map(c=>[c.code,c.name]);
+ assert.deepEqual(offered(rows),[['london','London EOD'],['new_york','New York EOD 16:00']]);
+ assert.deepEqual(offered(rows.toReversed()),[['new_york','New York EOD 16:00'],['london','London EOD']]);
+});
 test('a chosen session offers its own closes and every working snapshot, separately (D334)',()=>{
  const frames=[close('a','london','2020-12-17'),close('b','new_york','2020-12-17'),working('w','2020-12-17T16:00:00Z')];
  assert.deepEqual(sessionOffer(frames,'london',null),{closes:[frames[0]],working:[frames[2]]});

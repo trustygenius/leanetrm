@@ -661,24 +661,57 @@ class CheckAllTests(unittest.TestCase):
                 self.assertIn('--browser-check', selected[0])
                 self.assertEqual(selected[0][selected[0].index('--browser')+1], '/browser')
 
-    def test_large_preview_queues_have_separate_required_partitions(self):
+    def test_large_preview_queues_have_separate_required_partitions(self) -> None:
         previews = {}
         for group in GROUPS:
             commands = []
-            run_checks(Path('/pg'), Path('/dotnet'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            previews[group] = [c for c in commands if 'tools/run_preview.py' in c]
-        self.assertLessEqual(max(map(len, previews.values())), 12,
-                             'Long preview queues must be partitioned before they exceed CI limits')
+            run_checks(
+                Path("/pg"),
+                Path("/dotnet"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            previews[group] = [c for c in commands if "tools/run_preview.py" in c]
+        self.assertLessEqual(
+            max(map(len, previews.values())),
+            12,
+            "Long preview queues must be partitioned before they exceed CI limits",
+        )
         for group, flags in (
-            ('reference', ('--price-authoring-check', '--contract-dates-check', '--custom-curves-check')),
-            ('physical', ('--crude-lifecycle-check', '--lng-cargo-check')),
-            ('gas', ('--gas-billing-check', '--gas-in-term-check', '--gas-indexed-check')),
-            ('risk', ('--risk-jobs-check', '--historical-risk-check', '--factor-history-check')),
+            (
+                "reference",
+                (
+                    "--price-authoring-check",
+                    "--contract-dates-check",
+                    "--custom-curves-check",
+                ),
+            ),
+            ("physical", ("--crude-lifecycle-check", "--lng-cargo-check")),
+            (
+                "gas",
+                ("--gas-billing-check", "--gas-in-term-check", "--gas-indexed-check"),
+            ),
+            (
+                "risk",
+                (
+                    "--risk-jobs-check",
+                    "--historical-risk-check",
+                    "--factor-history-check",
+                    "--custom-curves-startup-check",
+                ),
+            ),
         ):
             for flag in flags:
-                self.assertEqual([name for name, commands in previews.items()
-                                  if any(flag in command for command in commands)], [group], flag)
+                self.assertEqual(
+                    [
+                        name
+                        for name, commands in previews.items()
+                        if any(flag in command for command in commands)
+                    ],
+                    [group],
+                    flag,
+                )
 
     def test_groups_that_start_the_regional_seed_build_it_first(self) -> None:
         starts = 0

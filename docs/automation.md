@@ -664,7 +664,8 @@ startup output names each scheduler and its policies.
 copies of the API assemblies match the API build, because the worker runs the
 API's own operations. Worker-only source edits are not detected, as with any
 other `--no-build` output. This applies to interactive standard previews,
-`--regional-seed-startup-check`, `--ppa-startup-check` and `--scheduler-check`.
+`--regional-seed-startup-check`, `--ppa-startup-check`,
+`--custom-curves-startup-check` and `--scheduler-check`.
 
 D526 adds the complete supported synthetic EOD setup:
 margin policies/adoption, swap payment profiles, automatic listed-gas expiry,

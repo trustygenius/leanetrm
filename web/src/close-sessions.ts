@@ -4,6 +4,20 @@
 export type FrameClose={session:string;sessionVersion:number;businessDate:string;replacedBy:string|null};
 type Offered={id:string;at:string;businessDate:string;close?:FrameClose|null};
 
+export type CloseConvention={code:string;version:number;name:string;state:string};
+
+// The close session catalog has one row per session version, and a person picks the convention, not a version (D334). Each
+// published convention is offered once, under the name of its highest published version: a listing (D397) can name only that
+// version when it is published. The version number decides, never the row order.
+export function publishedConventions(versions:readonly CloseConvention[]):CloseConvention[]{
+ const latest=new Map<string,CloseConvention>();
+ for(const row of versions){
+  const kept=latest.get(row.code);
+  if(row.state==='published'&&(!kept||row.version>kept.version))latest.set(row.code,row);
+ }
+ return [...latest.values()];
+}
+
 // An unrecorded snapshot reads as working data wherever it is named, with its instant, since it belongs to no session.
 export const workingSnapshot=(instant:string)=>'Working snapshot · '+instant;
 

@@ -198,6 +198,15 @@ due business day.
   has not chosen one: their pages show the session choice and no prices. If the
   remembered session is no longer published or visible to them, the page says
   so and shows the session choice; it never moves to another session.
+- **A picker lists each convention once.** `GET /api/close-sessions/catalog`
+  returns one row per session version, drafts included. The header, the profile
+  default and the two pilot-close choices offer each published convention once.
+  *Design call:* its name is that of its highest published version, whichever
+  business days that version governs. The name can differ between versions: a
+  listing ([D397](decisions.md#d397--current-close-listings-and-exact-price-inspection))
+  can be published only for the highest published version, and names that version
+  alone. After a further version is published, pickers show the session's
+  original name until a listing names the new version.
 - **Opening another session's close names that session (owner decision).** When
   an assistant answer's Go, or any other move, targets a close of a session other
   than the chosen one, the page refuses and names the session the close belongs
@@ -362,7 +371,8 @@ Implementation calls, recorded for review:
   `close_exists` and a replaced anchor; reports that keep their numbers and say
   `replaced`.
 - The standard HTTP suite, rewritten for seeded session closes.
-- Web unit tests for the session offer; the `--market-dates` browser suite for
+- Web tests for the session offer and for listing each published convention once
+  in the profile and pilot-close choices; the `--market-dates` browser suite for
   the header.
 - Independent adversarial review is required for changes to temporal behavior and
   authorization before publication.
