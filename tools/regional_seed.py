@@ -75,6 +75,24 @@ def live_contracts(
     }
 
 
+def july_role(role: str, live_roles: list[str]) -> str:
+    """Return the role a copied December price has in July.
+
+    A final settlement cannot exist while its contract still trades, so its price becomes that of the curve which marks
+    the contract. A fixing has no such price.
+    """
+    if role in ("trader_mark", "daily_settlement", "parameter"):
+        return role
+    if role != "final_contract_settlement":
+        raise ValueError(f"regional_seed_source: July cannot hold a {role}")
+    if len(live_roles) != 1:
+        raise ValueError(
+            "regional_seed_source: a July price needs exactly one live role, not "
+            + (", ".join(live_roles) or "none")
+        )
+    return live_roles[0]
+
+
 def bootstrap_version(published: list[dict]) -> int | None:
     """Return the latest version of a synthetic UTC bootstrap session, or None once any has another calendar or cutoff."""
     if any(
@@ -255,24 +273,75 @@ END IF;"""
         'source_code','source_event_id','source_revision_id','role','publication_state','observed_at','received_at','value','corrects_id')
     def observations(rows):
         facts.append(rows_sql('market_data.observations', rows, ('catalog_id','id'), compare=tuple(k for k in observation_fields if k != 'received_at')))
-    def summer(frame):
-            at = DAYS[0]+'T15:00:00Z'
-            pins = ','.join(literal(pin) for pin in frame['observationIds'])
-            if not pins:
-                return dict(frame,at=at)
-            copied = read(f"SELECT json_agg(o) FROM market_data.observations o WHERE catalog_id='{cat}' AND id IN({pins});")
-            if len(copied) != len(frame['observationIds']) or frame.get('frozenObservationIds'):
-                raise ValueError('regional_seed_source: complete unfrozen July source marks required')
-            new_rows = []
-            pin_map = {}
-            for old in copied:
-                if old['role'] not in ('trader_mark','daily_settlement','parameter'):
-                    raise ValueError('regional_seed_source: July cannot fabricate a final fixing')
-                oid = stable('summer:'+old['id']);pin_map[old['id']] = oid
-                new_rows.append({k: {**old, 'id':oid,'source_event_id':oid,'source_revision_id':'1',
-                    'observed_at':at,'received_at':now,'corrects_id':None}[k] for k in observation_fields})
-            observations(new_rows)
-            return {**frame, 'at':at, 'observationIds':[pin_map[p] for p in frame['observationIds']], 'frozenObservationIds':[]}
+
+    def july_marking(observed: list[str], at: str) -> dict[str, list[dict]]:
+        """Return the direct curves that mark each final settlement's contract while it trades in July, with their members in order."""
+        pins = ",".join(literal(pin) for pin in observed)
+        return read(f"""SELECT coalesce(json_object_agg(id,marks),'{{}}') FROM(
+          SELECT o.id,json_agg(json_build_object('curve',c.code,'role',c.direct_role,'contract',t.id,'members',
+            (SELECT json_agg(x.contract_id ORDER BY x.ordinal) FROM market_data.curve_members x
+              WHERE(x.catalog_id,x.revision_id,x.curve_code)=(c.catalog_id,c.revision_id,c.code))) ORDER BY c.code) marks
+          FROM market_data.observations o
+          JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
+          JOIN market_data.contracts t ON(t.catalog_id,t.revision_id,t.id)=(s.catalog_id,s.revision_id,s.contract_id) AND t.expiry_at>{literal(at)}
+          JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(t.catalog_id,t.revision_id,t.id)
+          JOIN market_data.curves c ON(c.catalog_id,c.revision_id,c.code)=(m.catalog_id,m.revision_id,m.curve_code)
+            AND(c.rule,c.direct_source_code,c.quote_code)=('direct',o.source_code,s.quote_code)
+          WHERE o.catalog_id='{cat}' AND o.role='final_contract_settlement' AND o.id IN({pins}) GROUP BY o.id)x;""")
+
+    def summer(frame: dict) -> dict:
+        at = DAYS[0] + "T15:00:00Z"
+        pins = ",".join(literal(pin) for pin in frame["observationIds"])
+        if not pins:
+            return dict(frame, at=at)
+        copied = read(
+            f"SELECT json_agg(o) FROM market_data.observations o WHERE catalog_id='{cat}' AND id IN({pins});"
+        )
+        if len(copied) != len(frame["observationIds"]) or frame.get(
+            "frozenObservationIds"
+        ):
+            raise ValueError(
+                "regional_seed_source: complete unfrozen July source marks required"
+            )
+        marking = july_marking([old["id"] for old in copied], at)
+        listed = {
+            curve: list(contracts)
+            for curve, contracts in frame["curveContracts"].items()
+        }
+        new_rows = []
+        pin_map = {}
+        for old in copied:
+            marks = marking.get(old["id"], [])
+            role = july_role(old["role"], sorted({m["role"] for m in marks}))
+            if role != old["role"]:
+                for mark in marks:
+                    kept = {*listed.get(mark["curve"], []), mark["contract"]}
+                    listed[mark["curve"]] = [c for c in mark["members"] if c in kept]
+            oid = stable("summer:" + old["id"])
+            pin_map[old["id"]] = oid
+            new_rows.append(
+                {
+                    k: {
+                        **old,
+                        "id": oid,
+                        "role": role,
+                        "source_event_id": oid,
+                        "source_revision_id": "1",
+                        "observed_at": at,
+                        "received_at": now,
+                        "corrects_id": None,
+                    }[k]
+                    for k in observation_fields
+                }
+            )
+        observations(new_rows)
+        return {
+            **frame,
+            "at": at,
+            "observationIds": [pin_map[p] for p in frame["observationIds"]],
+            "frozenObservationIds": [],
+            "curveContracts": listed,
+        }
     for day in DAYS:
         at = day+('T15:00:00Z' if day == DAYS[0] else 'T16:00:00Z')
         source_day = DAYS[1] if day == DAYS[0] else day

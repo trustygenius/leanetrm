@@ -443,7 +443,11 @@ python3 tools/run_preview.py --pg-bin /path/to/postgres/bin --dotnet /path/to/do
 ```
 
 The additional panel is original synthetic data, without exchange-listing claims.
-The normal preview remains unchanged unless this flag is selected. Verification
+The normal preview remains unchanged unless this flag is selected. The 17 December
+frame leaves out the published final settlement of the December 2020 future, so
+`ng_fixed_bridge` and `ng_fixed_location` have no price there. With
+`--with-regional-seed` the frame is complete; see the
+[regional examples](regional-seed.md). Verification
 uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
 

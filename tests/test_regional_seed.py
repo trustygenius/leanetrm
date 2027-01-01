@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from regional_seed import (
     DAYS,
     bootstrap_version,
+    july_role,
     live_contracts,
     require_catalogue_period,
     session_versions,
@@ -117,6 +118,32 @@ class RegionalLiveContractTests(unittest.TestCase):
     def test_a_curve_with_no_live_contract_stays_listed_and_empty(self) -> None:
         live = live_contracts(self.curves, {"hourly": ["hour-17", "hour-22"]})
         self.assertEqual(live["hourly"], [])
+
+
+class RegionalJulyPriceTests(unittest.TestCase):
+    def test_marks_and_parameters_keep_their_role(self) -> None:
+        for role in ("trader_mark", "daily_settlement", "parameter"):
+            self.assertEqual(july_role(role, []), role)
+
+    def test_a_contract_still_trading_in_july_has_a_live_price_not_a_final(
+        self,
+    ) -> None:
+        self.assertEqual(
+            july_role("final_contract_settlement", ["daily_settlement"]),
+            "daily_settlement",
+        )
+
+    def test_a_price_without_one_live_role_is_refused(self) -> None:
+        for role, live in (
+            ("final_contract_settlement", []),
+            ("final_contract_settlement", ["daily_settlement", "trader_mark"]),
+            ("index_fixing", ["trader_mark"]),
+        ):
+            with (
+                self.subTest(role=role, live=live),
+                self.assertRaisesRegex(ValueError, "regional_seed_source: .*July"),
+            ):
+                july_role(role, live)
 
 
 class RegionalRetirementTests(unittest.TestCase):

@@ -706,8 +706,8 @@ class CheckAllTests(unittest.TestCase):
             with self.subTest(group=group):
                 self.assertEqual(len(build), bool(seeded))
                 self.assertTrue(all(build[0] < i for i in seeded))
-        # The seed check and both startup checks, once in "all" and once in their own group.
-        self.assertEqual(starts, 6)
+        # The seed check and the three startup checks, once in "all" and once in their own group.
+        self.assertEqual(starts, 8)
 
     def test_calendar_and_payment_contracts_and_populated_upgrade_cannot_be_omitted(self):
         commands=[]

@@ -1246,6 +1246,11 @@ def run_checks(
         [*regional_startup, "--with-ppa"],
         suite="ppa",
     )
+    check(
+        "interactive regional seed startup with custom curves",
+        [*regional_startup, "--with-custom-curves"],
+        suite="ppa",
+    )
     preview_check('isolated reference metadata editor',[*preview,'--reference-check','--browser-check','--browser',str(browser)], suite='reference')
     check(
         "risk worker transactional polling and cutover recovery",

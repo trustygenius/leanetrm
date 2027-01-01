@@ -17504,7 +17504,53 @@ The three regional checks, the combined preview, the upgrade reconciliation from
 `af86f93` and the Python tests passed again over `master` `c43f47d`.
 
 `--with-custom-curves --with-regional-seed` refuses with `July cannot fabricate a
-final fixing`, with or without the PPA examples. This is unchanged.
+final fixing`, with or without the PPA examples. This is unchanged; the next record
+covers its correction.
 
 Not run: hosted CI, the web tests, the other `tools/check_all.py` groups and
 `tools/check_all.py` itself, which refuses the local Node version.
+
+### Custom curve preview with the regional seed — 2027-01-01
+
+`tools/run_preview.py --with-custom-curves --with-regional-seed` stopped with `July
+cannot fabricate a final fixing`. The July sample copies the 15 December frame, which
+pins the final settlement of the December 2020 future, and that future trades until 28
+November. Behind that error, the 17 December frame leaves the same settlement out on
+purpose, for checks of a missing input, and a regional close could not be priced
+without it. Checked on the environment of the previous record, synthetic data and owned
+disposable databases only.
+
+- **Before** the fix, `--regional-seed-startup-check --with-custom-curves` stopped with
+  that error. `tools/check_all.py` now runs it in the PPA group.
+- **After** it, that check passes, also with `--with-ppa`, as do the startup checks
+  without custom curves and `--check --regional-seed-check` with and without them, whose
+  repeated seed adds no business facts.
+- `--with-custom-curves --with-regional-seed` started and served until it was stopped.
+  On the closes of 15, 16 and 18 December `ng_monthly`, `ng_daily`, `ng_fixed_bridge`
+  and `ng_fixed_location` have the same prices as in `--with-custom-curves` alone.
+  `ng_fixed_bridge` is 3.25 + 0.40 = 3.65 at the July closes and 3.25 + 0.60 = 3.85 on
+  17 December, as calculated by hand. Every trade on 15–18 December has the same present
+  value as in that preview, except the synthetic gas example on the UK close of 18
+  December, as in the previous record.
+- `ng_prompt` and `ng_balmo` return values at all eight December closes and refuse at the
+  two July ones; `ng_average` refuses at all ten.
+- The previous seed, repeated over a standard preset loaded by the new one, returned the
+  same frames and changed no observation.
+- An independent review found that the startup check did not notice a priced contract
+  missing from both July closes, and that the guide did not say that July leaves out 15
+  contracts without a December value. The check now compares each close with the prices it
+  holds: on a live database it reported each of three contracts when left out.
+- `--custom-curves-check`, `--valuation-status-check`, `--market-dates-check`,
+  `--live-calculation-check`, `--contract-observation-curve-check` and
+  `--price-authoring-check` with a browser, and `--connected-portfolio-check`, passed.
+  `--market-dates-check` first stopped at its 120-second limit while it compiled a check
+  project beside four other previews, and passed when that project was built beforehand.
+- The Python tests (571), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+`ng_average` is also refused in `--with-custom-curves` alone, as
+`custom_curve_observation_ambiguity`: the interactive history fixture records a second
+price on weekdays from 18 November to 14 December. This is unchanged.
+
+Not run: hosted CI on this change, the web tests, and `tools/check_all.py` itself, which
+refuses the local Node version.

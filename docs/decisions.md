@@ -7350,8 +7350,10 @@ financial facts. Preserve subsequent personal choices and all hosted selections.
 Regional sources take the effective period of the definition they extend. Each close
 lists the contracts it can price at its own cutoff. A curve leaves a session, through
 a further version, only once none of its contracts is live; a missing live curve
-refuses. This adds no saved-context storage or schema migration. See the
-[preset and qualification contract](regional-seed.md).
+refuses. The July sample repeats December values under the role each contract had in
+July: a final settlement becomes the price of the one curve role that marks the
+still-trading contract, and is otherwise refused. This adds no saved-context storage
+or schema migration. See the [preset and qualification contract](regional-seed.md).
 
 ## D438 — Exact currency and price-unit ownership
 

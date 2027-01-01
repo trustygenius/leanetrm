@@ -51,13 +51,41 @@ class VerifyInstrumentDatesTests(unittest.TestCase):
 class CustomCurveFixtureTests(unittest.TestCase):
     MARKET = "INSERT INTO market_data.contracts VALUES('c','plan-future');UPDATE ref_data.revisions SET a=1;UPDATE market_data.revisions SET b=1;COMMIT;"
 
-    def test_declares_exactly_the_contracts_it_adds(self):
+    def test_declares_exactly_the_contracts_it_adds(self) -> None:
         for daily_lifecycle in (False, True):
             with self.subTest(daily_lifecycle=daily_lifecycle):
-                _, market, manifest = prepare('', self.MARKET, {'frames': [], 'schedules': []}, daily_lifecycle=daily_lifecycle)
-                added = re.findall(r"INSERT INTO market_data\.contracts VALUES\('[^']+','[^']+','([^']+)'", market)
+                _, market, manifest = prepare(
+                    "",
+                    self.MARKET,
+                    {"frames": [], "schedules": []},
+                    daily_lifecycle=daily_lifecycle,
+                    missing_final=True,
+                )
+                added = re.findall(
+                    r"INSERT INTO market_data\.contracts VALUES\('[^']+','[^']+','([^']+)'",
+                    market,
+                )
                 self.assertTrue(added)
                 self.assertCountEqual(manifest['contractsOutsideDatePlan'], added)
+
+    def test_leaves_the_published_final_out_of_one_day_only_when_asked(self) -> None:
+        final = "f0000000-0000-0000-0000-000000900000"
+        for missing_final, expected in ((True, ["2020-12-17"]), (False, [])):
+            with self.subTest(missing_final=missing_final):
+                _, _, manifest = prepare(
+                    "",
+                    self.MARKET,
+                    {"frames": [], "schedules": []},
+                    missing_final=missing_final,
+                )
+                # The contract's final settlement is published on 28 November 2020.
+                without = [
+                    frame["at"][:10]
+                    for frame in manifest["frames"]
+                    if frame["at"] >= "2020-11-28"
+                    and final not in frame["observationIds"]
+                ]
+                self.assertEqual(without, expected)
 
 
 class PpaFixtureTests(unittest.TestCase):

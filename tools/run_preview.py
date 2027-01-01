@@ -1202,7 +1202,14 @@ def main():
                 reference,market,security,manifest=prepare_close_risk(reference,market,security,manifest)
         if args.live_calculation_check or args.connected_portfolio_check or args.custom_curves_check or args.contract_observation_curve_check or args.with_custom_curves or args.market_dates_check or args.valuation_status_check:
             from custom_curve_fixture import prepare as prepare_custom_curves
-            reference,market,manifest=prepare_custom_curves(reference,market,manifest,daily_lifecycle=args.connected_portfolio_check)
+            # The regional seed prices every close it records, so its frames cannot leave out the final that other runs probe.
+            reference, market, manifest = prepare_custom_curves(
+                reference,
+                market,
+                manifest,
+                daily_lifecycle=args.connected_portfolio_check,
+                missing_final=not args.with_regional_seed,
+            )
             if args.contract_observation_curve_check:
                 from crude_formula_fixture import prepare as prepare_crude_formula
                 market,manifest=prepare_crude_formula(market,manifest)

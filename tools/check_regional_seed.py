@@ -51,9 +51,10 @@ def regional_closes(client: PreviewClient) -> dict[tuple[str, str], dict]:
 
 
 def complete_closes(query: Callable[[str], str]) -> None:
-    """Check that no regional close leaves out a curve or contract that is live at it.
+    """Check that no regional close leaves out a live curve or a live contract it has a price for, or settles one that trades.
 
-    The curves are those of any regional close; the contracts, those either session lists on the same day.
+    The curves are those of any regional close. The contracts are those that either session lists on the same day, and
+    those whose price is among the close's pins on a curve that it lists.
     """
     closes = "SELECT * FROM market_data.market_closes WHERE session_code IN('nyc_close','uk_close')"
     omitted = query(f"""WITH closes AS({closes}),
@@ -67,6 +68,29 @@ def complete_closes(query: Callable[[str], str]) -> None:
         OR EXISTS(SELECT 1 FROM listed l WHERE(l.business_date,l.definition_revision_id,l.curve_code,l.contract_id)=(v.business_date,v.revision_id,v.curve_code,v.contract_id))
         AND NOT EXISTS(SELECT 1 FROM listed l WHERE(l.close_id,l.definition_revision_id,l.curve_code,l.contract_id)=(v.id,v.revision_id,v.curve_code,v.contract_id));""")
     assert not omitted, f"Regional closes omit live prices: {omitted}"
+    unlisted = query(f"""WITH closes AS({closes}),
+      listed AS(SELECT m.* FROM closes c JOIN market_data.market_close_members m ON(m.catalog_id,m.close_id)=(c.catalog_id,c.id))
+      SELECT DISTINCT c.session_code,c.business_date,k.code,t.delivery_from FROM closes c
+        JOIN market_data.market_close_pins p ON(p.catalog_id,p.close_id)=(c.catalog_id,c.id)
+        JOIN market_data.observations o ON(o.catalog_id,o.id)=(p.catalog_id,p.observation_id)
+        JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
+        JOIN market_data.contracts t ON(t.catalog_id,t.revision_id,t.id)=(s.catalog_id,s.revision_id,s.contract_id) AND t.expiry_at>c.at
+        JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(t.catalog_id,t.revision_id,t.id)
+        JOIN market_data.curves k ON(k.catalog_id,k.revision_id,k.code,k.rule,k.direct_source_code,k.direct_role,k.quote_code)
+          =(m.catalog_id,m.revision_id,m.curve_code,'direct',o.source_code,o.role,s.quote_code)
+        WHERE EXISTS(SELECT 1 FROM listed l WHERE(l.close_id,l.definition_revision_id,l.curve_code)=(c.id,k.revision_id,k.code))
+        AND NOT EXISTS(SELECT 1 FROM listed l
+          WHERE(l.close_id,l.definition_revision_id,l.curve_code,l.contract_id)=(c.id,k.revision_id,k.code,t.id));""")
+    assert not unlisted, (
+        f"Regional closes hold prices of contracts they omit: {unlisted}"
+    )
+    early = query(f"""WITH closes AS({closes})
+      SELECT c.session_code,c.business_date,o.id FROM closes c
+        JOIN market_data.market_close_pins p ON(p.catalog_id,p.close_id)=(c.catalog_id,c.id)
+        JOIN market_data.observations o ON(o.catalog_id,o.id)=(p.catalog_id,p.observation_id) AND o.role='final_contract_settlement'
+        JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
+        JOIN market_data.contracts t ON(t.catalog_id,t.revision_id,t.id)=(s.catalog_id,s.revision_id,s.contract_id) AND t.expiry_at>c.at;""")
+    assert not early, f"Regional closes settle contracts that still trade: {early}"
 
 
 def startup_checks(url: str, query: Callable[[str], str]) -> None:
