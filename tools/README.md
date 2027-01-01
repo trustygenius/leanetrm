@@ -83,7 +83,7 @@ The sixteen integration groups each cover one area of the product end to end:
 | `standard` | The standard preview, curve-mark editing, runtime context replay |
 | `exchange` | Exchange futures, listed options, volatility surfaces/SVI and exchange intake |
 | `assistant` | Page assistant, agent settings, panel-scoped prompts, issue reports |
-| `risk` | Risk jobs and workers; Monte Carlo, historical and parametric risk; factor history; margin workbench; binary64 receipts and curve grid slabs |
+| `risk` | Risk jobs and workers; Monte Carlo, historical and parametric risk; factor history, including in the interactive custom-curve preview; margin workbench; binary64 receipts and curve grid slabs |
 | `trading` | Swap authoring, FX hedges, booking workflow, demo instruments, close-out, execution commissions |
 | `lifecycle` | Native lifecycle, margin, option expiry and gas correction helpers; lifecycle browsers; schedulers |
 | `physical` | Facilities, storage, transport capacity and routes, delivery workbench, structured power, crude parcels & costs, LNG |

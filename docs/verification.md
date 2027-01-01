@@ -1,3 +1,33 @@
+## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
+
+Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at
+`e7ed65a1c`, on Linux against disposable PostgreSQL 19.0 clusters and synthetic data only.
+
+In `tools/run_preview.py --with-custom-curves`, `ng_average` was refused at the
+18 December 2020 close with `custom_curve_observation_ambiguity`. The generated price
+history wrote a second price on 19 weekdays where the custom-curve panels already had
+one: 1,273 in all, 323 of them in the monthly panel the recipe reads. The history now
+leaves a price that is already recorded as the only one. The refusal is unchanged.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --custom-curves-startup-check`, new in the `risk` group of `tools/check_all.py` | Failed before the fix with the refusal above, after `ng_prompt` and `ng_balmo` had passed. Passes with it: the three recipes give 1, 1 and 12 rows at the expected prices, and no generated price repeats a recorded one. |
+| Every observation in the interactive preview without `--with-custom-curves`, before and after | Identical, 26,993 rows. |
+| Whole-book risk history in that preview, 6 January to 18 December 2020, before and after | Identical apart from the time each run loaded its prices: 249 changes of 67 factors, none rejected. |
+| Every observation with `--with-custom-curves`, before and after, on `master` at `a81fb9c5d` | Only the 1,273 repeated prices are gone. |
+| `--factor-history-check`, `--custom-curves-check`, `--gas-basis-demo-check` and `--ppa-startup-check` | Passed, without the browser suites. |
+| `--regional-seed-startup-check` with `--with-custom-curves` and with `--with-ppa` | Passed. |
+| `tools/check_all.py --group repository` | Passed. |
+
+- **Known and unchanged:** in the same preview the lifecycle demo writes a second final
+  settlement for the expired December 2020 monthly contract
+  (`tools/seed_lifecycle_demo.py`). Sampling the history of `ng_fixed_location`, which
+  reads that settlement through `ng_fixed_bridge`, is therefore still refused as
+  ambiguous. Its price at the selected close is not affected.
+
+Not run: the browser suites, the rest of the `risk` group, the other
+`tools/check_all.py` groups and hosted CI.
+
 ## A close convention is listed once (`claude/zealous-meitner-g1ein6` branch)
 
 Verified on 1 January 2027 over `master` at `af9c699bd`, on Linux with 4 CPUs,
