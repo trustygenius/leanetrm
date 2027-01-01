@@ -57,7 +57,7 @@ def startup_checks(
         f"WHERE(p.catalog_id,p.close_id)=('{manifest['catalogId']}','{manifest['eodDemo']['closeId']}'));"
     ).split("|")
     assert recorded == "capacity_index_fixing", (
-        f"The index is published once: {recorded}"
+        f"Expected one published capacity fixing, recorded {recorded!r}."
     )
     assert pinned == "capacity_index_fixing", f"The end-of-day close pins {pinned!r}."
     assert schedulers, "The interactive preview runs its lifecycle scheduler."

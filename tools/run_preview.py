@@ -340,24 +340,19 @@ def main():
     if args.regional_seed_startup_check:
         if args.check or args.regional_seed_check:parser.error('The regional startup gate runs the interactive seed; use its flag alone')
         args.with_regional_seed=True
-    if args.ppa_startup_check:
-        if args.check:
-            parser.error('The PPA startup check runs the interactive preview; use its flag alone')
-        args.with_ppa=True
-    if args.custom_curves_startup_check:
+    for startup in ("ppa_startup_check", "custom_curves_startup_check"):
         others = [
             name
             for name, value in vars(args).items()
-            if value and name.endswith(("_check", "_benchmark"))
+            if value and name.endswith(("_check", "_benchmark")) and name != startup
         ]
-        if (
-            args.check
-            or args.with_regional_seed
-            or others != ["custom_curves_startup_check"]
-        ):
+        if getattr(args, startup) and (args.check or args.with_regional_seed or others):
             parser.error(
-                "--custom-curves-startup-check runs alone in the interactive preview; omit --check, other named checks and benchmarks, and --with-regional-seed"
+                f"--{startup.replace('_', '-')} runs alone in the interactive preview; omit --check, other named checks and benchmarks, and --with-regional-seed"
             )
+    if args.ppa_startup_check:
+        args.with_ppa = True
+    if args.custom_curves_startup_check:
         args.with_custom_curves = True
     if args.with_regional_seed and (args.example!='standard' or args.check and not args.regional_seed_check):
         parser.error('Use --with-regional-seed for the interactive standard preset or --regional-seed-check --check for qualification')

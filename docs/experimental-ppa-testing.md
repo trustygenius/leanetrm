@@ -35,7 +35,8 @@ end-of-day close pins it too; the price is published once.
 
 `--ppa-startup-check` starts this same preview, checks the recorded close, the
 five PPAs, the recorded shocks, the published capacity price and the lifecycle
-scheduler, and exits. The `ppa` group of `tools/check_all.py` runs it.
+scheduler, and exits. It runs alone: other named checks, `--check` and
+`--with-regional-seed` are refused. The `ppa` group of `tools/check_all.py` runs it.
 
 With `--with-regional-seed` as well, the preview opens on NYC Close and also has
 the UK closes and currency swaps of the [regional examples](regional-seed.md).

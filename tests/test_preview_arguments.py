@@ -28,22 +28,24 @@ class StartupCheckArguments(unittest.TestCase):
         self.assertEqual(refused.exception.code, 2, errors.getvalue())
         return errors.getvalue()
 
-    def test_custom_curve_startup_check_runs_alone(self) -> None:
-        """Each of these would replace the check, or open a preview that it cannot sample."""
-        for other in (
-            "--check",
-            "--ppa-startup-check",
-            "--regional-seed-startup-check",
-            "--scheduler-check",
-            "--custom-curves-check",
-            "--gas-quantity-benchmark",
-            "--with-regional-seed",
-        ):
-            with self.subTest(other=other):
-                self.assertIn(
-                    "--custom-curves-startup-check runs alone",
-                    self.refusal("--custom-curves-startup-check", other),
-                )
+    def test_startup_checks_run_alone(self) -> None:
+        """Each of these would replace the check, or open a preview that it cannot read."""
+        startup = ("--ppa-startup-check", "--custom-curves-startup-check")
+        for check in startup:
+            for other in (
+                *(flag for flag in startup if flag != check),
+                "--check",
+                "--regional-seed-startup-check",
+                "--scheduler-check",
+                "--custom-curves-check",
+                "--gas-quantity-benchmark",
+                "--with-regional-seed",
+            ):
+                with self.subTest(check=check, other=other):
+                    self.assertIn(
+                        "startup-check runs alone in the interactive preview",
+                        self.refusal(check, other),
+                    )
 
 
 if __name__ == "__main__":

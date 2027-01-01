@@ -17778,6 +17778,10 @@ the record of the `claude/peaceful-galileo-kfz2in` branch names as known and unc
   fixing, stopped on the copy. The copy is no longer recorded, the close pins the published
   fixing, and the check passes. Nothing else differs in the observations and close pins of
   that preview with `--with-exchange`.
+- A second independent review found no defect in that correction. It found that
+  `--ppa-startup-check` was also left out without a message beside
+  `--regional-seed-startup-check`, and could not pass with `--with-regional-seed`. It now
+  refuses both, like the custom curve check.
 - The Python tests (576), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
