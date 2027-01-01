@@ -17729,9 +17729,12 @@ synthetic data and owned disposable databases only, on the commit of the previou
   say that the regional closes refuse these samples, and that a condition added to the
   end-of-day frame had no effect. The combinations are now refused, the guide says so and the
   condition is removed.
-- The review also found an older repetition that remains: with `--with-ppa`, the end-of-day
-  setup records the published capacity index fixing of 16 December again at the 1 February
-  close, with the same value, and that close pins the copy.
+- The review also found an older repetition: with `--with-ppa`, the end-of-day setup recorded
+  the published capacity index fixing of 16 December again at the 1 February close, with the
+  same value, and that close pinned the copy. `--ppa-startup-check`, extended to read this
+  fixing, stopped on the copy. The copy is no longer recorded, the close pins the published
+  fixing, and the check passes. Nothing else differs in the observations and close pins of
+  that preview with `--with-exchange`.
 - The Python tests (576), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 

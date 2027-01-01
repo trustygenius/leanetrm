@@ -30,11 +30,12 @@ processes and deletes the disposable database. Never reuse its connection files.
 The preview opens on the recorded close of 18 December 2020, on which it also
 records the demo curve shocks. The synthetic January 2021 capacity price is
 published on 16 December, so the closes from that day pin the published price
-and no longer list the capacity curve among their curves.
+and no longer list the capacity curve among their curves. The 1 February
+end-of-day close pins it too; the price is published once.
 
 `--ppa-startup-check` starts this same preview, checks the recorded close, the
-five PPAs, the recorded shocks and the lifecycle scheduler, and exits. The `ppa`
-group of `tools/check_all.py` runs it.
+five PPAs, the recorded shocks, the published capacity price and the lifecycle
+scheduler, and exits. The `ppa` group of `tools/check_all.py` runs it.
 
 With `--with-regional-seed` as well, the preview opens on NYC Close and also has
 the UK closes and currency swaps of the [regional examples](regional-seed.md).

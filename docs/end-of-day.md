@@ -100,7 +100,9 @@ the exchange example, selecting the **Synthetic end of day** session.
 - A future in the 18 December inputs that has expired by the 1 February close has one
   final settlement, which that close pins. The seed supplies it at the contract's
   expiry, unless the example already records one, as the
-  [custom curve panels](custom-curves.md) do for December 2020.
+  [custom curve panels](custom-curves.md) do for December 2020. A published index fixing
+  is likewise recorded once and pinned as published, as the capacity price of the
+  [PPA examples](experimental-ppa-testing.md) is.
 - The exchange example supplies separate, labelled synthetic daily and final
   settlement observations. Original trader marks retain their original roles.
   At the 24 November close a one-lot gas call with strike 3.15 exercises against

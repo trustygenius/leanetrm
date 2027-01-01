@@ -1740,7 +1740,7 @@ def main():
             return
         if args.ppa_startup_check:
             from check_ppa_startup import startup_checks as check_ppa_startup
-            check_ppa_startup(url,manifest,scheduler_processes)
+            check_ppa_startup(url, manifest, scheduler_processes, query)
             return
         if args.custom_curves_startup_check:
             from check_custom_curves_startup import (
