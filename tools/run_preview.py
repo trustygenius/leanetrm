@@ -172,7 +172,8 @@ def main():
     parser.add_argument('--ppa-bookings-check',action='store_true',help='Qualify durable PPA bookings and bounded HTTP valuation')
     parser.add_argument('--ppa-http-benchmark',action='store_true',help='Also measure owned twenty-year hourly and ten-year quarter-hour PPA HTTP previews')
     parser.add_argument('--settlement-quarter-check',action='store_true',help='Qualify one full quarter-hour gross preview in a fresh owned context budget')
-    parser.add_argument('--with-ppa',action='store_true',help='Load synthetic PPA references and pricing inputs for interactive exploration')
+    parser.add_argument('--with-ppa',action='store_true',help='Load synthetic PPA references, pricing inputs and five booked PPAs for interactive exploration')
+    parser.add_argument('--ppa-startup-check',action='store_true',help='Qualify the complete interactive PPA preview and exit')
     parser.add_argument('--ppa-check',action='store_true',help='Qualify isolated PPA quantity, normalization and location-reference consumers')
     parser.add_argument('--interval-curves-check',action='store_true',help='Qualify interval curves, shaping and resolution: storage, API and, with --browser-check, the screen')
     parser.add_argument('--interval-series-benchmark',action='store_true',help='Measure twenty-year interval series workloads in an owned fixture and print a JSON report')
@@ -334,6 +335,10 @@ def main():
     if args.regional_seed_startup_check:
         if args.check or args.regional_seed_check:parser.error('The regional startup gate runs the interactive seed; use its flag alone')
         args.with_regional_seed=True
+    if args.ppa_startup_check:
+        if args.check:
+            parser.error('The PPA startup check runs the interactive preview; use its flag alone')
+        args.with_ppa=True
     if args.with_regional_seed and (args.example!='standard' or args.check and not args.regional_seed_check):
         parser.error('Use --with-regional-seed for the interactive standard preset or --regional-seed-check --check for qualification')
     if args.ephemeral_context_check or args.curve_marks_check: args.check=True
@@ -1682,6 +1687,10 @@ def main():
         if args.regional_seed_startup_check:
             from check_regional_seed import startup_checks
             startup_checks(url)
+            return
+        if args.ppa_startup_check:
+            from check_ppa_startup import startup_checks as check_ppa_startup
+            check_ppa_startup(url,manifest,scheduler_processes)
             return
         if args.check:
             if args.curve_risk_upgrade_check:
