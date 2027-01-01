@@ -24,7 +24,7 @@ within 20 seconds. Linux ends a crashed process only once its dump has been take
 Ubuntu passes dumps to a collector, so the report probably came too late. That could not
 be reproduced here, where no dump is taken and trying it needs a machine-wide setting.
 Chrome's page processes do allow a dump. The checks now start every browser without one,
-and CI prints where its machine sends dumps. The hosted run of this change is its test.
+and the test prints where the machine sends dumps. The hosted run of this change is its test.
 
 The cause of the gas swing failure is not known. About 600 repeats of the step on Chrome
 158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
