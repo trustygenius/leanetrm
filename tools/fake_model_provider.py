@@ -83,6 +83,7 @@ def status(code, body=None, headers=()):
             handler.send_header(name, value)
         handler.send_header('Content-Type', 'application/json')
         handler.send_header('Content-Length', str(len(payload)))
+        handler.send_header('Connection', 'close')
         handler.end_headers()
         handler.wfile.write(payload)
     return respond
@@ -143,7 +144,8 @@ class FakeProvider:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    # Each response ends its connection, so an event stream needs no length.
+    # Each response ends its connection, so an event stream needs no length. One with a length says that it does, or the API
+    # would send its next request on a connection that is closing.
     protocol_version = 'HTTP/1.0'
 
     def log_message(self, *args):
