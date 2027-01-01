@@ -451,6 +451,11 @@ frame leaves out the published final settlement of the December 2020 future, so
 uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
 
+That check's fixture has no generated price history. `--custom-curves-startup-check`
+starts the interactive preview above, which does, previews the three starting recipes
+at the 18 December 2020 close and exits. The `risk` group of `tools/check_all.py`
+runs it, with the other checks of the generated history.
+
 The booked projection and retained worker check uses `--connected-portfolio-check`.
 Managed targeted checks include `--connected-recipes`, `--custom-projection` and
 `--connected-portfolios` in MarketData.Checks, plus the Rates swap checks. These

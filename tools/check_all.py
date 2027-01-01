@@ -1343,6 +1343,20 @@ def run_checks(
     preview_check('historical full-PV VaR/ES, custody and graphical reports', [*preview, '--historical-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('parametric VaR/ES, retained history custody and graphical reports', [*preview, '--parametric-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('aligned held-factor history and graphical diagnostics', [*preview, '--factor-history-check', '--browser-check', '--browser', str(browser)], suite='risk')
+    check(
+        "generated price history in the interactive custom-curve preview",
+        [
+            sys.executable,
+            "tools/run_preview.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+            "--custom-curves-startup-check",
+        ],
+        suite="risk",
+    )
     preview_check(
         "bound option surfaces, sticky moneyness and statistical risk",
         [*preview, "--vol-surface-valuation-check"],

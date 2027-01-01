@@ -176,8 +176,11 @@ the existing dated factors from 6 January through 18 December 2020: 250 weekday
 closes and 249 adjacent changes. `weekdays_utc` means weekdays without exchange
 holiday claims, at the explicitly selected UTC close. Existing curve and contract
 names remain their normal domain labels; generated-data provenance belongs to
-the development environment. Repeated seed calls preserve observation business
-keys. These paths are examples, not redistributed historical exchange prices.
+the development environment. A series that already has a price for a source, role
+and instant keeps only that price, so the custom-curve panels, which carry their own
+daily prices from 18 November 2020, gain generated closes only before that date.
+Repeated seed calls therefore add nothing. These paths are examples, not
+redistributed historical exchange prices.
 
 ## Verification and remaining work
 
