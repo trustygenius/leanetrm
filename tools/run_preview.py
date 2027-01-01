@@ -1263,18 +1263,7 @@ def main():
             query(combined)
 
             print('PASS fresh hosted seed validates on an empty stock database without synthetic users, observations or trades, and grants its owner the human roles',flush=True)
-        generated_history = args.example == "standard" and (
-            gas_demo
-            or not args.check
-            or args.custom_curves_check
-            or args.async_workbench_check
-            or args.factor_history_check
-            or args.parametric_risk_check
-            or args.historical_risk_check
-            or args.monte_carlo_risk_check
-            or args.risk_pool_workload_check
-        )
-        if generated_history:
+        if args.example=='standard' and (gas_demo or not args.check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.risk_pool_workload_check):
             from factor_history_fixture import calendar as history_calendar
             reference=history_calendar(reference,manifest)
         query(reference)
@@ -1349,7 +1338,7 @@ def main():
             query("INSERT INTO security.role_permissions SELECT id,'RunScenario' FROM security.roles "
                   "WHERE code IN('market_data_editor','trader') ON CONFLICT DO NOTHING;")
         query(f"SELECT security.initialize_operating_policies('{manifest["tenantId"]}','{manifest["workspaceId"]}');")
-        if generated_history:
+        if args.example=='standard' and (gas_demo or not args.check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.risk_pool_workload_check):
             from factor_history_fixture import seed as seed_history
             seed_history(query,manifest)
             if gas_demo and not args.physical_assistant_check:

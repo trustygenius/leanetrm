@@ -455,10 +455,6 @@ December, which have twenty earlier days, and refuses with `missing_observation`
 earlier ones. With it, the monthly panel also has its prices at the regional cutoffs, and
 the recipe returns values at the December regional closes.
 
-The preview also [generates weekday closes](risk-factor-history.md) for 2020 up to 14
-December. It keeps the panel's price where there is one and generates only the others, so
-each contract has one price at a close.
-
 The December 2020 future settled at 3.25 on 28 November, which is its only final
 settlement. The [end-of-day setup](end-of-day.md#seeded-end-of-day-walkthrough-d526)
 supplies one only to an expired future that has none. Earlier days of a recipe read the

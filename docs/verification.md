@@ -17696,39 +17696,12 @@ with `--with-ppa` and with `--with-custom-curves`, and the Python tests passed a
 
 `ng_average` is also refused in `--with-custom-curves` alone, as
 `custom_curve_observation_ambiguity`: the interactive history fixture records a second
-price on weekdays from 18 November to 14 December. That change left it as it was; the next
-record covers its correction.
+price on weekdays from 18 November to 14 December. That change left it as it was; the
+[twenty-day average record](#the-twenty-day-average-recipe-prices-in-the-interactive-preview-claudepeaceful-galileo-kfz2in-branch)
+covers its correction.
 
 Not run: hosted CI on this change, the web tests, and `tools/check_all.py` itself, which
 refuses the local Node version.
-
-### Rolling average recipe in the custom curve preview — 2027-01-01
-
-In `tools/run_preview.py --with-custom-curves`, `ng_average` was refused with
-`custom_curve_observation_ambiguity`. The preview generates weekday closes for 2020, and
-generated one also where the custom curve panel already had a price: 1,273 duplicates from
-18 November to 14 December. The browser check passed because it ran without the generated
-closes. Checked on the environment of the previous record, synthetic data and owned
-disposable databases only.
-
-- **Before** the fix, `--custom-curves-check` with the generated closes that a started
-  preview has stopped with that error. In `--with-custom-curves` the recipe was refused at
-  all 24 closes from 8 to 31 December.
-- **After** it, that check passes with a browser, and the recipe returns twelve values at
-  each of those closes. On 18 December the first is 3.0695, as calculated by hand from
-  the twenty panel prices of 28 November to 17 December. Closes before 8 December have
-  fewer than twenty earlier days in the panel and refuse with `missing_observation`.
-- No series has two original prices at a time. The stored observations of a preview
-  without custom curves are the same as before, apart from the time they were received.
-- `--price-authoring-check` and `--factor-history-check` with a browser, and
-  `--regional-seed-startup-check` with and without custom curves, passed. At the regional
-  closes `ng_average` still refuses with `missing_observation`; the next record covers
-  that.
-- The Python tests (571), `tools/check_standalone.py` and
-  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
-
-Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
-`tools/check_all.py` itself, which refuses the local Node version.
 
 ### Rolling average recipe at the regional closes — 2027-01-01
 
@@ -17761,8 +17734,14 @@ previous record, synthetic data and owned disposable databases only.
 - The Python tests (575), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
-Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
-`tools/check_all.py` itself, which refuses the local Node version.
+After `master` `aa2e9ff6` was merged, which corrects the recipe without the regional seed,
+these passed again: the regional startup check alone, with custom curves, and with both
+custom curves and `--with-ppa`; `--check --regional-seed-check` with custom curves;
+`--custom-curves-startup-check`; and `--custom-curves-check` with a browser. So did
+`tools/check_all.py --group repository`, with the pinned Node. Hosted CI had passed on
+`01ffb43f`, before that merge.
+
+Not run: the web tests and the other `tools/check_all.py` groups.
 
 ### Frozen settlement in the custom curve preview — 2027-01-01
 
