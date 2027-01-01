@@ -26,7 +26,7 @@ test('workspace fault inspection preserves exact read proofs across both respons
   const frames=(await response.text()).trim().split('\n').map(JSON.parse);
   assert.deepEqual(frames.at(-1).catalog,complete.catalog);
 });
-import {withOwnedBrowser,waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
+import {withOwnedBrowser,spawnBrowser,waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
 
 async function fixture(t,args=['-e','setInterval(()=>{},1000)']){
   const directory=await mkdtemp(join(tmpdir(),'openetrm-browser-port-'));
@@ -81,6 +81,13 @@ test('browser startup reports an owned process signal before readiness',async t=
   const outcome=waitForBrowserPort(directory,child);
   child.kill('SIGTERM');
   await assert.rejects(outcome,/exited before readiness/);
+});
+
+test('a browser writes no crash dump, which would hold back the report of a crash, and keeps the process ID it is stopped by',{skip:process.platform!=='linux'},async()=>{
+  const browser=spawnBrowser('/bin/sh',['-c','echo $$ "$1"; grep "Max core" /proc/self/limits','sh','--flag'],{stdio:['ignore','pipe','inherit']});
+  let output='';browser.stdout.setEncoding('utf8').on('data',text=>{output+=text;});
+  await once(browser,'close');
+  assert.deepEqual(output.trim().split(/\s+/),[String(browser.pid),'--flag','Max','core','file','size','1','1','bytes']);
 });
 
 test('browser startup preserves a spawn error',async t=>{

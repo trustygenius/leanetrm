@@ -53,6 +53,10 @@ Chromium-compatible browser via `owned-browser.mjs`, which starts the browser
 process, hands the scenario its page actions, and stops the process afterwards.
 Every browser a check starts takes `withoutUserKeychain` from that module, so on
 macOS it never reads or asks for the login keychain of the person running it.
+Checks start it with `spawnBrowser`, which on Linux turns off crash dumps: a
+crashed page's process ends only once its dump has been taken, and a system that
+passes dumps to a collector can need longer for that than the 20 seconds a browser
+command is given. This needs `prlimit`, part of util-linux.
 
 A check that loses its page says how, naming the browser command left unanswered:
 

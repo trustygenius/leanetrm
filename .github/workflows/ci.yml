@@ -116,6 +116,7 @@ jobs:
             /usr/lib/postgresql/19/bin/postgres --version
           fi
           google-chrome --version
+          printf 'Crash dumps go to: %s\n' "$(cat /proc/sys/kernel/core_pattern)"
           dpkg-query -W tzdata libicu74
       - name: Validate deployment configuration
         if: matrix.group == 'repository'

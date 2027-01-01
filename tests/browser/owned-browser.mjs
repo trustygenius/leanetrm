@@ -34,6 +34,14 @@ export const fitsWidth='(document.documentElement.scrollWidth<=document.document
 // A check's profile is disposable and holds synthetic data only. Browsers on other platforms ignore the switch.
 export const withoutUserKeychain='--use-mock-keychain';
 
+// Starts a browser that writes no crash dump. Linux ends a crashed process only once its dump has been taken, and a system that pipes
+// dumps to a collector can need longer for that than a command's deadline: the browser then reports the crash too late. A limit of one
+// byte turns off dumps to a file and to a collector alike, where a limit of zero leaves the collector. No check reads a dump.
+// prlimit replaces itself with the browser, so the process ID is the browser's.
+export function spawnBrowser(path,flags,options){
+  return process.platform==='linux'?spawn('prlimit',['--core=1:1',path,...flags],options):spawn(path,flags,options);
+}
+
 // A cold first launch on a busy CI runner can take longer than ten seconds.
 export async function waitForBrowserPort(directory,chrome,deadline=60000){
   let spawnError;
@@ -248,7 +256,7 @@ export async function withOwnedBrowser(targetFile,browserPath,run){
   }
   if(!(await stat(browserPath)).isFile())throw Error('Configure an installed Chromium-compatible browser executable.');
   const directory=await mkdtemp(join(root,'browser-'));
-  const chrome=spawn(browserPath,[...certificateFlags,'--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
+  const chrome=spawnBrowser(browserPath,[...certificateFlags,'--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
   let socket,passed=0,primaryError;
   const errors=[],tabs=[];
   try{

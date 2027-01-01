@@ -1,10 +1,9 @@
 // Explicitly requested, sequential, read-only diagnostics on one hosted origin.
 // Sign-in is manual in an isolated browser profile; no password or cookie is read.
-import {spawn} from 'node:child_process';
 import {mkdtemp,writeFile,stat,mkdir,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {connect,waitForBrowserPage,stopOwnedBrowserGroup,idle} from '../tests/browser/owned-browser.mjs';
+import {connect,spawnBrowser,waitForBrowserPage,stopOwnedBrowserGroup,idle} from '../tests/browser/owned-browser.mjs';
 import {admitRequest,journeyTimings,readSummary,settledAfterPaint} from './hosted-benchmark-contract.mjs';
 import {journeyProbeSource,navigateDiagnosticScreen} from './hosted-journey-probe.mjs';
 import {fenceBrowser,onInterrupt} from './hosted-browser-fence.mjs';
@@ -22,7 +21,7 @@ await mkdir(join(directory,'Default'));
 await writeFile(join(directory,'Default','Preferences'),JSON.stringify({credentials_enable_service:false,profile:{password_manager_enabled:false}}),{mode:0o600});
 const report={protocol:'hosted_login_journey_v1',origin:origin.origin,startedAt:new Date().toISOString(),cache:'fresh isolated browser profile; server process remains running',
  viewport:{width:1440,height:1050},samples:1,requests:[],logicalReads:[],blocked:[],screens:[],curves:[],errors:[],notes:['Manual credential entry is outside the clock. Timing starts at the real login POST.','Diagnostic page requests permit sign-in and listed reads; unrelated installed extension targets are outside this guard.','One fresh-login observation is not a latency distribution or a cold-server measurement.']};
-const chrome=spawn(browser,['--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',
+const chrome=spawnBrowser(browser,['--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',
  `--user-data-dir=${directory}`,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=1440,1050','about:blank'],{detached:true,stdio:'ignore'});
 let socket,driver,fence,primaryError,loginSubmitted,streamComplete,expectedKeys,stage='browser-startup',cleaning=false;
 const cancellation=new AbortController();

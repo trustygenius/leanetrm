@@ -14,12 +14,19 @@ browser driver ignored the report. It now fails the check with it
 | Check | Result |
 | --- | --- |
 | New test in `web/tests/browser-page.test.mjs`, which crashes a page in a real browser | Failed before the change with `Browser command timed out: Page.crash`, after 20 seconds (Chrome 158). Passes on both versions, the whole file in under 2 seconds. |
-| `tests/browser/owned-browser.test.mjs`, with three new tests and one that now expects the crash note in a timeout | The two crash tests and the changed one failed before the change. All 40 pass. |
-| `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed. |
+| `tests/browser/owned-browser.test.mjs`, with four new tests and one that now expects the crash note in a timeout | The two crash tests, the crash dump test and the changed one failed before the change. All 41 pass. |
+| `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed with Chrome 159. With Chrome for Testing 158 it stops at two hosted request guard tests, which fail there on `master` too. |
 | `tools/run_preview.py --check --gas-swing-check --browser-check` on Chrome 158, the check that failed in CI | Passed, 220 printed checks. It ran with `--no-build` on application assets built from an earlier commit. |
-| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The [close convention record](#a-close-convention-is-listed-once-claudezealous-meitner-g1ein6-branch) has the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. |
+| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The [close convention record](#a-close-convention-is-listed-once-claudezealous-meitner-g1ein6-branch) has the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. This run came before browsers were started without crash dumps. |
 
-The cause of the hosted failure is not known. About 600 repeats of the step on Chrome
+In hosted CI the real-browser test first failed on `5055576bc`: Chrome reported no crash
+within 20 seconds. Linux ends a crashed process only once its dump has been taken, and
+Ubuntu passes dumps to a collector, so the report probably came too late. That could not
+be reproduced here, where no dump is taken and trying it needs a machine-wide setting.
+Chrome's page processes do allow a dump. The checks now start every browser without one,
+and CI prints where its machine sends dumps. The hosted run of this change is its test.
+
+The cause of the gas swing failure is not known. About 600 repeats of the step on Chrome
 158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
 The change does not prevent the failure. It makes the next one say which it was, though
 not why the page crashed.
