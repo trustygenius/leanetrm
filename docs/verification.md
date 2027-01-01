@@ -17,12 +17,42 @@ browser driver ignored the report. It now fails the check with it
 | `tests/browser/owned-browser.test.mjs`, with three new tests and one that now expects the crash note in a timeout | The two crash tests and the changed one failed before the change. All 40 pass. |
 | `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed. |
 | `tools/run_preview.py --check --gas-swing-check --browser-check` on Chrome 158, the check that failed in CI | Passed, 220 printed checks. It ran with `--no-build` on application assets built from an earlier commit. |
-| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The entry below records the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. |
+| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The [close convention record](#a-close-convention-is-listed-once-claudezealous-meitner-g1ein6-branch) has the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. |
 
 The cause of the hosted failure is not known. About 600 repeats of the step on Chrome
 158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
 The change does not prevent the failure. It makes the next one say which it was, though
 not why the page crashed.
+
+## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
+
+Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at
+`e7ed65a1c`, on Linux against disposable PostgreSQL 19.0 clusters and synthetic data only.
+
+In `tools/run_preview.py --with-custom-curves`, `ng_average` was refused at the
+18 December 2020 close with `custom_curve_observation_ambiguity`. The generated price
+history wrote a second price on 19 weekdays where the custom-curve panels already had
+one: 1,273 in all, 323 of them in the monthly panel the recipe reads. The history now
+leaves a price that is already recorded as the only one. The refusal is unchanged.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --custom-curves-startup-check`, new in the `risk` group of `tools/check_all.py` | Failed before the fix with the refusal above, after `ng_prompt` and `ng_balmo` had passed. Passes with it: the three recipes give 1, 1 and 12 rows at the expected prices, and no generated price repeats a recorded one. |
+| Every observation in the interactive preview without `--with-custom-curves`, before and after | Identical, 26,993 rows. |
+| Whole-book risk history in that preview, 6 January to 18 December 2020, before and after | Identical apart from the time each run loaded its prices: 249 changes of 67 factors, none rejected. |
+| Every observation with `--with-custom-curves`, before and after, on `master` at `a81fb9c5d` | Only the 1,273 repeated prices are gone. |
+| `--factor-history-check`, `--custom-curves-check`, `--gas-basis-demo-check` and `--ppa-startup-check` | Passed, without the browser suites. |
+| `--regional-seed-startup-check` with `--with-custom-curves` and with `--with-ppa` | Passed. |
+| `tools/check_all.py --group repository` | Passed. |
+
+- **Known and unchanged:** in the same preview the lifecycle demo writes a second final
+  settlement for the expired December 2020 monthly contract
+  (`tools/seed_lifecycle_demo.py`). Sampling the history of `ng_fixed_location`, which
+  reads that settlement through `ng_fixed_bridge`, is therefore still refused as
+  ambiguous. Its price at the selected close is not affected.
+
+Not run: the browser suites, the rest of the `risk` group, the other
+`tools/check_all.py` groups and hosted CI.
 
 ## A close convention is listed once (`claude/zealous-meitner-g1ein6` branch)
 

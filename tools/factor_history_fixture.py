@@ -1,5 +1,7 @@
 """Generated development closes for the aligned-history consumer, never a production import."""
 
+from collections.abc import Callable
+
 
 def calendar(reference, manifest):
     """Weekday UTC history and calendar-day New York windows; no exchange holiday claim."""
@@ -16,16 +18,22 @@ def calendar(reference, manifest):
     return before + sql + '\nCOMMIT;' + after
 
 
-def seed(query, manifest):
-    """Extend existing dated inputs, source and roles; preserve all pinned example closes.
+def seed(query: Callable[[str], object], manifest: dict) -> None:
+    """Extend existing dated inputs, source and roles; preserve all recorded prices.
+
+    A series that already has a price for a source, role and instant keeps that one
+    alone: a second observation there would leave its history ambiguous.
 
     This is called only by the owned preview after its database identity check.
     The deterministic weekly/cyclical paths are generated examples, not observed
     exchange prices. Every retry keeps the same business keys and values.
     """
-    catalog = manifest['catalogId']
-    revisions = [manifest['revisionId'], *(m['revisionId'] for m in manifest.get('inputMarkets', []))]
-    revision_sql = ','.join("'" + value + "'::uuid" for value in revisions)
+    catalog = manifest["catalogId"]
+    revisions = [
+        manifest["revisionId"],
+        *(m["revisionId"] for m in manifest.get("inputMarkets", [])),
+    ]
+    revision_sql = ",".join("'" + value + "'::uuid" for value in revisions)
     query(f"""WITH originals AS(
         SELECT DISTINCT ON(definition_revision_id,series_id,source_code,role,publication_state)
           catalog_id,id,definition_revision_id,series_id,reference_catalog_id,reference_revision_id,source_code,role,publication_state,value
@@ -34,7 +42,7 @@ def seed(query, manifest):
           AND observed_at='2020-12-15 16:00:00+00' AND corrects_id IS NULL
         ORDER BY definition_revision_id,series_id,source_code,role,publication_state,id
     ), closes AS(
-        SELECT d::date AS day FROM generate_series('2020-01-06'::date,'2020-12-14'::date,interval '1 day')d
+        SELECT d::date AS day,d::date+time '16:00' AT TIME ZONE 'UTC' AS observed_at FROM generate_series('2020-01-06'::date,'2020-12-14'::date,interval '1 day')d
         WHERE extract(isodow FROM d)<6
     )
     INSERT INTO market_data.observations
@@ -42,7 +50,7 @@ def seed(query, manifest):
        source_event_id,source_revision_id,role,publication_state,observed_at,received_at,value,corrects_id)
     SELECT o.catalog_id,md5(o.id::text||'/'||c.day::text)::uuid,o.definition_revision_id,o.series_id,
       o.reference_catalog_id,o.reference_revision_id,o.source_code,'close/'||c.day||'/'||o.series_id,'1',o.role,o.publication_state,
-      c.day+time '16:00' AT TIME ZONE 'UTC',clock_timestamp(),
+      c.observed_at,clock_timestamp(),
       CASE WHEN o.role IN('daily_settlement','final_contract_settlement')
         THEN round(path.value/q.clearing_increment)*q.clearing_increment ELSE path.value END,NULL
     FROM originals o
@@ -51,5 +59,6 @@ def seed(query, manifest):
     CROSS JOIN closes c
     CROSS JOIN LATERAL(SELECT o.value*(1+((c.day-date '2020-01-06')%17-8)*0.002
       +(((c.day-date '2020-01-06')*(1+get_byte(uuid_send(o.series_id),15)%5))%13-6)*0.001) AS value)path
-    WHERE NOT EXISTS(SELECT 1 FROM market_data.observations previous
-      WHERE (previous.catalog_id,previous.id)=(o.catalog_id,md5(o.id::text||'/'||c.day::text)::uuid));""")
+    WHERE NOT EXISTS(SELECT 1 FROM market_data.observations recorded
+      WHERE (recorded.catalog_id,recorded.definition_revision_id,recorded.series_id,recorded.source_code,recorded.role,recorded.observed_at)
+        =(o.catalog_id,o.definition_revision_id,o.series_id,o.source_code,o.role,c.observed_at));""")
