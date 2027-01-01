@@ -1199,6 +1199,20 @@ def run_checks(
     preview_check('shared contract-date library', [*preview, '--contract-dates-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('stored mixed portfolio valuation and swap risk', [*preview, '--swap-risk-holdings-check'], suite='portfolio')
     preview_check('generated pilot close, actual worker and immutable report', [*preview, '--pilot-close-check', '--browser-check', '--browser', str(browser)], suite='portfolio')
+    check(
+        "interactive custom curve preview startup",
+        [
+            sys.executable,
+            "tools/run_preview.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+            "--custom-curves-startup-check",
+        ],
+        suite="portfolio",
+    )
     preview_check('connected published portfolio and retained workers', [*preview, '--connected-portfolio-check'], suite='portfolio')
     preview_check('custom curve graphs and editor', [*preview, '--custom-curves-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('contract observation curves', [*preview, '--contract-observation-curve-check', '--browser-check', '--browser', str(browser)], suite='reference')

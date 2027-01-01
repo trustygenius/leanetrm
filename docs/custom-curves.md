@@ -456,6 +456,14 @@ earlier ones. The preview also [generates weekday closes](risk-factor-history.md
 up to 14 December. It keeps the panel's price where there is one and generates only the
 others, so each contract has one price at a close.
 
+The December 2020 future settled at 3.25 on 28 November, which is its only final
+settlement. The [end-of-day setup](end-of-day.md#seeded-end-of-day-walkthrough-d526)
+supplies one only to an expired future that has none. Earlier days of a recipe read the
+recorded settlement, not the pins of their own closes. From the 18 December close,
+`ng_fixed_bridge` and `ng_fixed_location` can therefore be sampled on 17 December too.
+`--custom-curves-startup-check` starts this same preview, samples both curves on the five
+days before that close and exits. The `portfolio` group of `tools/check_all.py` runs it.
+
 Verification uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
 

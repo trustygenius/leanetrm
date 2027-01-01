@@ -17666,3 +17666,34 @@ disposable databases only.
 
 Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
 `tools/check_all.py` itself, which refuses the local Node version.
+
+### Frozen settlement in the custom curve preview — 2027-01-01
+
+In `tools/run_preview.py --with-custom-curves`, history of `ng_fixed_location` and
+`ng_fixed_bridge` was refused with `custom_curve_observation_ambiguity`. The panels record
+the final settlement of the December 2020 future, 3.25 on 28 November. The end-of-day setup
+recorded it again at the same time and once more at the 1 February 2021 close, and that
+close pinned the last copy. The browser check passed because it runs without the end-of-day
+setup. Checked on Linux with 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402 and Node 24.22.0,
+synthetic data and owned disposable databases only, on the commit of the previous record
+(pull request #697, pending).
+
+- **Before** the fix, the new `--custom-curves-startup-check` stopped with that error.
+- **After** it, that check passes. From the 18 December close, the five days before it
+  return 3.65, 3.75, 3.85, 3.95 and 4.05 for `ng_fixed_location` and 0.2 less for
+  `ng_fixed_bridge`, as calculated by hand. The close itself still gives 4.15 and 3.95.
+- Two observations fewer are stored with the custom curves, the two copies. Every series
+  has at most one final settlement, and the 1 February close pins the recorded one.
+- The stored observations and the pins of every close are the same as before without custom
+  curves, with and without `--with-exchange`, apart from the time they were received.
+- `--scheduler-check` passes with and without `--with-custom-curves`: margin, swap and gas
+  reviews, one exercised and one abandoned option, and a repeated seed that adds nothing.
+- `--ppa-startup-check` and `--regional-seed-startup-check --with-custom-curves` passed.
+- The Python tests (571), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+Both corrections are needed for the five days: without the previous one, 14 December still
+has a generated second price of each spread.
+
+Not run: hosted CI, the browser and web tests, and the other `tools/check_all.py` groups.
+The change has not had an independent review.

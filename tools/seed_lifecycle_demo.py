@@ -52,13 +52,14 @@ def finish_market(query: Callable[[str], str], manifest: dict, example: str) -> 
     pins = ",".join("'" + p + "'::uuid" for p in original["observationIds"])
     # These flat illustrative settlements intentionally use the original fixture's stated numbers.
     # Their own role, event key and observed instant make them new synthetic facts, not conversions of marks.
+    # A contract settles once: a final settlement is never repeated at the close, and is supplied only where the series has none.
     query(f"""INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/'||o.id::text||'/{at}/'||r.role)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
  o.source_code,'synthetic_eod/'||o.id::text||'/{at}/'||r.role,'1',r.role,'final','{at}',clock_timestamp(),o.value,NULL
  FROM market_data.observations o CROSS JOIN LATERAL(SELECT o.role UNION SELECT 'daily_settlement'
  WHERE o.role='trader_mark' AND EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(s.catalog_id,s.revision_id,s.contract_id)
  WHERE(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id) AND m.curve_code LIKE '%_eod_settlement'))r(role)
- WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND NOT EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
+ WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND o.role<>'final_contract_settlement' AND NOT EXISTS(SELECT 1 FROM market_data.series s JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
  WHERE(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id) AND c.futures_option_series_code IS NOT NULL);
  INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/final/'||o.id::text||'/'||r.role)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
@@ -66,7 +67,8 @@ def finish_market(query: Callable[[str], str], manifest: dict, example: str) -> 
  FROM market_data.observations o JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
  JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(s.catalog_id,s.revision_id,s.contract_id)
  CROSS JOIN unnest(ARRAY['daily_settlement','final_contract_settlement'])r(role)
- WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND c.kind='future' AND c.expiry_at<='{at}';""")
+ WHERE o.catalog_id='{catalog}' AND o.id IN({pins}) AND c.kind='future' AND c.expiry_at<='{at}'
+ AND NOT EXISTS(SELECT 1 FROM market_data.observations f WHERE r.role='final_contract_settlement' AND(f.catalog_id,f.series_id,f.role)=(o.catalog_id,o.series_id,r.role));""")
     if example == "exchange":
         query(f"""INSERT INTO market_data.observations
  SELECT o.catalog_id,md5('eod/opening/'||o.id::text)::uuid,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,
@@ -90,7 +92,7 @@ def finish_market(query: Callable[[str], str], manifest: dict, example: str) -> 
     def frame_at(instant: str) -> dict:
         selected = json.loads(
             query(
-                f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role='index_fixing' OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"
+                f"SELECT jsonb_agg(id ORDER BY id) FROM(SELECT DISTINCT ON(series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END) id FROM market_data.observations WHERE catalog_id='{catalog}' AND definition_revision_id='{revision}' AND observed_at<='{instant}' {allowed} AND (source_event_id LIKE 'synthetic_eod/%' OR role IN('final_contract_settlement','index_fixing') OR id IN({pins})) ORDER BY series_id,CASE WHEN role IN('final_contract_settlement','index_fixing') THEN 'frozen' ELSE 'variable' END,observed_at DESC)selected;"
             )
         )
         return {
