@@ -1189,6 +1189,8 @@ def run_checks(
     preview_check('physical power product curves, saved profiles, captures and corrections',[*preview,'--power-booked-roll-check','--browser-check','--browser',str(browser)],suite='ppa')
     preview_check('power recorded sources and historical close admission',[*preview,'--power-context-check'],suite='ppa')
     preview_check('PPA reference and quantity sources', [*preview, '--ppa-check'], suite='ppa')
+    check('interactive PPA preview startup', [sys.executable, 'tools/run_preview.py', '--pg-bin', str(pg_bin),
+          '--dotnet', str(dotnet), '--no-build', '--ppa-startup-check'], suite='ppa')
     preview_check('quarter-hour fixed and indexed settlement preview', [*preview, '--settlement-quarter-check'], suite='ppa')
     preview_check('Durable PPA bookings, HTTP oracles, revision admission and browser', [*preview, '--ppa-bookings-check', '--browser-check', '--browser', str(browser)], suite='ppa')
     preview_check('read-only existing-close risk and fenced workers', [*preview, '--close-risk-check'], suite='ppa')
