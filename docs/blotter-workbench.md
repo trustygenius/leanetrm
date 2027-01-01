@@ -624,8 +624,10 @@ facts remain independent of the selected contractual MTM measure.
 
 Maximizing Positions hides the other dock panes and fills the dock without outer
 padding. Resizing preserves the grid’s row anchor, selected row and horizontal
-scroll, including while another page hides it. Returning keeps the read-only
-position and detail tab after server freshness validation. An authority or context
+scroll, including while another page hides it. The place it preserves is where
+the rows were last left, also when the rows were scrolled while a sort or another
+change was still putting them back. Returning keeps the read-only position and
+detail tab after server freshness validation. An authority or context
 change still invalidates retained data; edits keep their existing leave guards.
 Side schedules keep their widget while the position/context is unchanged. Rows
 read on beneath the rows already shown, which keep their place. Paging

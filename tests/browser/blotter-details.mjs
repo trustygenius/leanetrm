@@ -47,6 +47,10 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const roomy=`(()=>{const r=${room};return r.details>=240&&r.grid>=250&&r.page[0]<=r.page[1]&&r.groups.every(g=>g[2]<=r.dock+1);})()`;
   const whole=key=>`(()=>{const r=${row(key)}?.getBoundingClientRect(),h=${holder}.getBoundingClientRect();return !!r&&r.top>=h.top-0.5&&r.bottom<=h.bottom+0.5;})()`;
   const anchor=`(()=>{const top=${holder}.getBoundingClientRect().top,first=${rows}.find(r=>r.getBoundingClientRect().top>=top-0.5);return {key:first.dataset.rowKey,top:first.getBoundingClientRect().top-top};})()`;
+  // What moved the rows, for a check that finds them moved: the row now first in view, the scroll, the rows' own height, and what shares the
+  // grid's pane and the dock with them.
+  const layout=`({first:${anchor},scroll:${holder}.scrollTop,rows:${holder}.clientHeight,header:document.querySelector('#desk-positions .tabulator-header').offsetHeight,scrollbar:${holder}.offsetHeight-${holder}.clientHeight,
+    pane:[...document.querySelectorAll('#blotter-pane-grid>*,#desk-positions>*')].filter(n=>n.offsetHeight).map(n=>[n.id||n.className,n.offsetHeight]),room:${room}})`;
   const collapsed="!!document.querySelector('#blotter-dock .dock-group[data-collapsed] .dock-bar')&&document.querySelector('#blotter-pane-details').hidden";
   await check('the details start collapsed and no row holds a position view',`${collapsed}&&!document.querySelector('#desk-positions #position-details')`);
   // The newest trades first, which puts the swaps the earlier suites booked among the first rows, with rows beneath them to step to.
@@ -80,7 +84,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await check('focus stays on the row Enter opened',`document.activeElement===${row(JSON.stringify(swapKey))}`,'[document.activeElement?.className,document.activeElement?.dataset?.rowKey]');
   await check('the open details have at least 240 px and the grid at least 250 px, Charts making way, and the page does not scroll',`${roomy}&&${room}.charts`,room);
   await check('the grid is the same one, its first row where it was, and the swap whole in view',
-    `${kept}&&(()=>{const a=${row(JSON.stringify(before.key))};return !!a&&Math.abs(a.getBoundingClientRect().top-${holder}.getBoundingClientRect().top-${before.top})<=1;})()&&${whole(JSON.stringify(swapKey))}`,anchor);
+    `${kept}&&(()=>{const a=${row(JSON.stringify(before.key))};return !!a&&Math.abs(a.getBoundingClientRect().top-${holder}.getBoundingClientRect().top-${before.top})<=1;})()&&${whole(JSON.stringify(swapKey))}`,`({before:${JSON.stringify(before)},now:${layout}})`);
   // ↓ selects each next row, shown in the details, focused and whole in view; the grid scrolls only when the row is beyond it.
   for(let step=1;step<=5;step++){
     const next=await beside();
