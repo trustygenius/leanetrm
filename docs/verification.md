@@ -1,3 +1,44 @@
+## A crashed browser page is reported as a crash (`claude/browser-page-crash` branch)
+
+Verified on 1 January 2027 on branch `claude/browser-page-crash`, on `master` at
+`4792e6278`, on Linux with Chrome for Testing 158.0.8127.88 and 159.0.8154.112 and
+synthetic data only.
+
+The gas swing browser check failed once in hosted CI, on Chrome 158, when the page
+stopped answering just after "Quant details" was opened. The log could not say
+whether the page had crashed or hung: both ended in `Browser command timed out`, 20
+seconds after the first unanswered command. Chrome reports a crash at once, and the
+browser driver ignored the report. It now fails the check with it
+([browser scenarios](../tests/README.md#browser-scenarios)).
+
+| Check | Result |
+| --- | --- |
+| New test in `web/tests/browser-page.test.mjs`, which crashes a page in a real browser | Failed before the change with `Browser command timed out: Page.crash`, after 20 seconds (Chrome 158). Passes on both versions, the whole file in under 2 seconds. |
+| `tests/browser/owned-browser.test.mjs`, with four new tests and one that now expects the crash note in a timeout | The two crash tests, the crash dump test and the changed one failed before the change. All 41 pass. |
+| `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed with Chrome 159. With Chrome for Testing 158 it stops at two hosted request guard tests, which fail there on `master` too. |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` on Chrome 158, the check that failed in CI | Passed, 220 printed checks. It ran with `--no-build` on application assets built from an earlier commit. |
+| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The [close convention record](#a-close-convention-is-listed-once-claudezealous-meitner-g1ein6-branch) has the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. This run came before browsers were started without crash dumps. |
+
+In hosted CI the real-browser test first failed on `5055576bc`: Chrome reported no crash
+within 20 seconds. Linux ends a crashed process only once its dump has been taken, and
+GitHub's runner passes dumps to a collector (`systemd-coredump`), so the report probably
+came too late. That could not be reproduced here, where no dump is taken and trying it
+needs a machine-wide setting. The checks now start every browser without a dump, and the
+test prints where the machine sends dumps. On `5b850da8`, the first hosted run with that,
+the test passed in 0.4 seconds and every web test passed.
+
+That run stopped at the market board check, in a step this change had not
+touched. It asked whether a card whose read had failed was left, and scrolled to it in a
+second call. The board reads such cards again itself, so the last one can recover between
+the two. The step now finds the card and scrolls to it in one call. With each read slowed
+by half a second and a pause before the third card, the old step failed with the hosted
+error, and the new one passed.
+
+The cause of the gas swing failure is not known. About 600 repeats of the step on Chrome
+158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
+The change does not prevent the failure. It makes the next one say which it was, though
+not why the page crashed.
+
 ## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
 
 Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at

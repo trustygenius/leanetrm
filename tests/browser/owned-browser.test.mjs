@@ -26,7 +26,7 @@ test('workspace fault inspection preserves exact read proofs across both respons
   const frames=(await response.text()).trim().split('\n').map(JSON.parse);
   assert.deepEqual(frames.at(-1).catalog,complete.catalog);
 });
-import {withOwnedBrowser,waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
+import {withOwnedBrowser,spawnBrowser,waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
 
 async function fixture(t,args=['-e','setInterval(()=>{},1000)']){
   const directory=await mkdtemp(join(tmpdir(),'openetrm-browser-port-'));
@@ -81,6 +81,13 @@ test('browser startup reports an owned process signal before readiness',async t=
   const outcome=waitForBrowserPort(directory,child);
   child.kill('SIGTERM');
   await assert.rejects(outcome,/exited before readiness/);
+});
+
+test('a browser writes no crash dump, which would hold back the report of a crash, and keeps the process ID it is stopped by',{skip:process.platform!=='linux'},async()=>{
+  const browser=spawnBrowser('/bin/sh',['-c','echo $$ "$1"; grep "Max core" /proc/self/limits','sh','--flag'],{stdio:['ignore','pipe','inherit']});
+  let output='';browser.stdout.setEncoding('utf8').on('data',text=>{output+=text;});
+  await once(browser,'close');
+  assert.deepEqual(output.trim().split(/\s+/),[String(browser.pid),'--flag','Max','core','file','size','1','1','bytes']);
 });
 
 test('browser startup preserves a spawn error',async t=>{
@@ -213,12 +220,33 @@ test('an evaluation gives the value of its reply, or fails by the exception its 
 test('a command the browser never answers fails by its name, and an evaluation by the start of its expression too',async t=>{
   const {command,evaluate}=await connection(t),long='synthetic+'.repeat(40);
   const unanswered=[
-    assert.rejects(command('Page.enable'),{message:'Browser command timed out: Page.enable'}),
-    assert.rejects(evaluate('document.title'),{message:'Browser command timed out: Runtime.evaluate: document.title'}),
-    assert.rejects(evaluate(long),{message:'Browser command timed out: Runtime.evaluate: '+long.slice(0,160)}),
+    assert.rejects(command('Page.enable'),{message:'Browser command timed out: Page.enable (the browser reported no page crash)'}),
+    assert.rejects(evaluate('document.title'),{message:'Browser command timed out: Runtime.evaluate: document.title (the browser reported no page crash)'}),
+    assert.rejects(evaluate(long),{message:'Browser command timed out: Runtime.evaluate: '+long.slice(0,160)+' (the browser reported no page crash)'}),
   ];
   t.mock.timers.tick(20000);
   await Promise.all(unanswered);
+});
+
+test('a crash of the page fails the commands it leaves unanswered at once, each by its name',async t=>{
+  const {socket,command,evaluate}=await connection(t);
+  const unanswered=[
+    assert.rejects(command('Page.enable'),{message:'Browser page crashed: Page.enable'}),
+    assert.rejects(evaluate('document.title'),{message:'Browser page crashed: Runtime.evaluate: document.title'}),
+  ];
+  socket.onmessage({data:JSON.stringify({method:'Inspector.targetCrashed',params:{}})});
+  t.mock.timers.tick(20000);
+  await Promise.all(unanswered);
+});
+
+test('a command sent after the page crashed fails at once as crashed, even once its connection has closed',async t=>{
+  const {socket,command,evaluate}=await connection(t);
+  socket.onmessage({data:JSON.stringify({method:'Inspector.targetCrashed',params:{}})});
+  const open=assert.rejects(evaluate('document.title'),{message:'Browser page crashed: Runtime.evaluate: document.title'});
+  socket.onclose();
+  const closed=assert.rejects(command('Page.navigate'),{message:'Browser page crashed: Page.navigate'});
+  t.mock.timers.tick(20000);
+  await Promise.all([open,closed]);
 });
 
 test('a command sent after the connection closed fails at once as closed, not later as unanswered',async t=>{
@@ -227,6 +255,16 @@ test('a command sent after the connection closed fails at once as closed, not la
   const sent=assert.rejects(command('Page.navigate'),{message:'Browser connection closed.'});
   t.mock.timers.tick(20000);
   await sent;
+});
+
+test('abandoning a connection fails what it leaves unanswered with the reason given',async t=>{
+  const {command,abandon}=await connection(t);
+  const interrupted=assert.rejects(command('Page.enable'),{message:'Synthetic interruption'});
+  abandon('Synthetic interruption');
+  const finished=assert.rejects(command('Page.enable'),{message:'Browser check finished'});
+  abandon();
+  t.mock.timers.tick(20000);
+  await Promise.all([interrupted,finished]);
 });
 
 test('a command or evaluation nobody waits for is not reported by itself when the connection closes',async t=>{

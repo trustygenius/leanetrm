@@ -34,6 +34,14 @@ export const fitsWidth='(document.documentElement.scrollWidth<=document.document
 // A check's profile is disposable and holds synthetic data only. Browsers on other platforms ignore the switch.
 export const withoutUserKeychain='--use-mock-keychain';
 
+// Starts a browser that writes no crash dump. Linux ends a crashed process only once its dump has been taken, and a system that pipes
+// dumps to a collector can need longer for that than a command's deadline: the browser then reports the crash too late. A limit of one
+// byte turns off dumps to a file and to a collector alike, where a limit of zero leaves the collector. No check reads a dump.
+// prlimit replaces itself with the browser, so the process ID is the browser's.
+export function spawnBrowser(path,flags,options){
+  return process.platform==='linux'?spawn('prlimit',['--core=1:1',path,...flags],options):spawn(path,flags,options);
+}
+
 // A cold first launch on a busy CI runner can take longer than ten seconds.
 export async function waitForBrowserPort(directory,chrome,deadline=60000){
   let spawnError;
@@ -142,18 +150,20 @@ export async function stopOwnedBrowserGroup(chrome,primaryError,grace=5000){
 
 // One debugger connection, once open: its commands and the page helpers the checks use. A caller that passes a list has
 // every connection report its page's uncaught exceptions into it. No wait is unbounded: opening and each command have a
-// deadline, and a closed connection fails the commands waiting on it and any sent after. `listen` hears each event the browser
-// sends, such as a trace's data, until the function it returns is called.
+// deadline, and a closed connection or a crashed page fails the commands waiting on it and any sent after. A page that hangs leaves
+// them unanswered just as a crashed one does, so only the browser's own report of the crash tells the two apart. `listen` hears each
+// event the browser sends, such as a trace's data, until the function it returns is called.
 export async function connect(socket,errors=[]){
   await new Promise((accept,reject)=>{
     const timeout=setTimeout(()=>reject(Error('Browser connection timed out')),5000);
     socket.onopen=()=>{clearTimeout(timeout);accept();};
     socket.onerror=event=>{clearTimeout(timeout);reject(Error('Browser connection failed before it opened.',{cause:event.error}));};
   });
-  let sequence=0,closed=false;const pending=new Map(),listeners=new Set();
+  let sequence=0,ended;const pending=new Map(),listeners=new Set();
   socket.onmessage=event=>{
     const message=JSON.parse(event.data);
     if(message.method==='Runtime.exceptionThrown')errors.push(message.params.exceptionDetails.exception?.description??message.params.exceptionDetails.text);
+    if(message.method==='Inspector.targetCrashed')end(p=>'Browser page crashed: '+p.name);
     if(message.method)for(const listener of listeners)listener(message);
     if(message.id){
       const p=pending.get(message.id);if(!p)return;
@@ -163,15 +173,18 @@ export async function connect(socket,errors=[]){
     }
   };
   // A command cut off by the end of its connection fails for whoever waits for it, and is not reported by itself when nobody does.
-  const cutOff=(p,reason)=>{p.promise.catch(()=>{});p.reject(Error(reason));};
-  const abandon=(reason='Browser check finished')=>{for(const p of pending.values()){clearTimeout(p.timeout);cutOff(p,reason);}pending.clear();};
-  socket.onclose=()=>{closed=true;abandon('Browser connection closed.');};
+  const cutOff=(p,reason)=>{p.promise.catch(()=>{});p.reject(Error(reason(p)));};
+  const cutOffAll=reason=>{for(const p of pending.values()){clearTimeout(p.timeout);cutOff(p,reason);}pending.clear();};
+  const abandon=(reason='Browser check finished')=>cutOffAll(()=>reason);
+  // Nothing is answered after a crash or a close. The first of them stays the reason.
+  const end=reason=>{ended??=reason;cutOffAll(ended);};
+  socket.onclose=()=>end(()=>'Browser connection closed.');
   // One promise stands for a command and what is read from its reply. An unanswered evaluation is reported with the start of its
   // expression, so a stalled step says which it is.
   function send(method,params,read){
-    const id=++sequence,p={...Promise.withResolvers(),read};
-    if(closed){cutOff(p,'Browser connection closed.');return p.promise;}
-    p.timeout=setTimeout(()=>{pending.delete(id);p.reject(Error('Browser command timed out: '+method+(params.expression===undefined?'':': '+String(params.expression).slice(0,160))));},20000);
+    const id=++sequence,name=method+(params.expression===undefined?'':': '+String(params.expression).slice(0,160)),p={...Promise.withResolvers(),read,name};
+    if(ended){cutOff(p,ended);return p.promise;}
+    p.timeout=setTimeout(()=>{pending.delete(id);p.reject(Error('Browser command timed out: '+name+' (the browser reported no page crash)'));},20000);
     pending.set(id,p);socket.send(JSON.stringify({id,method,params}));
     return p.promise;
   }
@@ -243,7 +256,7 @@ export async function withOwnedBrowser(targetFile,browserPath,run){
   }
   if(!(await stat(browserPath)).isFile())throw Error('Configure an installed Chromium-compatible browser executable.');
   const directory=await mkdtemp(join(root,'browser-'));
-  const chrome=spawn(browserPath,[...certificateFlags,'--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
+  const chrome=spawnBrowser(browserPath,[...certificateFlags,'--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
   let socket,passed=0,primaryError;
   const errors=[],tabs=[];
   try{
