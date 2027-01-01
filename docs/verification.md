@@ -30,6 +30,23 @@ its highest published version ([regional closes](regional-closes.md#reading-and-
 Not run: hosted CI, the other `tools/check_all.py` groups and the issue's
 `--with-ppa --with-regional-seed` preview.
 
+## A check starts the PPA preview (`claude/elegant-gates-rjnjea` branch)
+
+Verified on 1 January 2027 on branch `claude/elegant-gates-rjnjea`, on `master` at
+`af9c699bd`, on Linux against disposable PostgreSQL 19 clusters and synthetic data only.
+
+`tools/run_preview.py --with-ppa` had stopped during start-up without any check noticing,
+because none started it. `--ppa-startup-check` now does, as a person would, and then reads
+the preview as its risk reader does.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --ppa-startup-check`, new in the `ppa` group of `tools/check_all.py` | Passed: the example is a recorded close, with five PPAs, a one-tick default shock for each of 22 held curves and a running scheduler. |
+| The same with the PPA inputs as they were at `8fb1188c`, before they were corrected | Stopped with the original error, "Expected a recorded close at 2020-12-18T16:00:00Z". |
+| `tools/check_all.py --group repository` | Passed. |
+
+Not run on this machine: the rest of the `ppa` group and the other groups.
+
 ## A resize keeps the rows where a scroll left them (`fix/blotter-details-place` branch)
 
 Verified on 30 December 2026 on branch `fix/blotter-details-place`, and again on
