@@ -1,3 +1,35 @@
+## A close convention is listed once (`claude/zealous-meitner-g1ein6` branch)
+
+Verified on 1 January 2027 over `master` at `af9c699bd`, on Linux with 4 CPUs,
+PostgreSQL 19.0 (the conda-forge build, not the Debian packages the workflow
+installs), .NET SDK 10.0.402, Node 24.24.0 (the workflow pins 24.22.0), Chrome for
+Testing 159 and synthetic data in disposable databases only.
+
+The close session catalog returns one row per session version. The profile's
+default close convention and the two close session choices of the pilot-close job
+offered every published row, so a session with two published versions appeared
+twice. They now share the reduction to one entry per convention, under the name of
+its highest published version ([regional closes](regional-closes.md#reading-and-selecting)).
+
+| Check | Result |
+| --- | --- |
+| New tests in `web/tests/close-convention-profile.test.mjs` and `web/tests/pilot-close-view-browser.test.mjs` | Failed before the change, with the second version listed again. Pass on this branch. |
+| New test in `web/tests/close-sessions.test.mjs` | Passes: versions 2 and 10 in either row order give version 10's name, and drafts are not offered. |
+| `tools/run_preview.py --with-ppa`, read in the browser | The API returned two published versions of `demo_close_1600`. The profile listed it twice with the web client of `af9c699bd` and once with this branch's. |
+| `tools/run_preview.py --check --browser-check`, alone and with `--market-dates-check` and `--pilot-close-check` | Passed, with 1,592, 74 and 16 browser checks. |
+| Web tests | 3,277 of 3,288 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`, which fail here on unmodified `af9c699bd` too. |
+| Python tests in `tests/`; `tools/check_standalone.py`; `tools/check_module_boundaries.py` | Passed, 555 tests. |
+
+- **Read and not affected:** the close lifecycle sweep and the volatility surface
+  sweep read one row per session, and event-aware risk reads the one version that
+  governs the business day.
+- **Not checked in a running application:** the pilot-close choices with two
+  published versions. No demo user of the `--with-ppa` preview can load them; the
+  new browser test draws them from the page's own markup.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and the issue's
+`--with-ppa --with-regional-seed` preview.
+
 ## A check starts the PPA preview (`claude/elegant-gates-rjnjea` branch)
 
 Verified on 1 January 2027 on branch `claude/elegant-gates-rjnjea`, on `master` at
