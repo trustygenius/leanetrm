@@ -1,6 +1,7 @@
 import {chooseCalendars} from './side-calendars.mjs';
 import {openPhysicalTrade,openTradeDeliveries,selectDeliveryFrame} from './physical-operations-grid.mjs';
 import {run as inventorySales} from './crude-inventory-sales.mjs';
+import {prepareCrudeStore,runCrudeStoreFlow} from './crude-store-flow.mjs';
 import {newTrade,closeNewTrade} from './new-trade.mjs';
 import {captureSideTerms,retainedSideTerms,sideCards,sidePhone} from './instrument-side-qualification.mjs';
 // Native API scenario against the owned synthetic crude fixture.
@@ -38,9 +39,9 @@ export async function run(actions){
  const sideTerms=await retainedSideTerms(actions,'crude');
  await sideCards(actions,'#position-details',sideTerms,{label:'saved native crude Terms retain physical, consideration and optional fee Side occurrences',retained:true,bindings:[sideTerms.head.instrument_id],slots:[3]});
  await sidePhone(actions,'#position-details','physical-crude-sides-mobile');
- await check('the common crude position states contractual PV without unsupported settlement actions',"document.querySelector('#position-details').textContent.includes('Contractual PV')&&!document.querySelector('#position-details').querySelector('[data-action=settle]')");
+ await check('the common crude position states its value measure without unsupported settlement actions',"document.querySelector('#position-details').textContent.includes('Value measure')&&!document.querySelector('#position-details').querySelector('[data-action=settle]')");
  await check('crude bookings fit the viewport',fitsWidth);await shot('physical-crude-booking');
- // Contractual PV is unavailable in January; the authorized booked-facts path still opens operations.
+ // Delivery has started in January; the authorized booked-facts path opens operations.
  const chooseJanuary=()=>selectDeliveryFrame(actions,'2021-01-15T08:');
  const capFacts=()=>evaluate(`{if(!window.crudeFactPages){window.crudeFactPages=[];const original=window.fetch;window.fetch=(path,init)=>{if(String(path).endsWith('/physical/operations/directory')&&init?.body){const body=JSON.parse(init.body);body.limit=2;window.crudeFactPages.push(body);return original(path,{...init,body:JSON.stringify(body)});}return original(path,init);};}}`);
  const openFacts=async()=>{
@@ -87,4 +88,18 @@ export async function run(actions){
  await check('record corrections remain visibly mounted and fit the viewport',operationsVisible+'&&'+fitsWidth);await evaluate("[...document.querySelectorAll('#crude-operation-ledger h4')].find(h=>h.textContent.startsWith('Payment record reversals')).scrollIntoView({block:'center'})");await shot('physical-crude-record-corrections');
 
  await inventorySales(actions);
+ await runCrudeStoreFlow(actions,await prepareCrudeStore(actions,JSON.parse(await evaluate("sessionStorage.getItem('crude-browser-original')"))),{incomplete:()=>incompleteTotals(actions)});
+}
+
+// Every total that leaves undelivered barrels out says so: the split of a tile by book, and a pivot in a column of its own.
+async function incompleteTotals({evaluate,wait,click,set,check,idle}){
+ await check('the split by book says which book leaves barrels out',"[...document.querySelectorAll('#desk-chart-books .desk-split')].some(s=>s.textContent.includes('incomplete')&&s.title.includes('undelivered barrels are not valued'))","document.querySelector('#desk-chart-books').textContent");
+ const apply=async mode=>{
+  await evaluate("document.querySelector('#blotter-pivot').open=true");await set('#blotter-mode',mode);
+  if(mode==='pivot')await evaluate("for(const n of document.querySelectorAll('#blotter-dimensions input'))n.checked=n.value==='book';for(const n of document.querySelectorAll('#blotter-measures input'))n.checked=n.value==='presentValue'");
+  await click('#blotter-apply');await wait(`document.querySelector('#blotter-table-title').textContent${mode==='pivot'?"==='Pivot summary'":".startsWith('Positions')"}&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`,60000);
+ };
+ await apply('pivot');
+ await check('a pivot total that leaves barrels out says so in words',"document.querySelector('#desk-positions').textContent.includes('Completeness')&&document.querySelector('#desk-positions').textContent.includes('undelivered barrels are not valued')","document.querySelector('#desk-positions').textContent");
+ await apply('trades');await evaluate("document.querySelector('#blotter-pivot').open=false");
 }

@@ -234,6 +234,15 @@ internal class RetainedInstrumentSchedule<TMember> : InstrumentSchedule where TM
         }
         retained.ValidateValuationState(context.BindingState);
         if(context.RetainedPrograms is { Cash: not null } or { Occurrence: not null }) throw LifecycleContext();
+        if(context.RetainedPrograms is { Held: {} held })
+        {
+            if(!ReferenceEquals(held.State, context.BindingState) || held.UnitAmounts.Length != retained.Members.Length) throw LifecycleContext();
+            retained.RequireSideComposition();
+            var occurrence = new InstrumentValuation(retained, context, [..retained.Sides.Select((member, slot) =>
+            { var side = (RetainedProgramSide)member.Side; return context.ForHeldOccurrence(slot, side).Evaluate(side); })]);
+            retained.RequireAfterValuation(occurrence);
+            return occurrence;
+        }
         if(retained.Members.Any(m => m.Program.Document.Family == "gas"))
             PhysicalLifecycle.RequireUnstarted(retained.Members.Select(m => m.Program), context.Snapshot.ValuationAt);
         retained.RequireSideComposition();

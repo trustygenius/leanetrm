@@ -918,8 +918,8 @@ Power already has distinct overdue/delivered valuation measures and fixed/indexe
 physical PPA cash previews, but no accepted PPA cash/payment or ISO statement
 reconciliation workflow. Crude and certified LNG already have commercial
 documents, payment allocation and correction balances. Inventory costing/COGS
-(beyond the F1–F5 operational landed-cost workspace), in-term crude/LNG
-valuation, full shadow P&L-to-statement reconciliation and financial-accounting
+(beyond the F1–F5 operational landed-cost workspace), in-term LNG valuation,
+closes over started crude, full shadow P&L-to-statement reconciliation and financial-accounting
 postings remain open. The
 [commodity coverage matrix](accounting-policy-boundary.md#power-crude-and-lng-accounting-coverage)
 records their different quantity, cash and valuation boundaries.
@@ -1784,9 +1784,11 @@ contract quantity (allocation pending), derived at read time; payments are
 recorded per gas day with business and knowledge time and first-outcome retries;
 Side rows show delivery, price and settlement states. An administrator loads
 in-term trades through a dedicated loader role and CLI. Existing trades are not
-backfilled; crude and LNG refuse with `physical_lifecycle_unsupported`. Remaining:
-allocated-quantity basis, invoices and true-ups, cash/P&L reconciliation, crude
-and LNG adapters, business-day payment adjustment, payment-date discounting for
+backfilled; crude and LNG refuse with `physical_lifecycle_unsupported`. Started crude
+trades are valued from their own receipts instead (D658, built on branch
+`feat/crude-value-after-delivery`). Remaining:
+allocated-quantity basis, invoices and true-ups, cash/P&L reconciliation, an LNG
+adapter, business-day payment adjustment, payment-date discounting for
 compositions, and a payment recording API and screen.
 
 Owner decision to raise (2026-12-10, not implemented): whether a

@@ -164,8 +164,10 @@
         "src/OpenEtrm.Api/CrudeAssessmentInputs.cs",
         "src/OpenEtrm.Api/CrudeBlotter.cs",
         "src/OpenEtrm.Api/CrudeDeliveryReferences.cs",
+        "src/OpenEtrm.Api/CrudeHeldStore.cs",
         "src/OpenEtrm.Api/CrudeIndexedCashStore.cs",
         "src/OpenEtrm.Api/CrudeIndexedCommands.cs",
+        "src/OpenEtrm.Api/CrudeInventoryStore.cs",
         "src/OpenEtrm.Api/CrudeLifecycleStore.cs",
         "src/OpenEtrm.Api/CrudeParcelCommands.cs",
         "src/OpenEtrm.Api/CrudeParcelCostSources.cs",
@@ -173,7 +175,9 @@
         "src/OpenEtrm.Api/CrudeParcelStore.cs",
         "src/OpenEtrm.Api/CrudePortfolio.cs",
         "src/OpenEtrm.Api/CrudePositions.cs",
+        "src/OpenEtrm.Api/CrudeReleaseStore.cs",
         "src/OpenEtrm.Api/CrudeSetupEditor.cs",
+        "src/OpenEtrm.Api/CrudeStockPriceStore.cs",
         "src/OpenEtrm.Api/PhysicalCrudeStore.cs",
         "src/OpenEtrm.MarketData/Physical/CrudeOwnedReceiptDeliveryBehavior.cs",
         "src/OpenEtrm.MarketData/Physical/CrudeParcelDeliveryBehavior.cs",
@@ -194,6 +198,8 @@
         "web/src/crude-parcels-visuals.ts",
         "web/src/crude-selection.ts",
         "web/src/crude-setup-editor.ts",
+        "web/src/crude-store-model.ts",
+        "web/src/crude-store-view.ts",
         "web/src/crude-trade-view.ts",
         "web/src/physical-crude-editor.ts",
         "web/src/physical-crude-model.ts"
@@ -219,10 +225,14 @@
         "0492_crude_parcel_cost_scopes.sql",
         "0522_crude_parcel_cost_sources.sql",
         "0532_crude_parcel_freight_corrections.sql",
-        "0536_crude_parcel_cost_workspace.sql"
+        "0536_crude_parcel_cost_workspace.sql",
+        "0587_crude_undelivered_barrels.sql",
+        "0588_crude_held_value.sql",
+        "0589_crude_stock_prices.sql"
       ],
       "sqlObjectOverrides": {},
       "checkScripts": [
+        "tools/check_crude_held_value.py",
         "tools/check_crude_inventory_sales.py",
         "tools/check_crude_lifecycle.py",
         "tools/check_crude_parcel_cost_assistant.py",
@@ -262,9 +272,11 @@
         "tests/browser/crude-parcel-fulfillment.mjs",
         "tests/browser/crude-parcels.mjs",
         "tests/browser/crude-setup.mjs",
+        "tests/browser/crude-store-flow.mjs",
         "tests/browser/indexed-crude.mjs",
         "tests/browser/physical-crude.mjs",
-        "tests/browser/record-crude-parcel-costs.mjs"
+        "tests/browser/record-crude-parcel-costs.mjs",
+        "tests/browser/record-crude-store.mjs"
       ],
       "documents": [
         "docs/crude-delivery-setups.md",

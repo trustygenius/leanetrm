@@ -21,7 +21,7 @@ internal static class RiskPricingPolicies
     internal static PortfolioValuationPolicy SurfaceCurveHeatRate=>SurfaceBound with{HeatRateCalls=HeatRateCallValuationPolicy.CurveMarks};
     internal static PortfolioValuationPolicy GasCurveHeatRate=>NativeGas with{HeatRateCalls=HeatRateCallValuationPolicy.CurveMarks};
 
-    internal static ImmutableArray<RiskPricingPolicyChoice> Choices(bool canReadGas,bool wholeBooks)
+    internal static ImmutableArray<RiskPricingPolicyChoice> Choices(bool canReadGas,bool wholeBooks,bool crudeInStore=false)
     {
         var result=ImmutableArray.CreateBuilder<RiskPricingPolicyChoice>();
         result.Add(new("base","Contractual positions",Base,false));
@@ -30,7 +30,8 @@ internal static class RiskPricingPolicies
         result.Add(new("surface-curve-heat-rate-v1","Contractual positions (surface-backed options and curve-mark heat-rate volatility)",SurfaceCurveHeatRate,false));
         if(canReadGas&&wholeBooks){result.Add(new("native-gas-v1","Contractual positions and independent gas holdings",NativeGas,true));
             result.Add(new("native-gas-curve-heat-rate-v1","Contractual positions and gas holdings (curve-mark heat-rate volatility)",GasCurveHeatRate,true));}
-        return result.ToImmutable();
+        return crudeInStore?[..result.Select(choice=>choice with{Id=choice.Id+"-crude-in-store-v1",Label=choice.Label+", with crude in store",
+            PricingPolicy=choice.PricingPolicy.ForCrudeInStore(true)})]:result.ToImmutable();
     }
 
     internal static bool Same(PortfolioValuationPolicy left,PortfolioValuationPolicy right)=>
@@ -40,6 +41,7 @@ internal static class RiskPricingPolicies
     {
         if(selected is null)return Base;
         PortfolioValuation.ValidatePolicy(selected);
+        if(selected.CrudeOwned is not null)return Resolve(selected.ForCrudeInStore(false),canReadGas,trades).ForCrudeInStore(true);
         if(Same(selected,Base))return Base;
         if(Same(selected,SurfaceBound))return SurfaceBound;
         if(Same(selected,CurveHeatRate))return CurveHeatRate;
@@ -55,7 +57,7 @@ internal static class RiskPricingPolicies
     internal static string? StatedId(JsonNode? report)
     {
         if(report is not JsonObject value||!PortfolioRiskPreview.IsExactRationalReport(value)||value["inputs"] is not JsonObject inputs||inputs["pricingPolicy"] is not {} policy)return null;
-        foreach(var choice in Choices(true,true))
+        foreach(var choice in Choices(true,true).Concat(Choices(true,true,true)))
             if(JsonNode.DeepEquals(policy,JsonSerializer.SerializeToNode(choice.PricingPolicy,RiskJobs.Json)))return choice.Id;
         return null;
     }

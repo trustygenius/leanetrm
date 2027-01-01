@@ -15,7 +15,7 @@ test('a proposed curve and a saved draft wait for explicit review on an idle unc
 });
 
 test('independent delivery and facility views retain their display-only report identities',()=>{
- for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude']]){
+ for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude'],['crude-store','crude_inventory']]){
   const report=pageReport({page:'facilities',facilitySection,businessDate:'2032-03-14',facilityLedger:'old-ledger'});
   assert.deepEqual(report,panel(page));
   assert.equal(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).supported,false);

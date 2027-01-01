@@ -15,6 +15,69 @@ the preview as its risk reader does.
 
 Not run on this machine: the rest of the `ppa` group and the other groups.
 
+## A started crude trade keeps its value (D658, `feat/crude-value-after-delivery` branch)
+
+Verified on 30 December 2026 on branch `feat/crude-value-after-delivery`, on `1ddb2890f`,
+on macOS against disposable PostgreSQL 19 clusters and synthetic data only. The branch then
+moved onto `81ecc554f`, which adds D654 and D655, and its migrations became 0585 to 0587. What
+was repeated there is listed under the table. It is now on `af9c699bd`, which adds D656 and
+D657, and its migrations are 0587 to 0589. The checks were repeated there as well.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --crude-lifecycle-check --browser-check` | Passed, 188 checks, 65 of them in the browser. The nine new checks follow one trade from its first receipt through store, sale, expiry of the price, the end of the window, release and late receipt, against figures worked out by hand. |
+| `--indexed-crude-check` and `--crude-setup-check`, each with `--browser-check` | Passed, 138 and 145 checks, including unpaid cash and open barrels on a monthly average. |
+| Crude parcel suite with the browser | Passed, 48 checks. |
+| `--check` | Passed, 1,723 checks. |
+| `--assistant-workspace-check --browser-check` | Passed, 352 checks. |
+| `tools/check_client_separation.py` | Passed, 23 checks. |
+| `tests/OpenEtrm.MarketData.Checks`, `Rates.Checks`, `Shared.Checks` and `Api.Checks`, every group `tools/check_all.py` lists | Passed. |
+| All web tests on Node 24 | 3,286 passed, none skipped. |
+| Python tests in `tests/` | 551 passed. |
+| `tests/browser/record-crude-store.mjs` through the recorder | Passed; the six captions and the screens they describe were compared frame by frame. |
+| **Barrels in store** in the three themes, light and dark | No text below 4.5:1 contrast, the focus ring shows, nothing overflows, and an unsaved entry survives each change of theme. |
+| `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py`, pinned ruff and ty | Passed on the changed definitions. |
+
+- **Found by three independent adversarial reviews** of the database and API, the
+  calculation, and the screens: 31 findings and no double counting, lost barrels or wrong
+  signs. Those that mattered most let one trade or one chosen price stop a whole book from
+  being read: a price whose definition had ended or that the close did not hold, two
+  purchases booked under different reference data, and a release on terms that receipts do
+  not support. Others were a release of barrels already in a parcel plan, a price recorded
+  against barrels that had moved since, totals not marked incomplete, and exact fractions
+  shown as amounts. Each was fixed with a check that covers it, or is listed under
+  **Remaining** in D658.
+- **Found by the checks and the recording:** the page contract refused the new page until
+  its list named it, and one check depended on a book that the browser checks also use.
+- **Found, not fixed here:** with several closes and none chosen, switching user back to a
+  Scheduling page that was left open sends an empty business date, and the switch reports a
+  refusal. It happens on pages this change does not touch.
+- **Repeated on `81ecc554f` on 31 December 2026:** the crude lifecycle, indexed crude, crude
+  setup, parcel, assistant workspace, client separation, web, Python, module boundary and
+  frozen migration checks and the managed groups passed, as did `--check` with 1,723 checks.
+  `--assistant-check --browser-check` passed with 1,250 checks, `tools/check_trade_ledger.py`
+  with 29 and `tools/check_permission_dispatch.py` with 45. The recording and the check of the
+  three themes were not repeated.
+- **Repeated on `af9c699bd` on 31 December 2026:** the crude lifecycle, indexed crude, crude
+  setup, crude parcel, assistant and assistant workspace checks, each with the browser, and
+  the populated parcel upgrade passed with the same counts. So did `--check --browser-check`
+  with 3,315 checks, `--physical-crude-check --browser-check` with 181,
+  `--large-swap-books-check` with 119, `--connected-portfolio-check` with 123 and
+  `--demo-instruments-check` with 148. `tools/check_request_permissions.py` passed with 59,
+  and the client separation, trade ledger and permission dispatch checks with 23, 29 and 45.
+  All 82 managed groups, 3,302 web tests and 555 Python tests passed, as did the module
+  boundary and frozen migration checks. The recording and the three themes were again not
+  repeated.
+- **Upgrade of old parcel histories:** `tools/check_crude_parcel_costs.py --upgrade` failed
+  at first, because the current preview cannot read a receipt from a database that predates
+  these migrations. While it fills the databases of 0491 and 0492, the check now lends their
+  receipt reader an empty release list and an empty late acceptance. It puts the original
+  back, and compares its text, identity, owner and grants, before it upgrades. It then
+  passed, 79 checks. The history of 0491 crossed all 96 later migrations: every receipt kept
+  its fields and gained only an empty late acceptance, and no release appeared.
+- **Not run:** the rest of `tools/check_all.py`, hosted continuous integration, a populated
+  or hosted installation, and any load measurement of the store read.
+
 ## A resize keeps the rows where a scroll left them (`fix/blotter-details-place` branch)
 
 Verified on 30 December 2026 on branch `fix/blotter-details-place`, and again on

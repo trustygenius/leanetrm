@@ -81,6 +81,12 @@ It configures the workspace issue-reporting policy, submits a local issue report
 through the Report an issue dialog and inspects the retained report in the
 administrator table.
 
+The `crude-store` flow starts from a synthetic purchase of 1,000 bbl of which 700
+arrived. The Blotter says why it has no value, a risk analyst chooses the published
+price of the barrels in store, the trade shows 7,000 USD marked incomplete, and a trader
+records the release of the missing 300. The physical crude acceptance suite and the
+recorder share `tests/browser/crude-store-flow.mjs`.
+
 The crude parcel operational landed-cost flow (`crude-parcel-costs`, D573 merged
 in PR #565, extended in F6 D599 in PR #600) reuses
 `tests/browser/crude-parcel-costs-flow.mjs` from
@@ -212,7 +218,8 @@ Most flows run against the standard synthetic trading and catalogue fixtures
 (`tools/preview_fixture.py`), with the background worker off and a 180-second
 browser limit; `crude-parcel-costs` prepares the shared disposable crude parcel
 and financial cost fixture (`tools/crude_parcel_cost_fixture.py`,
-`tools/check_crude_parcels.py`) with a 240-second browser limit, and
+`tools/check_crude_parcels.py`) with a 240-second browser limit; `crude-store` uses the
+same parties and calendars with a market whose January price is still to be published; and
 `reporting-default` adds the FX workspace check's currencies and a desk FX
 table.
 

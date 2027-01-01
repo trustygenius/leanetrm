@@ -17,7 +17,9 @@ import {excludedPositions,valuationNote,valuationReason,type ValuationReason} fr
 
 export type Reference={revision:{catalogId:string;revisionId:string};code:string};
 /** A position as the trading workspace reads it. */
-export type Holding={unassessedDays?:number;incomplete?:boolean;priceUnitReference?:import('./financial-provenance.js').PriceUnitReference|null;priceUnitLabel?:string|null;booking:Booking;commodity:{code:string;name:string};priceTick?:string;markTick?:string;fixedAmountFormat:DisplayPrecision;quoteMultiplier?:string;amountFormat:DisplayPrecision;
+/** Where the barrels of a started crude trade are, and what each part of the trade is worth. */
+export type CrudeHeld={accepted:string;released:string;undelivered:string;parts:{part:'undelivered'|'accepted_cash'|'in_store';quantity:string;presentValue:string|null;unavailableReason:ValuationReason|null}[]};
+export type Holding={unassessedDays?:number;incomplete?:boolean;held?:CrudeHeld;priceUnitReference?:import('./financial-provenance.js').PriceUnitReference|null;priceUnitLabel?:string|null;booking:Booking;commodity:{code:string;name:string};priceTick?:string;markTick?:string;fixedAmountFormat:DisplayPrecision;quoteMultiplier?:string;amountFormat:DisplayPrecision;
   instrumentType:string;
   /** Whether the position has Side schedules to read, as the backend's registered schedule sources say. */
   sideSchedules:boolean;
@@ -93,7 +95,7 @@ const instruments:Readonly<Record<string,InstrumentDescriptor>>={
   future:{measure:'executionPnl',label:'P&L',pill:'FUT',plural:'Futures',price:'executionPrice',priceLabel:'Executed'},
   heat_rate:{measure:'presentValue',label:'PV',pill:'HEAT',plural:'Heat-rate swaps',price:'fixedPrice',priceLabel:'Fixed'},
   physical_lng:{measure:'presentValue',label:'Contractual PV',pill:'LNG',plural:'Physical LNG',price:'fixedPrice',priceLabel:'Fixed'},
-  physical_crude:{measure:'presentValue',label:'Contractual PV',pill:'CRUDE',plural:'Physical crude',price:'fixedPrice',priceLabel:'Fixed'},
+  physical_crude:{measure:'presentValue',label:'PV',pill:'CRUDE',plural:'Physical crude',price:'fixedPrice',priceLabel:'Fixed'},
   physical_gas:{measure:'presentValue',label:'Contractual PV',pill:'GAS',plural:'Physical gas',price:'fixedPrice',priceLabel:'Side'},
   physical_gas_transport:{measure:'presentValue',label:'Remaining Transport rights and fee PV',pill:'GAS',plural:'Transport',price:'fixedPrice',priceLabel:'Fee'},
   physical_gas_park_custody:{measure:'presentValue',label:'Remaining custody service PV',pill:'GAS',plural:'Park custody',price:'fixedPrice',priceLabel:'Fee'},
@@ -158,6 +160,8 @@ const marketName=(group:PivotGroup)=>typeof group.marketLabel==='string'?group.m
 // A market is identified by its code and definition revision; only names that two such markets share say which.
 const marketLabels=(groups:readonly PivotGroup[])=>distinct(new Map(groups.map(g=>[marketKey(text(g,'market'),text(g,'definitionRevisionId')),{label:marketName(g),code:text(g,'market'),revision:text(g,'definitionRevisionId')}])),'definition');
 
+// A started crude trade keeps the value of its accepted barrels when others are missing after the delivery window.
+export const undeliveredText=(value:{instrumentType?:unknown;incomplete?:unknown})=>value.instrumentType==='physical_crude'&&value.incomplete===true?'incomplete: undelivered barrels are not valued':'';
 /** What a total leaves out: nothing, some positions, or every position, when it has no value at all. */
 function totalNote(total:string|null,excluded:number,reason:unknown,instrumentType:string):string|null{
   if(reason!==undefined){
@@ -170,10 +174,10 @@ function totalNote(total:string|null,excluded:number,reason:unknown,instrumentTy
 }
 function statedTotal(group:PivotGroup,measure:string){
   const value=amount(group,measure),excluded=excludedPositions(group.unvaluedPositions);
-  return {value,excluded,note:[totalNote(value,excluded,group.valuationUnavailableReason,text(group,'instrumentType')),incompleteText(group.unassessedDays===undefined?0:count(group,'unassessedDays'))].filter(Boolean).join(' · ')||null};
+  return {value,excluded,note:[totalNote(value,excluded,group.valuationUnavailableReason,text(group,'instrumentType')),incompleteText(group.unassessedDays===undefined?0:count(group,'unassessedDays')),undeliveredText(group)].filter(Boolean).join(' · ')||null};
 }
 
-export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number}[]};
+export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number;incomplete:string}[]};
 /** A money tile: one row per exact currency, never added across currencies. `note` is the tile's own when it has one row. */
 export type Tile={key:string;rows:TileRow[];note:string|null};
 type ExtraTileSpec={key:string;instrumentType:string;order:number;matches:(g:PivotGroup)=>boolean};
@@ -211,7 +215,7 @@ export function summaryTiles(summaries:readonly Summary[]):Tile[]{
     const rows=own.map(group=>{
       const currencyKey=referenceKey(group.currencyReference),{value:total,excluded,note}=statedTotal(group,measure);
       const byBookRows=books.filter(b=>ofTile(b)&&referenceKey(b.currencyReference)===currencyKey)
-        .map(b=>{const {value,excluded}=statedTotal(b,measure);return {bookId:text(b,'bookId'),book:text(b,'book'),value,excluded};})
+        .map(b=>{const {value,excluded}=statedTotal(b,measure);return {bookId:text(b,'bookId'),book:text(b,'book'),value,excluded,incomplete:undeliveredText(b)};})
         .sort((a,b)=>a.book.localeCompare(b.book)||byText(a.bookId,b.bookId));
       if(new Set(byBookRows.map(b=>b.bookId)).size!==byBookRows.length)throw Error(inconsistent);
       return {currencyKey,currency:labels.get(currencyKey)!,total,trades:count(group,'tradeCount'),excluded,note,byBook:byBookRows};
@@ -244,7 +248,7 @@ const orderedTileLabels:[string,string,number][]=[
   ['transportPv','Remaining Transport rights and fee PV',70],
   ['parkLoanPv','Park and loan remaining scheduled plan PV',80],
   ['custodyPv','Remaining custody service PV',90],
-  ['crudePv','Crude contractual PV',100],
+  ['crudePv','Crude PV',100],
   ['lngPv','LNG contractual PV',110],
   ['optionPv','Option value excluding settled premium',120],
   ['gasStoragePv','Storage plan PV',160],
@@ -652,7 +656,7 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
     const markNote=valuation.unavailable!==null||mark!==null?null:modDesc?(modDesc.markNote??null):isFx?'FX table':type===instruments.gas_storage?(extrinsicStorageOf(h)?'Extrinsic model':'Plan value'):type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
     return {tradeId:h.tradeId,revision:h.revision,instrumentType:h.instrumentType,pill:type.pill,reference:h.tradeReference,
       market:h.marketLabel??curveName(h.curve),commodity:h.commodity.code,commodityName:h.commodity.name,curve:h.curve,delivery,deliveryFrom:h.deliveryFrom,deliveryTo:h.deliveryTo,
-      quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0)].filter(Boolean).join(' · '),currency:h.currency,...valuation,
+      quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0),undeliveredText(h)].filter(Boolean).join(' · '),currency:h.currency,...valuation,
       quantityNote,priceNote,markNote,severalCurves:projectsFromSeveralCurves(h),
       words:[h.tradeReference,h.instrumentReference,type.pill,delivery,...(quantityNote?[quantityNote]:[]),h.unit,side,...(priceNote?[priceNote]:[]),price===null&&priceNote===null?'No fixed price':[type.priceLabel,unitOfPrice].filter(Boolean).join(' · '),...(markNote?[markNote]:[]),
         valuation.unavailable===null?`${valueLabel(h)} · ${h.currency}`:`Not valued ${valuation.unavailable}`].join(' ')};

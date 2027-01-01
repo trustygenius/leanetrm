@@ -63,7 +63,7 @@ import {guardedCsv,downloadCsv} from './csv-export.js';
 import {friendly,publicText,displayInstant,deliveryLabel,curveName} from './market-view.js';
 import {valuationReason,valuationNote,excludedPositions,valuationMeasure} from './valuation-status.js';
 import {commissionCell,commissionStripItems,type CommissionTotals} from './execution-commissions.js';
-import {commodityColors,deskGroups,rowKey,deskSummaryViews,holdingFormats,positionChartPanels,positionRows,positionsTile,priceUnit,projectsFromSeveralCurves,pvChartPanels,severalCurvesShape,signOf,signedText,staleStripItems,summaryStripItems,waitingStripItems,summaryTiles,valueFields,type CurveShape,type DeskRow,type Holding,type StripItem,type StripRisk,type Summary} from './desk-model.js';
+import {commodityColors,deskGroups,rowKey,deskSummaryViews,holdingFormats,positionChartPanels,positionRows,positionsTile,priceUnit,projectsFromSeveralCurves,pvChartPanels,severalCurvesShape,signOf,signedText,staleStripItems,summaryStripItems,waitingStripItems,summaryTiles,undeliveredText,valueFields,type CurveShape,type DeskRow,type Holding,type StripItem,type StripRisk,type Summary} from './desk-model.js';
 import {askInPanel,liveRefreshPlan,modeLabel,riskRefreshPlan,sameMode,type PanelMode,type RiskRefresh} from './side-panel.js';
 import {amendRefusal,setupPositionPanel,type PendingValue,type PositionInput,type PositionRisk} from './position-panel.js';
 import {setupDetailsPane} from './details-pane.js';
@@ -1336,7 +1336,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function choose(id:string,rows:{id:string;name:string}[],selected:string,placeholder='Choose…'){const select=get<HTMLSelectElement>(id);select.replaceChildren(new Option(placeholder,''),...rows.map(r=>new Option(publicText(r.name),r.id)));select.value=rows.some(r=>r.id===selected)?selected:'';}
   // A trade row's fields as the trade columns and exports state them: exact amounts, readable names.
   function tradeFields(h:Holding):Record<string,string|null>{
-    const {unassessedDays,incomplete,priceUnitReference,booking,amountFormat,fixedAmountFormat,commodity,quantitySpecification,currencyReference,projectionCurves,coverage,exchange,linkedFuturesTradeIds,linkedFuturesTrades,actions,sideSchedules,priceNavigation,...fields}=h;
+    const {unassessedDays,incomplete,held,priceUnitReference,booking,amountFormat,fixedAmountFormat,commodity,quantitySpecification,currencyReference,projectionCurves,coverage,exchange,linkedFuturesTradeIds,linkedFuturesTrades,actions,sideSchedules,priceNavigation,...fields}=h;
     return {...fields,unassessedDays:unassessedDays?.toString()??null,incomplete:incomplete?.toString()??null,...financialReferenceFields(h),exchange:exchange?.name??null,linkedFuturesTradeIds:linkedFuturesTradeIds?.join(', ')??null,linkedFuturesTrades:linkedFuturesTrades?.join(', ')??null,priceUnit:h.priceNavigation===false||hostProductModules.suppressesExportPriceUnit(h.instrumentType)||h.instrumentType==='futures_option'&&h.component==='premium'||![h.executionPrice,h.fixedPrice,h.mark,h.instrumentType==='futures_option'?h.premium:null].some(v=>v!==null&&v!==undefined)?null:priceUnit(h),tradeDate:booking.tradeDate,legalEntity:booking.legalEntity??null,counterparty:booking.counterparty??null,commissions:h.commissions?commissionCell(h.commissions,holdingFormats(h).money):null,instrumentType:friendly(h.instrumentType),commodity:commodity.name,market:h.marketLabel??curveName(h.curve),contract:deliveryLabel(h.deliveryFrom,h.deliveryTo,options.zone()),executed:displayInstant(h.executedAt,options.zone()),settlement:publicText(h.settlement==='unprocessed'?'Unprocessed':h.settlement)};
   }
   // What a trade row's value cell says when the close cannot value it, on screen and in exports (D220).
@@ -1526,15 +1526,18 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     tableColumns=columns.map(c=>c[0]);
     // Every pivot subtotal says how many positions it leaves out whenever any group leaves one out (D220).
     const counted=read.groups.some(g=>excludedPositions(g.unvaluedPositions)>0);
-    const rows:Record<string,string|null>[]=read.groups.map(g=>({...Object.fromEntries(columns.map(([key])=>[key,groupLabel(g,key,options.zone())])),unvaluedPositions:String(excludedPositions(g.unvaluedPositions))}));
+    // A subtotal that leaves undelivered barrels out says so in words beside it, whenever any group does.
+    const groups:PivotGroup[]=read.groups.map(g=>({...g,incomplete:undeliveredText(g)})),short=groups.some(g=>g.incomplete!=='');
+    const asides=[...(counted?['unvaluedPositions']:[]),...(short?['incomplete']:[])];
+    const rows:Record<string,string|null>[]=read.groups.map(g=>({...Object.fromEntries(columns.map(([key])=>[key,groupLabel(g,key,options.zone())])),unvaluedPositions:String(excludedPositions(g.unvaluedPositions)),incomplete:undeliveredText(g)}));
     const required=['instrumentType','unit','currency','priceUnit'];
     const visible=columns.map(([key])=>view.columns.includes(key)||required.includes(key));
     if(!visible.some(Boolean))visible[0]=true;
     const numeric=tableColumns.flatMap((key,i)=>numericFields.includes(key)||isPriceMeasure(key)?[i]:[]);
-    const matrix=view.splitBy.length?pivotMatrix(read.groups,view.groupBy,view.splitBy,counted?[...view.measures,'unvaluedPositions']:view.measures,options.zone()):undefined;
-    const gridColumns:{key:string;title:string;numeric:boolean;measure?:string}[]=matrix?.columns??[...columns.map(([key,title],i)=>({key,title,numeric:numeric.includes(i)})),...(counted?[{key:'unvaluedPositions',title:'Not valued',numeric:true}]:[])];
+    const matrix=view.splitBy.length?pivotMatrix(groups,view.groupBy,view.splitBy,[...view.measures,...asides],options.zone()):undefined;
+    const gridColumns:{key:string;title:string;numeric:boolean;measure?:string}[]=matrix?.columns??[...columns.map(([key,title],i)=>({key,title,numeric:numeric.includes(i)})),...(counted?[{key:'unvaluedPositions',title:'Not valued',numeric:true}]:[]),...(short?[{key:'incomplete',title:'Completeness',numeric:false}]:[])];
     tableColumns=gridColumns.map(c=>c.key);
-    transientKeys=new Set(gridColumns.filter(c=>(c.measure??c.key)==='unvaluedPositions').map(c=>c.key));
+    transientKeys=new Set(gridColumns.filter(c=>asides.includes(c.measure??c.key)).map(c=>c.key));
     const gridVisible=gridColumns.map(c=>transientKeys.has(c.key)||(c.key.startsWith('pivot:')?view.columns.includes(c.measure!):view.columns.includes(c.key)||required.includes(c.key)));
     const rawRows=matrix?.rows??rows;
     pivotExportReferences=rawRows.map((_,row)=>Object.fromEntries(gridColumns.flatMap(c=>{
@@ -1551,7 +1554,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     }));
     // A pivot row is named by its labels, the values of its columns that are not measures; rows its labels do not tell apart, by their order.
     const seen=new Map<string,number>();
-    const rowKeys=rawRows.map(row=>{const label=gridColumns.filter(c=>!c.numeric).map(c=>row[c.key]??'').join('\u0000'),repeat=seen.get(label)??0;seen.set(label,repeat+1);return repeat?label+'\u0000'+repeat:label;});
+    const rowKeys=rawRows.map(row=>{const label=gridColumns.filter(c=>!c.numeric&&!transientKeys.has(c.key)).map(c=>row[c.key]??'').join('\u0000'),repeat=seen.get(label)??0;seen.set(label,repeat+1);return repeat?label+'\u0000'+repeat:label;});
     pivotCells.clear();rawRows.forEach((_value,row)=>gridColumns.forEach((c,column)=>{const measure=c.measure??c.key,group=matrix?matrix.sources[row]?.[c.key]:read.groups[row];if(view.measures.includes(measure)&&group?.groupId)pivotCells.set(String(group.groupId)+':'+measure,{row,column});}));
     table=workspace.update('desk-positions',scope+':pivot',gridColumns.map(c=>c.title),rawRows.map(row=>gridColumns.map(c=>row[c.key]??'')),gridColumns.flatMap((c,i)=>c.numeric?[i]:[]),busy,{patchValues,displayRows,keys:tableColumns,rowKeys,columnGroups:matrix?Object.fromEntries(matrix.columns.filter(c=>c.groupKey).map(c=>[c.key,{key:c.groupKey!,title:c.groupTitle!,measureTitle:c.measureTitle!}])):undefined,layout:view.grid,onLayout:layout=>{view.grid=withoutColumns(layout,transientKeys);},onReady:sync,visible:gridVisible,initial:{query:view.query,columns:tableColumns.map(key=>view.columnFilters[key]??null)},retainMissingFilters:true,
       onCellPick:(row,column)=>{

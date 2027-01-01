@@ -3,6 +3,7 @@ from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
 import json
+from collections.abc import Callable
 from contextlib import contextmanager
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
@@ -36,6 +37,220 @@ def browser_prices(query):
     thread=Thread(target=server.serve_forever,daemon=True);thread.start()
     try:yield f'http://127.0.0.1:{server.server_port}/{token}'
     finally:server.shutdown();server.server_close();thread.join(timeout=5)
+
+
+def check_received_value(
+    client: PreviewClient,
+    command: Callable[..., tuple[dict, dict]],
+    indexed_run: dict,
+    body: dict,
+    run_worker: Callable[[], object],
+) -> None:
+    """Value a floating purchase after 400 of its 1,000 barrels arrived and 20,000 was paid on them."""
+    client.call("profile", {"profile": "trader"})
+    partial = client.call("crude/book", {**body, "operationId": str(uuid4())})["tradeId"]
+    receipt, received = command(
+        "receipt",
+        "2021-01-14",
+        "synthetic_partial_delivery",
+        target=partial,
+        quantity="400",
+        titleTransferred=True,
+    )
+    owed, _ = command(
+        "determination",
+        "2021-01-14",
+        "synthetic_partial_price",
+        target=partial,
+        receiptId=receipt["eventId"],
+        stage="provisional",
+        dueAt="2021-02-02T00:00:00Z",
+    )
+    command(
+        "document",
+        "2021-01-14",
+        "synthetic_partial_invoice",
+        target=partial,
+        determinationIds=[owed["eventId"]],
+        adjusts=[],
+    )
+    command(
+        "payment",
+        "2021-01-14",
+        "synthetic_partial_cash",
+        target=partial,
+        determinationId=owed["eventId"],
+        amount="-20000",
+    )
+    # The price is the month's average plus 2: 14 days are published at 74 and 17 are still forecast at 80.
+    price = Fraction(14 * 74 + 17 * 80, 31) + 2
+    undelivered, cash = 600 * (80 - price), 20000 - 400 * price
+    current = {k: v for k, v in indexed_run["context"].items() if k != "contextId"}
+    current["knowledgeMode"] = "current"
+    name_price(client, current, body["bookId"])
+    view = {
+        "mode": "trades",
+        "bookIds": [body["bookId"]],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    report = client.call("trading/blotter", {"context": current, "view": view})
+    (row,) = [r for r in report["holdings"] if r["tradeId"] == partial]
+    assert row["unavailableReason"] is None, row["unavailableReason"]
+    assert {p["part"]: Fraction(p["presentValue"]) for p in row["held"]["parts"]} == {
+        "undelivered": undelivered,
+        "accepted_cash": cash,
+        "in_store": 400 * 80,
+    }
+    assert Fraction(row["presentValue"]) == undelivered + cash + 400 * 80
+    client.call("profile", {"profile": "risk"})
+    scope = {**indexed_run, "context": current, "tradeIds": [partial]}
+    names = ("bookIds", "portfolioIds", "tradeIds", "context")
+    setup = client.call("portfolio/risk/setup", {k: scope[k] for k in names})
+    scope["pricingPolicy"] = next(
+        c["pricingPolicy"]
+        for c in setup["pricingPolicies"]
+        if c["id"] == setup["selectedPricingPolicyId"]
+    )
+    names = (*names, "pricingPolicy")
+    catalog = client.call("portfolio/risk/catalog", {k: scope[k] for k in names})
+    client.select_inputs(catalog["context"])
+    scope["context"] = {
+        **current,
+        "knowledgeMode": "retained",
+        "contextId": catalog["context"]["contextId"],
+    }
+    curves = {
+        name: next(f["factor"] for f in catalog["factors"] if name in f["curves"])
+        for name in ("synthetic_crude_forward", "synthetic_crude_forecast")
+    }
+    scope["bumps"] = [
+        {"factor": f, "size": "1", "convention": catalog["bumpConvention"]}
+        for f in curves.values()
+    ]
+    live = client.call("portfolio/risk", scope)
+    # Barrels still to come and barrels in store follow the crude price. Every barrel's cash follows the unpublished days.
+    unpublished = Fraction(17, 31)
+    for factor, contract, unpaid, stock in zip(
+        live["factors"],
+        (600, -600 * unpublished),
+        (0, -400 * unpublished),
+        (400, 0),
+        strict=True,
+    ):
+        assert {
+            p["instrumentType"]: (
+                Fraction(p["values"]["base"]),
+                Fraction(p["values"]["delta"]),
+            )
+            for p in factor["positions"]
+        } == {
+            "physical_crude": (undelivered, contract),
+            "crude_accepted_cash": (cash, unpaid),
+            "crude_in_store": (400 * 80, stock),
+        }
+    job = client.call(
+        "portfolio/risk/jobs", {"requestId": str(uuid4()), "request": scope}
+    )
+    run_worker()
+    replay = client.call("portfolio/risk/jobs/" + job["id"])
+    assert replay["state"] == "completed", replay.get("errorCode")
+    assert replay["result"]["factors"] == live["factors"]
+    print("PASS indexed crude: received barrels keep their floating cash", flush=True)
+    check_undelivered(client, command, current["snapshotId"], received)
+
+
+def name_price(client: PreviewClient, context: dict, book: str) -> None:
+    """Value everything the book holds in store at the January price of 80."""
+    client.call("profile", {"profile": "risk"})
+    working = {**context, "convention": "physical_crude_fixed_volume_v1"}
+    report = client.call(
+        "crude/inventory/read",
+        {"context": working, "bookIds": [book], "portfolioIds": []},
+    )
+    for place in report["places"]:
+        option = next(o for o in place["options"] if o["deliveryFrom"] == "2021-01-01")
+        choice = {
+            "context": working,
+            "operationId": str(uuid4()),
+            "bookId": book,
+            "deliveryCatalogId": place["place"]["deliveryCatalog"],
+            "gradeCode": place["place"]["grade"],
+            "facilityCode": place["place"]["facility"],
+            "custodyPointCode": place["place"]["custodyPoint"],
+            "definitionRevisionId": option["definitionRevisionId"],
+            "assignmentCode": option["assignmentCode"],
+            "contractId": option["contractId"],
+            "effectiveAt": "2021-01-15T08:00:00Z",
+            "expectedPreviousId": None,
+            "expectedQuantity": place["quantity"],
+            "evidence": "Synthetic choice of the January price",
+        }
+        client.call("crude/inventory/price", choice)
+    client.call("profile", {"profile": "trader"})
+
+
+def check_undelivered(
+    client: PreviewClient,
+    command: Callable[..., tuple[dict, dict]],
+    snapshot: str,
+    received: dict,
+) -> None:
+    """Release 100 of the 600 open barrels inside the window, then accept the other 500 after it."""
+    client.call("profile", {"profile": "trader"})
+    trade, day = received["tradeId"], {**received["context"], "effectiveOn": "2021-02-01"}
+
+    def read() -> dict:
+        return client.call("crude/indexed/read", {"context": day, "tradeId": trade})
+
+    shared = ("tradeId", "expectedRevision", "profile")
+    release = {
+        **{k: received[k] for k in shared},
+        "context": {
+            "snapshotId": snapshot,
+            "convention": "physical_crude_fixed_volume_v1",
+            "knowledgeMode": "current",
+        },
+        "expectedVersion": read()["state"]["version"],
+        "operationId": str(uuid4()),
+        "businessKey": "synthetic_partial_release",
+        "effectiveAt": "2021-01-15T08:00:00Z",
+        "evidence": "Synthetic signed release, no compensation either way",
+        "quantity": "100",
+        "policy": "crude_release_without_compensation_v1",
+    }
+    client.call("crude/operations/release", release)
+    late = {
+        **{k: v for k, v in received.items() if k != "previewHash"},
+        "context": day,
+        "expectedVersion": read()["state"]["version"],
+        "operationId": str(uuid4()),
+        "businessKey": "synthetic_late_delivery",
+        "effectiveAt": "2021-02-01T15:00:00Z",
+    }
+    path = "crude/indexed/receipt/preview"
+    client.call(path, {**late, "quantity": "500"}, expected=422)
+    agreed = "Synthetic late acceptance"
+    client.call(path, {**late, "quantity": "500", "lateAcceptance": agreed})
+    command(
+        "receipt",
+        "2021-02-01",
+        "synthetic_late_delivery",
+        target=trade,
+        quantity="500",
+        titleTransferred=True,
+        lateAcceptance=agreed,
+    )
+    physical = read()["physical"]
+    assert (
+        physical["accepted"],
+        physical["released"],
+        physical["remaining"],
+        physical["windowEnded"],
+    ) == ("900", "100", "0", True), physical
+    print("PASS indexed crude: a release and a late receipt finish it", flush=True)
 
 
 def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assistant=None):
@@ -129,8 +344,9 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
       'fixture','synthetic_assessment_{n}','1','trader_mark','final','2021-01-{n:02d}T12:00:00Z',clock_timestamp(),74,NULL
       FROM market_data.series WHERE(catalog_id,revision_id,id)=('{CAT}','{REVISION}','{actual['seriesId']}');"""
       for n, oid in enumerate(observation_ids, 1))+'COMMIT;')
-    # Two indexed holdings use the same 14 published days, but only one can
-    # still be valued. A correction after enqueue must not change that sample.
+    # Two indexed holdings use the same 14 published days. One is already inside its delivery window with
+    # nothing received yet, so all of it is still to be delivered and both hold the same value. A correction
+    # after enqueue must not change that sample.
     mixed = PreviewClient(url)
     mixed.bootstrap()
     mixed.call("profile", {"profile": "trader"})
@@ -153,9 +369,7 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         "tradeIds": [booked["tradeId"], later["tradeId"]],
     }
     catalog = mixed.call("portfolio/risk/catalog", scope)
-    assert [(x["tradeId"], x["reason"]) for x in catalog["excludedPositions"]] == [
-        (booked["tradeId"], "crude_delivery_lifecycle")
-    ]
+    assert not catalog["excludedPositions"]
     mixed.select_inputs(catalog["context"])
     indexed_run = {
         **scope,
@@ -181,11 +395,13 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
         contextId=catalog["context"]["contextId"],
     )
     before = mixed.call("portfolio/risk", indexed_run)
-    (remaining,) = before["factors"][0]["positions"]
-    assert remaining["tradeId"] == later["tradeId"]
-    assert Fraction(remaining["values"]["base"]) == 1000 * (
-        80 - 2 - Fraction(14 * 74 + 17 * 80, 31)
-    )
+    remaining = before["factors"][0]["positions"]
+    assert {p["tradeId"] for p in remaining} == {booked["tradeId"], later["tradeId"]}
+    assert len(remaining) == 2
+    for position in remaining:
+        assert Fraction(position["values"]["base"]) == 1000 * (
+            80 - 2 - Fraction(14 * 74 + 17 * 80, 31)
+        )
     pending = mixed.call('portfolio/risk/jobs', {'requestId': str(uuid4()), 'request': indexed_run})
     stale_request = {**provisional_request, 'operationId': str(uuid4()), 'context': {**operating, 'effectiveOn': '2021-02-01'},
                      'expectedVersion': read()['state']['version'], 'businessKey': 'synthetic_stale_final', 'effectiveAt': '2021-02-01T15:00:00Z',
@@ -204,10 +420,11 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
             assert replay['state'] == 'completed', replay.get('errorCode')
             assert replay['result']['factors'] == before['factors']
             assert replay['result']['excludedPositions'] == catalog['excludedPositions']
-            print('PASS indexed crude mixed risk retained the pre-correction assessment and exclusion', flush=True)
+            print('PASS indexed crude mixed risk retained the pre-correction assessment', flush=True)
         refused = cash.call('crude/indexed/determination', {**stale_request, 'previewHash': stale_review['previewHash']}, expected=409)
         assert refused['code'] == 'crude_indexed_preview_changed'
     observation_ids[0] = latest
+    check_received_value(mixed, command, indexed_run, body, run_worker)
     final, _ = command('determination', '2021-02-01', 'synthetic_final', receiptId=receipt['eventId'], stage='final', dueAt='2021-02-05T00:00:00Z')
     assert Decimal(final['calculation']['data']['contribution']) == -1000
     final_document, _ = command('document', '2021-02-01', 'synthetic_final_invoice', determinationIds=[final['eventId']], adjusts=[document['eventId']])
@@ -241,7 +458,7 @@ def run_checks(url, query, manifest, *, run_worker, run_browser=None, run_assist
     command('payment', '2021-02-02', 'synthetic_refund', determinationId=correction['eventId'], amount='2000')
     settled = read('2021-02-02')
     assert (settled['cash']['payable'], settled['cash']['receivable'], settled['cash']['paid']) == ('0', '0', '-74000')
-    assert settled['physical'] == dict(accepted='1000', remaining='0', owned='1000')
+    assert settled['physical'] == {'accepted': '1000', 'released': '0', 'remaining': '0', 'owned': '1000', 'windowEnded': True}
     if run_assistant:
         run_assistant(body)
         correction_ids = json.loads(query(f"SELECT jsonb_agg(id ORDER BY observed_at)::text FROM market_data.observations o WHERE(catalog_id,definition_revision_id,series_id)=('{CAT}','{REVISION}','{actual['seriesId']}') AND NOT EXISTS(SELECT 1 FROM market_data.observations n WHERE(n.catalog_id,n.corrects_id)=(o.catalog_id,o.id))"))
@@ -432,7 +649,7 @@ def check_delivery_masters(url, query, manifest, context, booking):
     fee = record('fee_invoice', receiptId=receipt)
     record('fee_payment', invoiceId=fee, amount='-40')
     state = read()
-    assert state['physical'] == dict(accepted='400', remaining='600', owned='400')
+    assert state['physical'] == {'accepted': '400', 'released': '0', 'remaining': '600', 'owned': '400', 'windowEnded': False}
     assert state['cash']['paid'] == '-30000' and state['cash']['payable'] == '0'
     assert state['fee']['paid'] == '-40'
     workbench = c.call('delivery/workbench/crude-receipt/read', dict(context=operating, scopeId=booked['tradeId']))

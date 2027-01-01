@@ -11,6 +11,7 @@ internal sealed record RetainedProgramContext(ScheduleMarketSources Sources, Cur
 {
     internal ImmutableArray<PhysicalLifecycleGeometry> Geometries { get; init; }
     internal PhysicalCashState? Cash { get; init; }
+    internal HeldProgramFacts? Held { get; init; }
     internal RetainedProgramOwner? Owner { get; init; }
     internal RetainedProgramOccurrence? Occurrence { get; init; }
     internal ImmutableArray<SignedRatio> HeldFactors { get; init; } = [];
@@ -97,6 +98,22 @@ public sealed partial class SideValuationContext
             throw PhysicalDeliveryQuantities.Invalid("A retained occurrence cannot change its selected entry quantities.");
         return child;
     }
+    // Each membership of a held occurrence keeps its own fixed amount, even when two of them reuse one Side definition.
+    internal SideValuationContext ForHeldOccurrence(int slot, RetainedProgramSide side)
+    {
+        if(RetainedPrograms is not { Held: not null, Occurrence: null } inputs || slot < 0 || slot >= inputs.Held.UnitAmounts.Length)
+            throw new MarketDataException(PhysicalLifecycle.ContextRefusal, "Select the exact prepared held membership occurrence.");
+        var scopes = Occurrences(); var occurrence = new RetainedProgramOccurrence(slot, side.Id, side.ProgramDigest);
+        if(!scopes.Children.TryGetValue(slot, out var child))
+        {
+            child = WithRetainedPrograms(inputs with { Occurrence = occurrence });
+            child.retainedOccurrenceParent = this;
+            scopes.Children.Add(slot, child);
+        }
+        if(child.RetainedPrograms!.Occurrence != occurrence)
+            throw new MarketDataException(PhysicalLifecycle.ContextRefusal, "A held occurrence cannot change its exact Side program.");
+        return child;
+    }
     internal bool IsRegisteredRetainedOccurrence(RetainedProgramSide side) =>
         RetainedPrograms?.Occurrence is {} occurrence && retainedOccurrenceParent?.OwnsRetainedOccurrence(this, occurrence.Slot, side) == true;
     internal bool OwnsRetainedOccurrence(SideValuationContext child, int slot, Side side) =>
@@ -176,6 +193,15 @@ public sealed record RetainedProgramSchedule : SideSchedule
             throw new MarketDataException("native_program_context", "Retain this Side's exact scenario source snapshot.");
         if(inputs.HeldFactors.IsDefault)
             throw new MarketDataException(PhysicalLifecycle.ContextRefusal, "Supply the explicit retained occurrence normalization array.");
+        if(inputs.Held is {} held)
+        {
+            if(!ReferenceEquals(context.BindingState, held.State) || inputs.Cash is not null || inputs.Owner is not null || !inputs.Geometries.IsDefault ||
+                !inputs.HeldFactors.IsEmpty || inputs.Occurrence is not {} member || member.SideId != SideId || member.ProgramDigest != Side.ProgramDigest ||
+                !context.IsRegisteredRetainedOccurrence(Side))
+                throw new MarketDataException(PhysicalLifecycle.ContextRefusal, "The Side requires its exact held occurrence and nothing from another lifecycle.");
+            return new(this, context, inputs.Sources.EvaluateHeld(Program, SideId, inputs.Scenario, context.Discounting, context.UnitEvaluation.Cancellation),
+                held.UnitAmounts[member.Slot]);
+        }
         if(context.BindingState is not null && context.BindingState is not PhysicalCashState)
             throw new MarketDataException("settlement_scope", "A retained Side cannot consume unrelated settlement state.");
         if(inputs.Cash is {} state)
@@ -208,6 +234,11 @@ public sealed record RetainedProgramValuation : SideValuation
         BookedSideEvaluation execution, PhysicalLifecycleValue? lifecycle)
         : base(schedule, context, lifecycle?.Total ?? execution.PresentValue)
     { Execution = execution; Lifecycle = lifecycle; }
+    // What the holding has already settled on this Side, per held unit. The program itself still values the whole amount.
+    public ExactMoney? HeldAmount { get; }
+    internal RetainedProgramValuation(RetainedProgramSchedule schedule, SideValuationContext context, BookedSideEvaluation execution, ExactMoney heldAmount)
+        : base(schedule, context, execution.PresentValue.Add(heldAmount))
+    { Execution = execution; HeldAmount = heldAmount; }
     public SideViewInput ViewInput(string code, ExactDecimal scale, SignedRatio coefficient,
         ImmutableArray<(string Column,ScheduleViewMeasure Measure)> columns)
     {

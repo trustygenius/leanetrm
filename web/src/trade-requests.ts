@@ -1,4 +1,4 @@
-export const crudeOperationPaths=['crude/operations/allocation','crude/operations/receipt','crude/operations/dispatch','crude/operations/invoice/issue','crude/operations/payment','crude/operations/payment/reverse','crude/operations/invoice/void',
+export const crudeOperationPaths=['crude/operations/allocation','crude/operations/receipt','crude/operations/dispatch','crude/operations/release','crude/operations/invoice/issue','crude/operations/payment','crude/operations/payment/reverse','crude/operations/invoice/void',
  'crude/indexed/receipt','crude/indexed/determination','crude/indexed/document','crude/indexed/payment','crude/indexed/credit_application','crude/indexed/fee_invoice','crude/indexed/fee_payment'] as const;
 export const isCrudeOperation=(path:string):boolean=>(crudeOperationPaths as readonly string[]).includes(path);
 export const lngCashPaths=['lng/cash/certificate','lng/cash/determination','lng/cash/document','lng/cash/payment','lng/cash/credit_application'] as const;

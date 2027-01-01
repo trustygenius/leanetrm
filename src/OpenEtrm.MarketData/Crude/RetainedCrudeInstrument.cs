@@ -78,4 +78,18 @@ public sealed record RetainedCrudeInstrument : RetainedProgramInstrument<Retaine
         UnitQuantity.Specification, Currency) { Time = ValuationTimeDependency.Pinned,  ScheduleIdentity = RetainedScheduleIdentity });
 
     protected override ScheduleMarketSources Sources(CurveBuild basis) => ScheduleMarketSources.ForPhysicalCrude(basis, [Assignment],Assessments);
+
+    // Once delivery starts, this instrument values only what is still undelivered. Its accepted barrels keep their cash separately.
+    public CrudeAcceptedCashInstrument AcceptedCash() => new(this);
+    public override void ValidateValuationState(IBindingValuationState? state)
+    {
+        if (state is UndeliveredState undelivered && undelivered.Quantity.Specification == UnitQuantity.Specification) return;
+        base.ValidateValuationState(state);
+    }
+    private protected override RetainedProgramContext PrepareSides(UnitValuationContext context, CurveBuild basis, CurveBuild scenario)
+    {
+        var prepared = base.PrepareSides(context, basis, scenario);
+        return context.BindingState is UndeliveredState state
+            ? prepared with { Held = new(state, [..Members.Select(_ => ExactMoney.Parse("0", Currency))]) } : prepared;
+    }
 }

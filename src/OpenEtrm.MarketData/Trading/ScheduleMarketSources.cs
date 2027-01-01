@@ -66,6 +66,11 @@ public sealed partial class ScheduleMarketSources
         Evaluate(program.CashExerciseInputs(context,cancellation),sideId,scenario,discounting,
             ImmutableDictionary<ScheduleInputAddress,ScheduleInputValue<ScheduleValueColumn>>.Empty,cancellation);
 
+    internal BookedSideEvaluation EvaluateHeld(BookedSideProgram program,Guid sideId,CurveBuild scenario,
+        ISideDiscounting discounting,CancellationToken cancellation) =>
+        Evaluate(program.HeldInputs(context,cancellation),sideId,scenario,discounting,
+            ImmutableDictionary<ScheduleInputAddress,ScheduleInputValue<ScheduleValueColumn>>.Empty,cancellation);
+
     // Input ports receive values only. This adapter never resolves another Side.
     public BookedSideEvaluation Evaluate(ScheduleInputDemandSet demand,Guid sideId,CurveBuild scenario,
         ISideDiscounting discounting,IReadOnlyDictionary<ScheduleInputAddress,ScheduleInputValue<ScheduleValueColumn>> ports,

@@ -36,8 +36,10 @@ public static class CrudeReceiptQuantities
             if(receipt.Title != CrudeReceiptTitle.Transferred)
                 throw Error("crude_receipt_title", "This receipt profile requires explicit title transfer at acceptance.");
             RequireTime(receipt.AcceptedAt, "crude_receipt_time");
-            if(receipt.AcceptedAt < terms.Delivery.From || receipt.AcceptedAt >= terms.Delivery.To || receipt.AcceptedAt > asOf)
-                throw Error("crude_receipt_time", "Receipt acceptance must belong to the contractual window and selected effective context.");
+            if(receipt.AcceptedAt < terms.Delivery.From || receipt.AcceptedAt > asOf)
+                throw Error("crude_receipt_time", "Receipt acceptance cannot precede the delivery window or follow the selected effective context.");
+            if(receipt.AcceptedAt >= terms.Delivery.To ? string.IsNullOrWhiteSpace(receipt.LateAcceptance) : receipt.LateAcceptance is not null)
+                throw Error("crude_receipt_time", "A receipt after the delivery window needs the agreement to accept it, and one inside the window has none.");
             accepted += receipt.Quantity.Amount;
         }
         if(accepted.CompareTo(terms.ContractQuantity.Amount) > 0)

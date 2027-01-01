@@ -140,11 +140,16 @@ unvaluable position failed the whole Blotter read, for example with
   instead of failing the read. Examples are an expired constituent without a
   supported transition (`source_expired`) or a missing observation
   (`missing_observation`).
-- Crude delivery and LNG loading end contractual PV at the start instant.
+- LNG loading ends contractual PV at the start instant. A started crude trade is
+  valued [as its parts](physical-crude-operations.md#value-of-a-started-trade); it
+  has no value while one of them, other than undelivered barrels, has none.
   Keep the held binding, booked quantity and unit. The same row and reason
   appear in the position detail and the streamed workspace. The
   [risk check](risk-engine.md#crude-and-lng-base-valuation) applies to the
   unshocked close only.
+- A total that leaves out crude barrels missing after their delivery window says
+  "incomplete: undelivered barrels are not valued" on the row, its group, its tile
+  and the tile's split by book. A pivot then adds a **Completeness** column.
 - Such a position stays in the table with a **Not valued** chip and the reason
   in plain words (for example "Contract expired · awaiting settlement"). Its
   value cells are blank, never zero.

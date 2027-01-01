@@ -1,4 +1,7 @@
-"""One unavailable physical trade must not hide the rest of the selected book."""
+"""One started physical trade must not hide the rest of the selected book.
+
+A started crude trade keeps its value: without receipts all of it is still to be delivered. A started LNG cargo has none yet.
+"""
 
 from __future__ import annotations
 
@@ -102,7 +105,8 @@ def run_checks(
         "measures": [],
         "pivotConvention": None,
     }
-    reason = product + "_delivery_lifecycle"
+    keeps_value = product == "crude"
+    reason = None if keeps_value else product + "_delivery_lifecycle"
     for instant, started in [
         ("2021-01-01T08:00", False),
         ("2021-01-15T08:00", True),
@@ -146,6 +150,22 @@ def run_checks(
                 assert row["presentValue"] is None
             else:
                 assert Fraction(row["presentValue"]) == value
+            if keeps_value and started and trade == first:
+                assert row["incomplete"] is False and row["held"] == {
+                    "accepted": "0",
+                    "released": "0",
+                    "undelivered": "100",
+                    "parts": [
+                        {
+                            "part": "undelivered",
+                            "quantity": "100",
+                            "presentValue": None if failure else "100",
+                            "unavailableReason": failure,
+                        }
+                    ],
+                }, row["held"]
+            else:
+                assert "held" not in row
         assert result["unvaluedPositions"] == sum(
             r["unavailableReason"] is not None for r in held.values()
         )
@@ -181,10 +201,8 @@ def run_checks(
                     "instrumentType": "physical_" + product,
                 },
             )
-            assert (
-                detail["holding"]["unavailableReason"] == reason
-                and detail["holding"]["presentValue"] is None
-            )
+            assert detail["holding"]["unavailableReason"] == reason
+            assert detail["holding"]["presentValue"] == ("100" if keeps_value else None)
         request = {
             "context": pinned,
             "view": view,
@@ -207,7 +225,18 @@ def run_checks(
         if missing:
             assert physical["presentValue"] is None
         else:
-            assert Fraction(physical["presentValue"]) == (210 if started else 310)
+            # An earlier check left one more crude trade in this book. It keeps its value too.
+            others = sum(
+                Fraction(row["presentValue"])
+                for row in held.values()
+                if row["instrumentType"] == "physical_" + product
+                and row["unavailableReason"] is None
+                and row["tradeId"]
+                not in {first["tradeId"], later["tradeId"], last["tradeId"]}
+            )
+            assert Fraction(physical["presentValue"]) - others == (
+                210 if started and not keeps_value else 310
+            ), physical
         if not started:
             continue
 
@@ -228,10 +257,14 @@ def run_checks(
             "tradeIds": [t["tradeId"] for t in trades],
         }
         only_first = dict(scope, tradeIds=[first["tradeId"]])
-        assert (
-            c.call("portfolio/risk/catalog", only_first, expected=422)["code"]
-            == "risk_position"
-        )
+        if first_reason:
+            assert (
+                c.call("portfolio/risk/catalog", only_first, expected=422)["code"]
+                == "risk_position"
+            )
+        else:
+            alone = c.call("portfolio/risk/catalog", only_first)
+            assert not alone["excludedPositions"]
         if not missing:
             healthy = dict(scope, tradeIds=[later["tradeId"], last["tradeId"]])
             assert not c.call("portfolio/risk/catalog", healthy)["excludedPositions"]
@@ -245,7 +278,9 @@ def run_checks(
                 "physical_" + product,
                 first_reason if t == first else "index_fixing_missing",
             )
-            for t in ([first, later, last] if missing else [first])
+            for t in (
+                [first, later, last] if missing else [first] if first_reason else []
+            )
         ]
         assert sorted(
             (
@@ -278,25 +313,28 @@ def run_checks(
             "stress": [],
             "bumps": [bump],
         }
-        no_values = {**run, **only_first}
-        assert (
-            c.call("portfolio/risk", no_values, expected=422)["code"] == "risk_position"
-        )
-        assert (
-            c.call(
-                "portfolio/risk/jobs",
-                {"requestId": str(uuid4()), "request": no_values},
-                expected=422,
-            )["code"]
-            == "risk_position"
-        )
+        if first_reason:
+            no_values = {**run, **only_first}
+            assert (
+                c.call("portfolio/risk", no_values, expected=422)["code"]
+                == "risk_position"
+            )
+            assert (
+                c.call(
+                    "portfolio/risk/jobs",
+                    {"requestId": str(uuid4()), "request": no_values},
+                    expected=422,
+                )["code"]
+                == "risk_position"
+            )
         report = c.call("portfolio/risk", run)
         assert report["excludedPositions"] == catalog["excludedPositions"]
         values = {p["tradeId"]: p["values"] for p in report["factors"][0]["positions"]}
         assert len(values) == len(report["factors"][0]["positions"])
         assert set(values) == set(scope["tradeIds"]) - {e[0] for e in expected}
         if not only_future_valued:
-            for trade, amount in [(later, 60), (last, 150)]:
+            valued = [(later, 60), (last, 150)]
+            for trade, amount in valued + ([] if first_reason else [(first, 100)]):
                 assert [
                     Fraction(values[trade["tradeId"]][k])
                     for k in ("base", "up", "down")

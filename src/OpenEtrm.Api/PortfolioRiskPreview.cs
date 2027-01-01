@@ -1294,6 +1294,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         return product.Code;
     }
 
+    private async Task<bool> HoldsCrudeInStore(NpgsqlConnection connection,ImmutableArray<Guid> books,ImmutableArray<Guid>? trades,DateTimeOffset at,CancellationToken ct)
+    {
+        var positions=await CrudePositions.Read(connection,database.Manifest,books,[],ct,trades:trades?.ToImmutableHashSet());
+        return (await CrudeHeldStore.Read(connection,database.Manifest.CatalogId,positions,at,ct)).Values.Any(held=>held.Owned.Amount!=default);
+    }
+
     private static string Displayed(ExactMoney value)=>value.Format(Display);
     private static string MeasureLabel(string measure)
     {
@@ -1301,7 +1307,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         return measure switch{
             PortfolioValuation.FuturesMeasure=>"Futures execution P&L",PortfolioValuation.SwapMeasure=>"Present value",
             FuturesMarginPortfolio.Measure=>"Futures remaining value",
-            CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
+            CrudePositions.Measure=>"Crude PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
             GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,GasStoragePositions.ExtrinsicMeasure=>GasStoragePositions.ExtrinsicMeasureLabel,
             GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
             GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",

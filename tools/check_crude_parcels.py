@@ -28,10 +28,17 @@ QueryFn = Callable[[str], str]
 Manifest = dict[str, object]
 
 
-def fixture(root: Path) -> tuple[str, str, str, Manifest]:
+def fixture(
+    root: Path,
+    *,
+    next_month: bool = False,
+    fixing_at: str = "2020-12-31T12:00:00Z",
+) -> tuple[str, str, str, Manifest]:
     """Build the synthetic preview fixture with crude market definitions enabled."""
     reference, market, access, manifest = preview_fixture(root, fixing_frames=True)
-    reference, market, manifest = prepare_crude(reference, market, manifest)
+    reference, market, manifest = prepare_crude(
+        reference, market, manifest, next_month=next_month, fixing_at=fixing_at
+    )
     manifest["inputMarkets"] = [manifest.pop("crudeMarket")]
     manifest["identityIssuer"] = "https://preview.invalid"
     return reference, market, access, manifest

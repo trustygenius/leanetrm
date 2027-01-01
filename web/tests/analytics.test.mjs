@@ -127,6 +127,16 @@ test('cross-tab gives every column group its own count of positions it leaves ou
  assert.deepEqual(counts.map(c=>result.rows[0][c.key]),['4','0']);
 });
 
+test('cross-tab says in words which totals leave barrels out, in a column of its own',()=>{
+ const common={bookId:'a',book:'Book A',unit:'bbl',currency:'USD',quantitySpecification:{code:'q'},currencyReference:{code:'c'}};
+ const groups=[{...common,contractId:'jan',deliveryFrom:'2021-01-01',deliveryTo:'2021-02-01',presentValue:'7000',incomplete:'Undelivered barrels are not valued'},
+  {...common,contractId:'feb',deliveryFrom:'2021-02-01',deliveryTo:'2021-03-01',presentValue:'100',incomplete:''}];
+ const result=pivotMatrix(groups,['book','contract'],['contract'],['presentValue','incomplete']);
+ const marks=result.columns.filter(c=>c.measure==='incomplete');
+ assert.deepEqual(marks.map(c=>[c.title,c.numeric]),[['Jan 2021 · Completeness',false],['Feb 2021 · Completeness',false]]);
+ assert.deepEqual(marks.map(c=>result.rows[0][c.key]),['Undelivered barrels are not valued','']);
+});
+
 test('a commodity pivot tells commodities apart by code and labels them by name',()=>{
  const common={instrumentType:'future',unit:'EA',currency:'TST',quantitySpecification:{code:'q'},currencyReference:{code:'c'}};
  const groups=[{...common,commodity:{code:'gas',name:'Same label'},quantity:'80'},{...common,commodity:{code:'power',name:'Same label'},quantity:'3'},

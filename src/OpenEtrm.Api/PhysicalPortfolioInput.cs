@@ -35,23 +35,30 @@ internal sealed record PhysicalPortfolioInput(PreviewData Data, InputFrame Frame
             throw new MarketDataException("risk_contract", "A replay must reproduce each physical exclusion and its exact reason once.");
     }
 
+    // The same market and terms with only these positions of it.
+    internal PhysicalPortfolioInput Reduce(ImmutableArray<RiskPosition> positions)
+    {
+        if (positions.Length == Portfolio.Positions.Length) return this;
+        var kept = positions.Select(p => (p.TradeId, p.BindingId)).ToHashSet();
+        var instruments = positions.Select(p => p.ValuationId).ToHashSet();
+        return this with {
+            Portfolio = new([..Portfolio.Instruments.Where(i => instruments.Contains(i.Id))], positions, Portfolio.Setup.ForPositions(positions)),
+            Evidence = [..Evidence.Where(e => kept.Contains((e.TradeId, e.BindingId)))]
+        };
+    }
+
     // Qualify revalues every survivor together. Only that final complete block may
     // supply rows or holdings for a shocked portfolio. No scenario is isolated.
     internal async Task<PhysicalPortfolioInput?> Qualify(NpgsqlConnection connection, PreviewDatabase database,
         ImmutableArray<ExcludedPosition>.Builder excluded, CancellationToken ct,
         Dictionary<(Guid Trade, Guid Binding), ExactMoney>? values = null)
     {
-        var product = Evidence[0].InstrumentType;
         var facts = Evidence.ToDictionary(p => (p.TradeId, p.BindingId));
-        var instruments = Portfolio.Instruments.ToDictionary(i => i.Id);
         PhysicalPortfolioInput? kept = null;
         ImmutableArray<ExactRiskPositionValue> priced = [];
         async Task Value(ImmutableArray<RiskPosition> block)
         {
-            var group = block.Length == Portfolio.Positions.Length ? this : this with {
-                Portfolio = new([..block.Select(p => p.ValuationId).Distinct().Select(id => instruments[id])], block, Portfolio.Setup),
-                Evidence = [..block.Select(p => facts[(p.TradeId, p.BindingId)])]
-            };
+            var group = Reduce(block);
             priced = await group.Base(connection, database, ct);
             kept = group;
         }
@@ -60,7 +67,7 @@ internal sealed record PhysicalPortfolioInput(PreviewData Data, InputFrame Frame
         foreach (var (position, reason) in failures)
         {
             var fact = facts[(position.TradeId, position.BindingId)];
-            excluded.Add(new(fact.TradeId, fact.BindingId, fact.BookId, fact.TradeReference, product, reason));
+            excluded.Add(new(fact.TradeId, fact.BindingId, fact.BookId, fact.TradeReference, fact.InstrumentType, reason));
         }
         if (failures.Length == Portfolio.Positions.Length) return null;
         if (kept is null || kept.Evidence.Length + failures.Length != Evidence.Length ||

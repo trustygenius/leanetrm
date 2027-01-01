@@ -246,6 +246,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
    group["unvaluedPositions"]=Unvalued(partition);
    var unassessed=partition.Sum(row=>row["unassessedDays"]?.GetValue<int>()??0);
    if(unassessed!=0){group["unassessedDays"]=unassessed;group["incomplete"]=true;}
+   if(partition.Any(row=>row["incomplete"]?.GetValue<bool>()==true))group["incomplete"]=true;
    if(needsRebooking)group["valuationUnavailableReason"]=BlotterUnavailableReasons.NeedsRebooking;
    groups.Add(group);
   }

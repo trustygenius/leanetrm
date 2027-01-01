@@ -31,6 +31,7 @@ export function assistantPageCases(){
     ['transport_route_plans',{page:'facilities',facilitySection:'route'}],
     ['delivery_workbench_gas',{page:'facilities',facilitySection:'gas-delivery'}],
     ['delivery_workbench_crude',{page:'facilities',facilitySection:'crude-delivery'}],
+    ['crude_inventory',{page:'facilities',facilitySection:'crude-store'}],
     ['crude_parcels',{page:'facilities',facilitySection:'crude-parcels'}],
     ['rec_inventory',{page:'rec-inventory'}],
     ['options',{page:'options'}],

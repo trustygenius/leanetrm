@@ -8,6 +8,8 @@ public sealed record CrudeIndexedReceiptCommand : CrudeIndexedCommand
 {
     [JsonRequired] public required string Quantity { get; init; }
     [JsonRequired] public required bool TitleTransferred { get; init; }
+    // The agreement to accept barrels after the delivery window. Refused for a receipt inside it.
+    public string? LateAcceptance { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CrudeIndexedDeterminationCommand : CrudeIndexedCommand

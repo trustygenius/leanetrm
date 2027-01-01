@@ -462,17 +462,20 @@ Hosted activation requires separate qualification.
 
 ### Crude, LNG and delivery workspaces
 
-- **Mixed books.** Once crude delivery or LNG loading starts, the Blotter keeps
-  the trade and explains why its contractual PV is unavailable. Valued positions
-  remain visible. [Portfolio risk](docs/risk-engine.md#crude-and-lng-base-valuation)
+- **Mixed books.** Once LNG loading starts, the Blotter keeps the trade and explains
+  why its contractual PV is unavailable. Valued positions remain visible. [Portfolio risk](docs/risk-engine.md#crude-and-lng-base-valuation)
   lists exclusions in setup, immediate reports and queued results.
 
-- **Physical crude:** fixed standard-volume booking, contractual pre-delivery PV
-  and interactive/queued risk, plus bounded receipts, title transfer, inventory-lot
+- **Physical crude:** fixed standard-volume booking, PV and interactive/queued risk
+  before and after delivery starts, plus bounded receipts, title transfer, inventory-lot
   allocation to sales, purchase invoices/payments, dispatch-backed sales
   invoices/collections and cash-record
   corrections. Receipts cannot exceed the booked zero-tolerance quantity; partial
-  receipt/invoicing does not waive the remainder. Monthly
+  receipt/invoicing does not waive the remainder. A started trade is valued as its
+  barrels still to come, unpaid cash and barrels in store, with a published price
+  chosen for each tank, and missing barrels end with a release or a late receipt
+  ([D658](docs/physical-crude-operations.md#value-of-a-started-trade), built on
+  branch `feat/crude-value-after-delivery`). Monthly
   assessment-indexed purchases add provisional/final receipt pricing, correction
   documents, allocated payments, refunds and reviewed same-component credits;
   see [indexed crude cash](docs/indexed-crude-cash.md). Slice 1 (D533) adds
@@ -1233,7 +1236,7 @@ implemented valuation measures and commercial cash workflows have the separate
 Open product work includes heat-rate call exercise and settlement, valuation of
 started storage rights from measured inventory, and dispatch and metered performance for
 structured power rights. Broader futures settlement, inventory costing,
-post-delivery crude valuation and PPA cash acceptance and payment also remain open.
+closes over started crude and PPA cash acceptance and payment also remain open.
 External pipeline connectivity, operator storage-statement reconciliation, broader
 crude movement/blending and LNG terminal/voyage/laytime workflows remain in the
 [Scheduling roadmap](docs/scheduling-roadmap.md).

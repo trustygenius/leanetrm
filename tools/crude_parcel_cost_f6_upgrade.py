@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,46 @@ from preview_fixture import fixture as preview_fixture
 from synthetic_side_calendars import side_calendar_policy
 
 Query = Callable[[str], str]
+
+
+@contextmanager
+def pre_release_reader(query: Query) -> Generator[None, None, None]:
+    """Let the current preview populate a disposable 0491 or 0492 database."""
+    # Fixed and indexed reads share this reader. Only extend its output while
+    # seeding. The upgrade must run against the original function and tables.
+    if query("SELECT to_regclass('trading.crude_releases') IS NULL;") != "t":
+        raise AssertionError("A database with releases requires its own reader")
+    definition = "SELECT pg_get_functiondef('security.read_crude_lifecycle(uuid,uuid)'::regprocedure);"
+    identity = (
+        "SELECT oid, proowner, proacl FROM pg_proc "
+        "WHERE oid='security.read_crude_lifecycle(uuid,uuid)'::regprocedure;"
+    )
+    original = query(definition)
+    authority = query(identity)
+    result = "RETURN result;"
+    if (
+        original.count(result) != 1
+        or "'releases'" in original
+        or "late_acceptance" in original
+    ):
+        raise AssertionError("Unexpected pre-release crude reader")
+    projected = """
+    IF jsonb_array_length(result->'receipts') > 0 THEN
+        result = jsonb_set(result, '{receipts}', (
+            SELECT jsonb_agg(jsonb_build_object('late_acceptance', NULL) || receipt ORDER BY ordinal)
+            FROM jsonb_array_elements(result->'receipts') WITH ORDINALITY AS r(receipt, ordinal)
+        ));
+    END IF;
+    RETURN result || jsonb_build_object('releases','[]'::jsonb);
+    """
+    query(original.replace(result, projected))
+    try:
+        assert query(identity) == authority
+        yield
+    finally:
+        query(original)
+        assert query(definition) == original, "The upgrade requires the original reader"
+        assert query(identity) == authority
 
 
 def indexed_crude_fixture(root: Path) -> tuple[str, str, str, dict[str, object]]:
@@ -106,10 +147,13 @@ def run_0491_full_history_upgrade_checks(
     indexed_replay_req: dict[str, Any]
     indexed_replay_out: dict[str, Any]
 
-    with owned_preview_api(query, manifest, dotnet, with_fake_provider=False) as (
-        url,
-        _,
-        _,
+    with (
+        pre_release_reader(query),
+        owned_preview_api(query, manifest, dotnet, with_fake_provider=False) as (
+            url,
+            _,
+            _,
+        ),
     ):
         client = PreviewClient(url)
         client.bootstrap()
@@ -479,20 +523,25 @@ def run_0491_full_history_upgrade_checks(
         preserved_tables
     )
 
-    def snapshot_all() -> dict[str, str]:
-        return {
-            table: query(
-                f"SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text "
+    def snapshot_all(*, before_upgrade: bool) -> dict[str, str]:
+        snapshots = {}
+        for table in preserved_tables:
+            row = "to_jsonb(t)"
+            if before_upgrade and table == "trading.crude_receipts":
+                # Every old receipt must survive with exactly one new field, set to null.
+                row += " || jsonb_build_object('late_acceptance', NULL)"
+            snapshots[table] = query(
+                f"SELECT coalesce(jsonb_agg({row} ORDER BY ({row})::text),'[]'::jsonb)::text "
                 f"FROM {table} t WHERE catalog_id='{catalog}';"
             )
-            for table in preserved_tables
-        }
+        return snapshots
 
-    before_rows = snapshot_all()
+    before_rows = snapshot_all(before_upgrade=True)
     for table in (
         "trading_ledger.trades",
         "trading_ledger.crude_trade_revisions",
         "trading.crude_parcel_commands",
+        "trading.crude_receipts",
     ):
         assert before_rows[table] != "[]", f"Missing upgrade fixture rows in {table}"
     parcel_op_id = query(
@@ -515,7 +564,8 @@ def run_0491_full_history_upgrade_checks(
     for migration in post_0491:
         query(migration.read_text())
 
-    after_rows = snapshot_all()
+    assert query("SELECT count(*) FROM trading.crude_releases;") == "0"
+    after_rows = snapshot_all(before_upgrade=False)
     for table, expected_json in before_rows.items():
         assert after_rows[table] == expected_json, (
             f"0491-to-HEAD upgrade mutated {table}"

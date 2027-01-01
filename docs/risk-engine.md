@@ -334,15 +334,30 @@ until a single held binding reproduces the failure. Revalue all surviving
 bindings together. A failure that disappears on isolation or persists across
 the survivors still fails the request.
 
-The eligible codes are `crude_delivery_lifecycle` for crude,
+The eligible codes are `crude_delivery_unresolved`, `crude_stock_price_missing`,
+`crude_stock_price_expired` and `crude_stock_price_unit` for crude,
 `lng_delivery_lifecycle` for LNG, and `source_expired`, `missing_observation`
 or `index_fixing_missing` for either. Return the actual refusal from the
 isolated valuation. A due fixing can fail before the delivery program runs.
-Never substitute a forecast or infer an inventory position.
+Never substitute a forecast or infer an inventory position; barrels in store come only
+from recorded receipts.
 
 Keep the trade, binding, book, reference, instrument type and reason together
 in `excludedPositions`. Only the priced subset contributes to sensitivity.
-An entirely unavailable selection refuses with `risk_position`. A worker
+An entirely unavailable selection refuses with `risk_position`.
+
+A started crude trade enters risk as its parts (D658), each with its own instrument type:
+the contract on open barrels, `crude_accepted_cash` and `crude_in_store`. A shock to the
+crude price moves the open and the stored barrels. A shock to an assessment moves the cash
+of the days not yet published. A trade whose stored barrels have no usable price is left out
+whole. Where a window ended with barrels missing, only those barrels are left out. A trade
+released in full holds nothing and stops no run; a selection of nothing else has nothing to
+revalue and says so.
+
+Barrels in store need `crudeOwned` in the pricing policy; without it the request refuses
+with `crude_owned_policy`. `portfolio/risk/setup` offers the policies that fit the selection.
+
+A worker
 requires the original market inputs even when every holding from one market
 was excluded. Retain a manifest for that source without adding a shock target.
 Base qualification reads assessment history at the retained knowledge cutoff.

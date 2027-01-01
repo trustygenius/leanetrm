@@ -5,6 +5,7 @@ export const crudeSaleProfile='physical_crude_sale_cash_v1';
 export function crudeOperationKinds(profile:string):[string,string][]{
  if(profile!==crudeReceiptProfile&&profile!==crudeSaleProfile)throw Error('Choose a supported native crude operation profile.');
  return [...(profile===crudeReceiptProfile?([['receipt','Accept certified receipt'],['allocation','Reserve owned inventory for a sale'],['dispatch','Record onward dispatch']] as [string,string][]):[]),
+  ['release','Release barrels that will not be delivered'],
   ['invoice',profile===crudeSaleProfile?'Invoice delivered sale':'Invoice accepted receipt'],['payment','Record invoice payment'],['payment_reverse','Reverse payment record'],['invoice_void','Void invoice record']];
 }
 export const crudeRoundingPolicy='crude_cumulative_receipt_cash_v1';
@@ -16,12 +17,18 @@ export function crudeOperationBase(context:Record<string,unknown>,head:{tradeId:
 
  return{context:{...context,convention:crudeConvention},tradeId:head.tradeId,expectedRevision:head.revision,expectedVersion:head.version,operationId:crypto.randomUUID(),profile:fields.profile,businessKey:required(fields.businessKey,'a business key'),effectiveAt:resolvedUtcInstant(fields.effectiveAt),evidence:required(fields.evidence,'evidence')};
 }
-export function crudeReceipt(base:Base,fields:{quantity:string;titleTransferred:boolean;disposition:string},sale?:{trade_id:string;revision:number}){
+export function crudeReceipt(base:Base,fields:{quantity:string;titleTransferred:boolean;disposition:string;lateAcceptance?:string},sale?:{trade_id:string;revision:number}){
  if(base.profile!==crudeReceiptProfile)throw Error('Receipts require the purchase profile.');
  if(!fields.titleTransferred)throw Error('Confirm title transferred at acceptance.');
  if(!['owned_inventory','onward_delivery'].includes(fields.disposition))throw Error('Choose a disposition.');
  if(fields.disposition==='onward_delivery'&&!sale)throw Error('Choose the exact booked sale revision.');
- return{...base,quantity:required(fields.quantity,'certified quantity'),titleTransferred:true,disposition:fields.disposition,saleTradeId:fields.disposition==='onward_delivery'?sale!.trade_id:null,saleRevision:fields.disposition==='onward_delivery'?sale!.revision:null};
+ return{...base,quantity:required(fields.quantity,'certified quantity'),titleTransferred:true,disposition:fields.disposition,saleTradeId:fields.disposition==='onward_delivery'?sale!.trade_id:null,saleRevision:fields.disposition==='onward_delivery'?sale!.revision:null,...(fields.lateAcceptance?.trim()?{lateAcceptance:fields.lateAcceptance.trim()}:{})};
+}
+export const crudeReleasePolicy='crude_release_without_compensation_v1';
+/** Both sides agree to end the obligation for barrels that never moved. Zero corrects a release that should not have been recorded. */
+export function crudeRelease(base:Base,fields:{quantity:string;policy:string}){
+ if(fields.policy!==crudeReleasePolicy)throw Error('Choose the terms of the release.');
+ return{...base,quantity:required(fields.quantity,'the barrels to release'),policy:fields.policy};
 }
 export function crudeAllocation(base:Base,fields:{receiptId:string;quantity:string},sale?:{trade_id:string;revision:number}){
  if(base.profile!==crudeReceiptProfile)throw Error('Inventory reservation requires the purchase profile.');

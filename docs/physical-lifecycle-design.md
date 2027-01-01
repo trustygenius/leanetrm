@@ -572,7 +572,9 @@ accepted contribution coverage, context, source/model/numerical versions and
 selected valuation policy. It composes with Instrument PV without mutating the
 definition or routing common risk by commodity. Contractual PV, lifecycle remaining
 value, cash face, discounted open cash and inventory value are distinct measures.
-Existing crude contractual PV must not silently become settlement-aware PV.
+Existing crude contractual PV must not silently become settlement-aware PV. D658 therefore
+states what a started crude trade is worth as named parts, relabels the measure **Crude PV**
+and leaves pre-delivery values unchanged.
 
 Current [swap lifecycle coverage](../src/OpenEtrm.MarketData/Trading/SwapLifecycle.cs)
 is whole membership/period coverage. It cannot

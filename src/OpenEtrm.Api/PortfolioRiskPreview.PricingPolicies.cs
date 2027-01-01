@@ -15,8 +15,9 @@ public sealed partial class PortfolioRiskPreview
         if(books.IsEmpty)throw new MarketDataException("risk_position","Select visible books before preparing Risk.");
         if(body.TradeIds is not null)await RiskTradeScope.Resolve(connection,database.Manifest.CatalogId,books,body.TradeIds,ct);
         var canReadGas=body.TradeIds is null&&await FuturesOptionPhysicalPermissionAdmission.TryCapture(connection,database,ct);
-        var selected=RiskPricingPolicies.Resolve(body.PricingPolicy,canReadGas,body.TradeIds);
-        var choices=RiskPricingPolicies.Choices(canReadGas,body.TradeIds is null);
+        var crudeInStore=await HoldsCrudeInStore(connection,books,body.TradeIds,frame.At,ct);
+        var selected=RiskPricingPolicies.Resolve(body.PricingPolicy,canReadGas,body.TradeIds).ForCrudeInStore(crudeInStore);
+        var choices=RiskPricingPolicies.Choices(canReadGas,body.TradeIds is null,crudeInStore);
         return new RiskPricingSetup(choices,choices.Single(choice=>RiskPricingPolicies.Same(choice.PricingPolicy,selected)).Id);
     }
 

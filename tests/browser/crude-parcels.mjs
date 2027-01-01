@@ -501,6 +501,21 @@ async function run(a) {
   assert.deepEqual(oldNativeAgain.parcelAllocations,oldNativeChoices.parcelAllocations,'Later allocations must not alter retained native choices');
   await api('market/current',{});
   console.log('PASS native parcel choices retain their original knowledge cutoff after future trade/plan publication');
+
+  // Barrels that a parcel plan still has to move cannot be released, and released barrels cannot be planned.
+  const releaseBarrels=async(quantity,expected)=>api('crude/operations/release',{context:crudeCtx,tradeId:laterPurchase.tradeId,expectedRevision:1,
+    expectedVersion:(await api('crude/operations/read',{context:crudeCtx,tradeId:laterPurchase.tradeId})).version,operationId:id(),businessKey:'SHORT-01',
+    profile:'physical_crude_receipt_cash_v1',effectiveAt:`${f.day}T08:00:00Z`,evidence:'Synthetic signed release',quantity,policy:'crude_release_without_compensation_v1'},expected);
+  assert.equal((await releaseBarrels('2200',422)).code,'crude_released_capacity');
+  await releaseBarrels('2000',200);
+  childCur=await api('crude/parcels/read',{context:business,parcelId:childParcelId});
+  const afterRelease=childCur.choices.supplyTrades.find(t=>t.tradeId===laterPurchase.tradeId);
+  assert.deepEqual([afterRelease.otherAllocatedQuantity,afterRelease.remainingAvailable],['9873.71','126.29']);
+  const overPlanned=await writeParcel({kind:'allocate',parcelId:childParcelId,expectedStateVersion:childCur.stateVersion,
+    expectedAllocationPlanId:childCur.currentAllocationPlanId,lines:[{role:'supply',custodySide:'origin',tradeId:laterPurchase.tradeId,tradeRevision:1,quantity:'200'}],
+    evidence:'Exceeds what the release leaves'},`${f.day}T08:06:00Z`,id(),422);
+  assert.equal(overPlanned.code,'crude_parcel_trade_capacity');
+  console.log('PASS a release and a parcel plan never use the same barrel');
   const fulfillment = await checkParcelFulfillment({api,bookCrude,business,crudeCtx,ownerId,day:f.day,tradingBookId:f.bookId,template:(await readNow()).parcel});
   await persona('trader');
   if(await evaluate("document.querySelector('#profile-dialog')?.open"))await click('#profile-cancel');

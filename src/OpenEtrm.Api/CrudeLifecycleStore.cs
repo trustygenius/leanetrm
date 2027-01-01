@@ -31,14 +31,14 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   var sale=body.ValueKind==JsonValueKind.Object&&body.OptionalText("profile")==CrudeSaleCash.Implementation;
   var common=new[]{"context","tradeId","expectedRevision","expectedVersion","operationId","businessKey","profile","effectiveAt","evidence"};
   var fields=kind switch{
-   "receipt"=>new[]{"quantity","titleTransferred","disposition","saleTradeId","saleRevision","parcelAllocations"},
+   "receipt"=>new[]{"quantity","titleTransferred","disposition","saleTradeId","saleRevision","parcelAllocations","lateAcceptance"},
    "allocation"=>new[]{"receiptId","quantity","saleTradeId","saleRevision","parcelAllocations"},
    "dispatch"=>new[]{"receiptId","quantity","titleTransferred","allocationId"},
    "invoice"=>new[]{sale?"dispatchId":"receiptId","component","decimalPlaces","roundingPolicy","previewHash"},
    "payment"=>new[]{"invoiceId","amount","direction"},
    "payment_reversal"=>new[]{"paymentId","reversalPolicy"},
    "invoice_void"=>new[]{"invoiceId","reversalPolicy"},_=>throw Invalid("Choose a supported operation.")};
-  if(body.ValueKind!=JsonValueKind.Object||body.EnumerateObject().Any(x=>!common.Contains(x.Name)&&!fields.Contains(x.Name))||common.Any(x=>!body.TryGetProperty(x,out _))||fields.Where(x=>x is not("previewHash" or "allocationId" or "parcelAllocations")).Any(x=>!body.TryGetProperty(x,out _)))throw Invalid("Supply only the complete declared command fields.");
+  if(body.ValueKind!=JsonValueKind.Object||body.EnumerateObject().Any(x=>!common.Contains(x.Name)&&!fields.Contains(x.Name))||common.Any(x=>!body.TryGetProperty(x,out _))||fields.Where(x=>x is not("previewHash" or "allocationId" or "parcelAllocations" or "lateAcceptance")).Any(x=>!body.TryGetProperty(x,out _)))throw Invalid("Supply only the complete declared command fields.");
   if(body.TryGetProperty("parcelAllocations",out var parcelLinks))
   {
    if(parcelLinks.ValueKind!=JsonValueKind.Array||parcelLinks.GetArrayLength() is <1 or >2)throw Invalid("Select one or two exact parcel allocation lines.");
@@ -55,6 +55,8 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   {
    if(!body.TryGetProperty("titleTransferred",out var title)||title.ValueKind!=JsonValueKind.True||Number(body,"quantity").CompareTo(default)<=0)throw Invalid("Explicitly confirm transferred title and positive certified standard volume.");
   }
+  if(body.TryGetProperty("lateAcceptance",out var late)&&(late.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(late.GetString())))
+   throw Invalid("Name the agreement that accepts these barrels after the delivery window.");
   if(kind=="receipt"&&(!body.TryGetProperty("saleTradeId",out _)||!body.TryGetProperty("saleRevision",out _)||body.Text("disposition") is not("owned_inventory" or "onward_delivery")))throw Invalid("Select an explicit owned-inventory or exact onward-sale disposition.");
   foreach(var key in new[]{"businessKey","evidence","effectiveAt","profile"})if(body.GetProperty(key).ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(body.Text(key)))throw Invalid("Supply explicit nonempty text fields.");
   var context=body.GetProperty("context");
@@ -104,7 +106,10 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
    result["parcelAllocations"]=JsonNode.Parse((string)(await choices.ExecuteScalarAsync(ct))!);
   result["canWrite"]=working&&state.GetProperty("canWrite").GetBoolean();
   var reconciled=Reconcile(state,frame.At);
-  result["balances"]=JsonSerializer.SerializeToNode(BalanceView(reconciled.Balances),Json);
+  var open=reconciled.Balances.RemainingQuantity;var released=CrudeReleaseStore.Released(state,open.Specification);
+  var balances=JsonSerializer.SerializeToNode(BalanceView(reconciled.Balances),Json)!;
+  balances["releasedQuantity"]=released.Amount.ToString();balances["remainingQuantity"]=(open.Amount-released.Amount).ToString();
+  result["balances"]=balances;result["windowEnded"]=Time(state.GetProperty("head"),"delivery_to")<=frame.At;
   if(reconciled.Inventory is {} inventory)
   {
    foreach(var row in result["receipts"]!.AsArray().OfType<JsonObject>())
@@ -141,7 +146,7 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   if(value.ReceiptInput is null)throw new MarketDataException("delivery_workbench_profile","Choose an existing purchase receipt profile for transfer delivery.");
   return new CrudeReceiptDeliveryBehavior().Assess(value.ReceiptInput);
  }
- static (CrudeReceiptCashResult Balances,CrudeInventoryCashResult? Inventory,CrudeReceiptDeliveryInput? ReceiptInput) Reconcile(JsonElement state,DateTimeOffset at)
+ internal static (CrudeReceiptCashResult Balances,CrudeInventoryCashResult? Inventory,CrudeReceiptDeliveryInput? ReceiptInput) Reconcile(JsonElement state,DateTimeOffset at)
  {
   var(terms,unit)=Terms(state.GetProperty("head"));var sale=terms.Implementation==CrudeSaleCash.Implementation;
   if(state.Text("profile")!=terms.Implementation)throw Invalid("Operational profile must match retained physical and cash directions.");
@@ -159,7 +164,7 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   else
   {
    var all=Rows(state,"receipts");var receipts=all.Where(r=>!all.Any(x=>x.OptionalId("previous_id")==r.Id("id"))).ToArray();
-   var accepted=receipts.Select(r=>new CrudeAcceptedReceipt(r.Id("id"),Time(r,"effective_at"),Q(r),terms.Grade,terms.Location,CrudeReceiptTitle.Transferred)).ToImmutableArray();
+   var accepted=receipts.Select(r=>new CrudeAcceptedReceipt(r.Id("id"),Time(r,"effective_at"),Q(r),terms.Grade,terms.Location,CrudeReceiptTitle.Transferred){LateAcceptance=r.OptionalText("late_acceptance")}).ToImmutableArray();
    CrudeOnwardSale Sale(JsonElement row)
    {
     var source=Rows(state,"sales").SingleOrDefault(s=>s.Id("trade_id")==row.Id("sale_trade_id")&&Int(s,"revision")==Int(row,"sale_revision"));
@@ -193,7 +198,7 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
  static object Invoice(JsonElement state,JsonElement body,DateTimeOffset asOf)
  {
   var effective=Time(body,"effectiveAt");
-  if(effective>asOf||new[]{"receipts","allocations","dispatches","invoices","payments","paymentReversals","invoiceVoids"}.SelectMany(key=>Rows(state,key)).Any(row=>Time(row,"effective_at")>effective))throw new MarketDataException("crude_backdated_unsupported","Invoice issuance cannot precede retained operational facts or exceed the selected As of instant.");
+  if(effective>asOf||new[]{"receipts","allocations","dispatches","invoices","payments","paymentReversals","invoiceVoids","releases"}.SelectMany(key=>Rows(state,key)).Any(row=>Time(row,"effective_at")>effective))throw new MarketDataException("crude_backdated_unsupported","Invoice issuance cannot precede retained operational facts or exceed the selected As of instant.");
   var(terms,unit)=Terms(state.GetProperty("head"));
   if(body.Text("profile")!=terms.Implementation)throw Invalid("Choose the profile matching this exact retained trade.");
   var slot=body.Text("component") switch{"consideration"=>1,"handling_fee"=>2,_=>throw Invalid("Select an explicit cash component.")};

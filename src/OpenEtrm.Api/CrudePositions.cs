@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
 
@@ -22,6 +23,9 @@ internal sealed record CrudePosition(JsonElement Head,JsonElement Book,JsonEleme
  internal ReferenceRevision Reference=>new(Physical.Id("reference_catalog_id"),Physical.Id("reference_revision_id"));
  internal ReferenceKey Quantity=>new(Reference,Physical.Text("quantity_code"));
  internal ReferenceKey Currency=>new(Reference,Physical.Text("currency_code"));
+ internal CrudeStockPlace Place=>new(Book.Id("id"),Physical.Id("delivery_catalog_id"),Physical.Text("grade_code"),Physical.Text("facility_code"),Physical.Text("custody_point_code"));
+ // This trade's own barrels in store, one position however many receipts brought them.
+ internal Guid StoreBinding=>OwnedStockInstrument.Holding(Binding);
  internal ExactDecimal TotalQuantity=>ExactDecimal.Parse(Head.Text("quantity"));
  internal PhysicalCrudeWriteRequest Terms(Guid frame)=>Head.GetProperty("request").Deserialize<PhysicalCrudeWriteRequest>(new JsonSerializerOptions(JsonSerializerDefaults.Web))! with{SnapshotId=frame};
  internal TradePositionFact Fact()=>new(Trade,Binding,int.Parse(Head.Text("revision"),CultureInfo.InvariantCulture),TradingReference.Trade(Head),Book.Id("id"),Book.Text("name"),
@@ -42,7 +46,7 @@ internal sealed record CrudePosition(JsonElement Head,JsonElement Book,JsonEleme
   currency=Physical.Text("currency"),currencyReference=Currency,priceUnitReference=new{currency=Currency,quantity=Quantity,multiplier=Physical.Text("multiplier")},priceUnitLabel=PreviewData.PriceUnitLabel(Physical.Text("currency"),Physical.Text("unit"),Physical.Text("multiplier")),quoteMultiplier=Physical.Text("multiplier"),
   executedAt=Head.Text("executed_at"),bookingFacts=new{implementation=Head.Text("booking_implementation"),labelCapturedAt=Head.Text("label_captured_at")},
   executionPrice=(string?)null,fixedPrice=Head.OptionalText("fixed_price"),mark=(string?)null,markMinusPrice=(string?)null,executionPnl=(string?)null,
-  settlement="unprocessed",measure=CrudePositions.Measure,measureLabel="Crude contractual PV",quantityPolicy="standard_volume_total",
+  settlement="unprocessed",measure=CrudePositions.Measure,measureLabel="Crude PV",quantityPolicy="standard_volume_total",
   presentValue=(string?)null,unavailableReason=(string?)null
  },TradingBlotter.Json)!.AsObject();
 }
@@ -50,6 +54,11 @@ internal sealed record CrudePosition(JsonElement Head,JsonElement Book,JsonEleme
 internal static class CrudePositions
 {
  internal const string Type="physical_crude";
+ // The unpaid cash on barrels already accepted, held apart from the contract that is still to be delivered.
+ internal const string CashType="crude_accepted_cash";
+ // Its accepted barrels that are still in store, worth the price named for their place.
+ internal const string StoreType="crude_in_store";
+ internal static bool Holds(string type)=>type is Type or CashType or StoreType;
  internal const string Measure="crude_contractual_present_value";
  private static MarketDataException Missing()=>new("position_facts","Every retained crude position requires its exact visible grade, custody, booking and quote metadata.");
  internal static async Task<ImmutableArray<CrudePosition>> Read(NpgsqlConnection connection,PreviewManifest manifest,
@@ -88,7 +97,7 @@ internal static class CrudePositions
   if(heads.IsEmpty)return [];
   var physical=await PreviewDatabase.Rows(connection,"""
    SELECT row_to_json(x)::text FROM(
-    SELECT i.instrument_id,a.reference_catalog_id,a.reference_revision_id,a.code assignment_code,a.commodity_code,a.grade_code,a.facility_code,a.custody_point_code,a.curve_code,
+    SELECT i.instrument_id,a.reference_catalog_id,a.reference_revision_id,a.delivery_catalog_id,a.code assignment_code,a.commodity_code,a.grade_code,a.facility_code,a.custody_point_code,a.curve_code,
      c.name curve_name,g.name grade_name,g.standard_temperature,g.temperature_scale,facility.name facility_name,custody.name custody_point_name,
      q.quantity_code,q.currency_code,q.multiplier,co.name commodity_name,u.symbol unit,cu.display_code currency,
      security.crude_assessment_forecast_curves(i.catalog_id,i.instrument_id) forecast_curves

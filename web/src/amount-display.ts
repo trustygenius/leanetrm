@@ -46,7 +46,14 @@ function optionAmounts(payload:unknown){
  }
  visit(payload);return rows;
 }
+// What the barrels in store are worth, and what a new price alone changes, are money; the barrels themselves are shown exactly.
+function crudeStoreAmounts(payload:unknown){
+ type Valued={value?:string|null;previousValue?:string|null;priceBasisChange?:string|null};
+ const read=payload as Valued&{places?:(Valued&{history:Valued[]})[];lots?:Valued[]};
+ return [read,...read.places?.flatMap(p=>[p,...p.history])??[],...read.lots??[]].flatMap(v=>[v.value,v.previousValue,v.priceBasisChange]).filter(v=>typeof v==='string').map(presentValue=>({presentValue}));
+}
 export function shownAmounts(path:string,payload:unknown):unknown{
+ if(path==='crude/inventory/read'||path==='crude/inventory/price/preview')return crudeStoreAmounts(payload);
  if(path==='options/positions'||path==='options/strategy/analyze')return optionAmounts(payload);
  if(!/^(trading\/(blotter|workspace|position)|swaps\/(preview|editor)|futures\/(holdings|editor|amend-preview)|crude\/(preview|editor)|ppa\/(preview|inspect|break-even)|evaluate|history|power\/preview)$/.test(path))return undefined;
  const read=payload as {blotter?:unknown;summaries?:unknown;points?:unknown};
