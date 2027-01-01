@@ -1,5 +1,7 @@
 """Generated development closes for the aligned-history consumer, never a production import."""
 
+from collections.abc import Callable
+
 
 def calendar(reference, manifest):
     """Weekday UTC history and calendar-day New York windows; no exchange holiday claim."""
@@ -16,16 +18,20 @@ def calendar(reference, manifest):
     return before + sql + '\nCOMMIT;' + after
 
 
-def seed(query, manifest):
+def seed(query: Callable[[str], str], manifest: dict) -> None:
     """Extend existing dated inputs, source and roles; preserve all pinned example closes.
 
     This is called only by the owned preview after its database identity check.
     The deterministic weekly/cyclical paths are generated examples, not observed
-    exchange prices. Every retry keeps the same business keys and values.
+    exchange prices. Every retry keeps the same business keys and values, and a
+    price that an example already has at a close is kept instead of generated.
     """
-    catalog = manifest['catalogId']
-    revisions = [manifest['revisionId'], *(m['revisionId'] for m in manifest.get('inputMarkets', []))]
-    revision_sql = ','.join("'" + value + "'::uuid" for value in revisions)
+    catalog = manifest["catalogId"]
+    revisions = [
+        manifest["revisionId"],
+        *(m["revisionId"] for m in manifest.get("inputMarkets", [])),
+    ]
+    revision_sql = ",".join("'" + value + "'::uuid" for value in revisions)
     query(f"""WITH originals AS(
         SELECT DISTINCT ON(definition_revision_id,series_id,source_code,role,publication_state)
           catalog_id,id,definition_revision_id,series_id,reference_catalog_id,reference_revision_id,source_code,role,publication_state,value
@@ -52,4 +58,6 @@ def seed(query, manifest):
     CROSS JOIN LATERAL(SELECT o.value*(1+((c.day-date '2020-01-06')%17-8)*0.002
       +(((c.day-date '2020-01-06')*(1+get_byte(uuid_send(o.series_id),15)%5))%13-6)*0.001) AS value)path
     WHERE NOT EXISTS(SELECT 1 FROM market_data.observations previous
-      WHERE (previous.catalog_id,previous.id)=(o.catalog_id,md5(o.id::text||'/'||c.day::text)::uuid));""")
+      WHERE(previous.catalog_id,previous.definition_revision_id,previous.series_id,previous.source_code,previous.role,
+        previous.publication_state,previous.observed_at)=(o.catalog_id,o.definition_revision_id,o.series_id,o.source_code,
+        o.role,o.publication_state,c.day+time '16:00' AT TIME ZONE 'UTC'));""")

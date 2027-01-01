@@ -447,8 +447,16 @@ The normal preview remains unchanged unless this flag is selected. The 17 Decemb
 frame leaves out the published final settlement of the December 2020 future, so
 `ng_fixed_bridge` and `ng_fixed_location` have no price there. With
 `--with-regional-seed` the frame is complete; see the
-[regional examples](regional-seed.md). Verification
-uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
+[regional examples](regional-seed.md).
+
+The panel has a price on every calendar day from 18 November to 31 December 2020. Without
+`--with-regional-seed`, `ng_average` therefore returns values at the closes from 8 to 31
+December, which have twenty earlier days, and refuses with `missing_observation` at
+earlier ones. The preview also [generates weekday closes](risk-factor-history.md) for 2020
+up to 14 December. It keeps the panel's price where there is one and generates only the
+others, so each contract has one price at a close.
+
+Verification uses `--custom-curves-check --browser-check --browser /path/to/chrome`; the same
 check is included in `tools/check_all.py`.
 
 The booked projection and retained worker check uses `--connected-portfolio-check`.

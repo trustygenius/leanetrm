@@ -177,7 +177,9 @@ closes and 249 adjacent changes. `weekdays_utc` means weekdays without exchange
 holiday claims, at the explicitly selected UTC close. Existing curve and contract
 names remain their normal domain labels; generated-data provenance belongs to
 the development environment. Repeated seed calls preserve observation business
-keys. These paths are examples, not redistributed historical exchange prices.
+keys. Where an example already has a price at a close, as the
+[custom curve panels](custom-curves.md) do, that price is kept and none is generated.
+These paths are examples, not redistributed historical exchange prices.
 
 ## Verification and remaining work
 
