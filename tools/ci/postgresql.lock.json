@@ -4,8 +4,8 @@
   "postgres_version": "19.0",
   "bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64.tar.gz",
-    "size": 53857139,
-    "sha256": "051d234b79fe8358956c3a0a1aa45155c71ec7d541dbeed8f7a24ab377112535"
+    "size": 53857904,
+    "sha256": "fc58aa5f39cd613544296fb23e7110d3ac98b884ded35cfab648951b9449f428"
   },
   "packages": [
     {
@@ -86,15 +86,15 @@
       "source_version": "2.39-0ubuntu8.14"
     },
     {
-      "file": "libcryptsetup12_2_2.7.0-1ubuntu4.2_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cryptsetup/libcryptsetup12_2.7.0-1ubuntu4.2_amd64.deb",
-      "size": 266122,
-      "sha256": "f6f6a7f35104da711997b52c92ab91ce1f47dd039d276d5beb797d713447c9f2",
+      "file": "libcryptsetup12_2_2.7.0-1ubuntu4.4_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/c/cryptsetup/libcryptsetup12_2.7.0-1ubuntu4.4_amd64.deb",
+      "size": 266784,
+      "sha256": "e944cf397446703f322414da9def15b597edb532e2775e3275b75f3ecf8f70d0",
       "package": "libcryptsetup12",
-      "version": "2:2.7.0-1ubuntu4.2",
+      "version": "2:2.7.0-1ubuntu4.4",
       "architecture": "amd64",
       "source": "cryptsetup",
-      "source_version": "2:2.7.0-1ubuntu4.2"
+      "source_version": "2:2.7.0-1ubuntu4.4"
     },
     {
       "file": "libdevmapper1.02.1_2_1.02.185-3ubuntu3.2_amd64.deb",
@@ -627,7 +627,7 @@
   ],
   "source_bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64-sources.tar.gz",
-    "size": 168150549,
-    "sha256": "7d0215cfe026920770b6381217f60f812922ed4ce5519ea3b16872345cdb2b92"
+    "size": 168158820,
+    "sha256": "83ca54e8feb6e24ec61c59b3b335a4c8b9da4290ed8f9f8c9151b72a208146c5"
   }
 }

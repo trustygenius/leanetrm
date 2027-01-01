@@ -252,10 +252,10 @@ packages, four `krb5` libraries (`libgssapi-krb5-2`, `libk5crypto3`,
 `libkrb5-3` and `libkrb5support0`) and four `perl` packages (`libperl5.38t64`,
 `perl`, `perl-base` and `perl-modules-5.38`). The `Dependency cache
 qualification` run of an unrelated workflow change failed with HTTP 404, while
-the verification matrix still passed from its cache. The current lock is the
+the verification matrix still passed from its cache. That lock was the
 producer's unedited output for the same PostgreSQL revision
-(`19.0-2.pgdg24.04+1`), produced that day from the pinned base image. It still
-has 56 packages: `glibc` moved from `2.39-0ubuntu8.13` to `2.39-0ubuntu8.14`,
+(`19.0-2.pgdg24.04+1`), produced that day from the pinned base image. It had
+56 packages: `glibc` moved from `2.39-0ubuntu8.13` to `2.39-0ubuntu8.14`,
 `krb5` from `1.20.1-6ubuntu2.12` to `1.20.1-6ubuntu2.13` and `perl` from
 `5.38.2-3.2ubuntu0.7` to `5.38.2-3.2ubuntu0.9`. The other 45 entries, including
 the server, client and `libpq5`, are unchanged. Two independent uncached
@@ -265,3 +265,30 @@ warm verification with downloads prohibited and `test_ci_dependencies.py`
 passed. Offline installation was not exercised locally; the pull request's
 `Dependency cache qualification` workflow verifies it with the hosted
 round-trip. Those bundles were not published.
+
+By 2027-01-01 one of that lock's Ubuntu pins (`libcryptsetup12`
+`2:2.7.0-1ubuntu4.2`) had gone, and the `Dependency cache qualification` run of
+an unrelated workflow change failed with HTTP 404. The current lock is the
+producer's unedited output for the same PostgreSQL revision
+(`19.0-2.pgdg24.04+1`), produced that day from the pinned base image. It still
+has 56 packages: `libcryptsetup12` moved to `2:2.7.0-1ubuntu4.4`. The other 55
+entries, including the server, client and `libpq5`, are unchanged. Two
+independent uncached producer runs reproduced the lock, both bundles, the
+source-file manifest and the signed archive receipts byte for byte. Each entry
+matches the path, size and SHA-256 in package indexes authenticated by those
+receipts. Cold public acquisition, a warm verification with downloads
+prohibited and bundle acquisition from a local endpoint passed and admitted
+identical bytes, and `test_ci_dependencies.py` passed. Offline installation from
+the verified cache and an isolated database start with commit timestamps and an
+ICU collation passed in two disposable containers without a network, each with
+`python3`, `sudo` and `curl` added: the pinned base image and a fully upgraded
+Ubuntu 24.04 image. In the upgraded image the installation changed no installed
+package, and no newer compatible library existed that day, so the newer-library
+case had nothing to exercise. The producer ran behind a TLS-intercepting proxy
+that carries only HTTPS. A local copy of `tools/ci/postgresql.Dockerfile` added
+an apt `Acquire::https::CaInfo` setting for that proxy's certificate authority
+and read the base image's own Ubuntu sources, which supply only the build tools,
+over HTTPS; the checked-in recipe is unchanged, and apt verified repository
+signatures and package hashes as usual. Those are local results. The hosted
+`Dependency cache qualification` workflow has not run for this lock, and its
+bundles were not published.
