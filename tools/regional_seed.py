@@ -6,6 +6,7 @@ USD sources and trades are never rebound. This is a bounded 2020 example, not a
 market data service, holiday calendar, FX model or regional gas product.
 """
 import json
+from collections.abc import Callable
 from uuid import UUID, uuid5
 
 from rate_curve_fixture import admitted_curve, _id as rate_id
@@ -21,6 +22,95 @@ CURRENCIES = (
     ('eur', 'EUR', 'Euro', '60', '50', ('0.015', '0.020', '0.025')),
     ('cad', 'CAD', 'Canadian Dollar', '70', '60', ('0.035', '0.040', '0.045')),
 )
+
+
+def session_versions(
+    code: str, frames: list[dict], stable: Callable[[str], str]
+) -> list[dict]:
+    """Return the versions of a close session, one for each run of days with the same curves.
+
+    A close carries every curve of its session version. A curve leaves only once none of its contracts is live, and the
+    later version takes over from its own start; a day without a curve that is still live is refused.
+    """
+    every = {
+        curve
+        for frame in frames
+        for part in frame["parts"]
+        for curve in part["rootCurves"]
+    }
+    versions = []
+    for frame in frames:
+        day = frame["day"]
+        curves = {curve for part in frame["parts"] for curve in part["rootCurves"]}
+        if omitted := sorted((every - curves) & set(frame["live"])):
+            raise ValueError(
+                f"regional_seed_curve: {code} on {day} has no inputs for live curves {', '.join(omitted)}"
+            )
+        if versions and versions[-1]["curves"] == sorted(curves):
+            continue
+        # The first version keeps the commands of earlier loads.
+        suffix = ":" + day if versions else ""
+        versions.append(
+            {
+                "effectiveFrom": day,
+                "effectiveTo": "2022-01-01",
+                "curves": sorted(curves),
+                "saveId": stable(f"{code}:save{suffix}"),
+                "publishId": stable(f"{code}:publish{suffix}"),
+            }
+        )
+    return versions
+
+
+def live_contracts(
+    curves: dict[str, list[str]], expired: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    """Return each curve's contracts without its expired ones.
+
+    A curve with none left stays listed and empty, so that recording its close refuses.
+    """
+    return {
+        curve: [c for c in listed if c not in expired.get(curve, ())]
+        for curve, listed in curves.items()
+    }
+
+
+def july_role(role: str, live_roles: list[str]) -> str:
+    """Return the role a copied December price has in July.
+
+    A final settlement cannot exist while its contract still trades, so its price becomes that of the curve which marks
+    the contract. A fixing has no such price.
+    """
+    if role in ("trader_mark", "daily_settlement", "parameter"):
+        return role
+    if role != "final_contract_settlement":
+        raise ValueError(f"regional_seed_source: July cannot hold a {role}")
+    if len(live_roles) != 1:
+        raise ValueError(
+            "regional_seed_source: a July price needs exactly one live role, not "
+            + (", ".join(live_roles) or "none")
+        )
+    return live_roles[0]
+
+
+def bootstrap_version(published: list[dict]) -> int | None:
+    """Return the latest version of a synthetic UTC bootstrap session, or None once any has another calendar or cutoff."""
+    if any(
+        (v["calendar"], v["cutoff"]) != ("test_utc_every_day", "16:00")
+        for v in published
+    ):
+        return None
+    return max((v["version"] for v in published), default=None)
+
+
+def require_catalogue_period(recorded: dict, definition: dict) -> None:
+    """Refuse regional sources that an earlier load recorded for less than the catalogue's period."""
+    first, last = recorded["effective_from"], recorded["effective_to"]
+    if definition["effectiveFrom"] < first or definition["effectiveTo"] > last:
+        raise ValueError(
+            f"regional_seed_period: the recorded regional sources cover {first} to {last}, not the catalogue's "
+            f"{definition['effectiveFrom']} to {definition['effectiveTo']}"
+        )
 
 
 def install(query, manifest, *, identity=None):
@@ -56,6 +146,10 @@ def install(query, manifest, *, identity=None):
         original_frames[day] = matches[0]
     if not all(day in original_frames for day in DAYS[1:]):
         raise ValueError('regional_seed_dates: select the bounded 2020 standard source preset')
+    # A catalogue admits only sources effective for its whole period, which lies within the primary definition's.
+    # A reload keeps the period it first recorded.
+    period = read(f"""SELECT json_build_object('effective_from',effective_from,'effective_to',effective_to) FROM market_data.revision_periods
+      WHERE catalog_id='{cat}' AND revision_id IN('{definition}','{primary}') ORDER BY revision_id='{definition}' DESC LIMIT 1;""")
     now = query("SELECT clock_timestamp()::text;")
     sql = ["BEGIN;SET LOCAL lock_timeout='5s';SELECT pg_advisory_xact_lock(730849102);"]
     def add(table, rows, keys=('catalog_id', 'revision_id', 'code'), **options):
@@ -105,7 +199,11 @@ def install(query, manifest, *, identity=None):
     add('market_data.revisions', [dict(catalog_id=cat, id=definition, reference_catalog_id=ref,
         reference_revision_id=revision, state='draft', generation=0)], ('catalog_id','id'),
         compare=('catalog_id','id','reference_catalog_id','reference_revision_id'))
-    add('market_data.revision_periods', [dict(**m, effective_from='2020-01-01', effective_to='2022-01-01')], ('catalog_id','revision_id'))
+    add(
+        "market_data.revision_periods",
+        [dict(**m, **period)],
+        ("catalog_id", "revision_id"),
+    )
     market_ref = dict(reference_catalog_id=ref, reference_revision_id=revision)
     for code, display, _, *_ in CURRENCIES:
         contract, series = stable(code+':contract'), stable(code+':price')
@@ -175,24 +273,75 @@ END IF;"""
         'source_code','source_event_id','source_revision_id','role','publication_state','observed_at','received_at','value','corrects_id')
     def observations(rows):
         facts.append(rows_sql('market_data.observations', rows, ('catalog_id','id'), compare=tuple(k for k in observation_fields if k != 'received_at')))
-    def summer(frame):
-            at = DAYS[0]+'T15:00:00Z'
-            pins = ','.join(literal(pin) for pin in frame['observationIds'])
-            if not pins:
-                return dict(frame,at=at)
-            copied = read(f"SELECT json_agg(o) FROM market_data.observations o WHERE catalog_id='{cat}' AND id IN({pins});")
-            if len(copied) != len(frame['observationIds']) or frame.get('frozenObservationIds'):
-                raise ValueError('regional_seed_source: complete unfrozen July source marks required')
-            new_rows = []
-            pin_map = {}
-            for old in copied:
-                if old['role'] not in ('trader_mark','daily_settlement','parameter'):
-                    raise ValueError('regional_seed_source: July cannot fabricate a final fixing')
-                oid = stable('summer:'+old['id']);pin_map[old['id']] = oid
-                new_rows.append({k: {**old, 'id':oid,'source_event_id':oid,'source_revision_id':'1',
-                    'observed_at':at,'received_at':now,'corrects_id':None}[k] for k in observation_fields})
-            observations(new_rows)
-            return {**frame, 'at':at, 'observationIds':[pin_map[p] for p in frame['observationIds']], 'frozenObservationIds':[]}
+
+    def july_marking(observed: list[str], at: str) -> dict[str, list[dict]]:
+        """Return the direct curves that mark each final settlement's contract while it trades in July, with their members in order."""
+        pins = ",".join(literal(pin) for pin in observed)
+        return read(f"""SELECT coalesce(json_object_agg(id,marks),'{{}}') FROM(
+          SELECT o.id,json_agg(json_build_object('curve',c.code,'role',c.direct_role,'contract',t.id,'members',
+            (SELECT json_agg(x.contract_id ORDER BY x.ordinal) FROM market_data.curve_members x
+              WHERE(x.catalog_id,x.revision_id,x.curve_code)=(c.catalog_id,c.revision_id,c.code))) ORDER BY c.code) marks
+          FROM market_data.observations o
+          JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
+          JOIN market_data.contracts t ON(t.catalog_id,t.revision_id,t.id)=(s.catalog_id,s.revision_id,s.contract_id) AND t.expiry_at>{literal(at)}
+          JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(t.catalog_id,t.revision_id,t.id)
+          JOIN market_data.curves c ON(c.catalog_id,c.revision_id,c.code)=(m.catalog_id,m.revision_id,m.curve_code)
+            AND(c.rule,c.direct_source_code,c.quote_code)=('direct',o.source_code,s.quote_code)
+          WHERE o.catalog_id='{cat}' AND o.role='final_contract_settlement' AND o.id IN({pins}) GROUP BY o.id)x;""")
+
+    def summer(frame: dict) -> dict:
+        at = DAYS[0] + "T15:00:00Z"
+        pins = ",".join(literal(pin) for pin in frame["observationIds"])
+        if not pins:
+            return dict(frame, at=at)
+        copied = read(
+            f"SELECT json_agg(o) FROM market_data.observations o WHERE catalog_id='{cat}' AND id IN({pins});"
+        )
+        if len(copied) != len(frame["observationIds"]) or frame.get(
+            "frozenObservationIds"
+        ):
+            raise ValueError(
+                "regional_seed_source: complete unfrozen July source marks required"
+            )
+        marking = july_marking([old["id"] for old in copied], at)
+        listed = {
+            curve: list(contracts)
+            for curve, contracts in frame["curveContracts"].items()
+        }
+        new_rows = []
+        pin_map = {}
+        for old in copied:
+            marks = marking.get(old["id"], [])
+            role = july_role(old["role"], sorted({m["role"] for m in marks}))
+            if role != old["role"]:
+                for mark in marks:
+                    kept = {*listed.get(mark["curve"], []), mark["contract"]}
+                    listed[mark["curve"]] = [c for c in mark["members"] if c in kept]
+            oid = stable("summer:" + old["id"])
+            pin_map[old["id"]] = oid
+            new_rows.append(
+                {
+                    k: {
+                        **old,
+                        "id": oid,
+                        "role": role,
+                        "source_event_id": oid,
+                        "source_revision_id": "1",
+                        "observed_at": at,
+                        "received_at": now,
+                        "corrects_id": None,
+                    }[k]
+                    for k in observation_fields
+                }
+            )
+        observations(new_rows)
+        return {
+            **frame,
+            "at": at,
+            "observationIds": [pin_map[p] for p in frame["observationIds"]],
+            "frozenObservationIds": [],
+            "curveContracts": listed,
+        }
     for day in DAYS:
         at = day+('T15:00:00Z' if day == DAYS[0] else 'T16:00:00Z')
         source_day = DAYS[1] if day == DAYS[0] else day
@@ -256,33 +405,152 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
         referenceCatalogId=manifest['referenceCatalogId'], referenceRevisionId=reference)
     primary = source(manifest['revisionId'], manifest['referenceRevisionId'])
     regional = source(seed['definitionRevisionId'], seed['referenceRevisionId'])
-    def part(frame, selected):
-        return dict(source=selected, observationIds=frame['observationIds'], frozenObservationIds=frame.get('frozenObservationIds',[]),
-            curveContracts=frame['curveContracts'],rootCurves=sorted(frame['curveContracts']))
-    frames = [dict(day=f['day'],parts=[part(f['primary'],primary),part(f['regional'],regional),
-        *[part(other['frame'],other['source']) for other in f['others']]]) for f in seed['frames']]
-    curves = sorted({curve for frame in frames for part0 in frame['parts'] for curve in part0['rootCurves']})
-    sessions = [dict(code=code,name=name,calendar=calendar,timeZone=zone,cutoff=cutoff,
-        effectiveFrom=DAYS[0],effectiveTo='2022-01-01',curves=curves,saveId=stable(code+':save'),publishId=stable(code+':publish'),
-        listingId=stable(code+':listing'),grants=[dict(requestId=stable(code+':grant:'+p),principalId=p) for p in principals],
-        frames=[dict(day=f['day'],frameId=stable(code+':'+f['day']+':frame'),
-            requestId=stable(code+':'+f['day']+':capture'),parts=f['parts']) for f in frames])
-        for code,name,calendar,zone,cutoff in [('nyc_close','NYC Close','test_new_york_days','America/New_York','16:00'),
-            ('uk_close','UK Close','test_london_days','Europe/London','16:30')]]
-    def listing_expected(code, request):
+
+    def part(frame: dict, selected: dict, close_at: str) -> dict:
+        """Return one source's inputs at a close, which can be later than the frame: every pin, and the contracts it can price.
+
+        An expired contract stays only where its curve freezes a final settlement that is among the pins.
+        """
+        scope = f"{literal(cat)},{literal(selected['definitionRevisionId'])}"
+        pins = ",".join(literal(pin) for pin in frame["observationIds"]) or "NULL"
+        facts = json.loads(
+            query(f"""WITH final AS(SELECT id,series_id,role FROM market_data.observations WHERE(catalog_id,definition_revision_id)=({scope})
+            AND id IN({pins}) AND role IN('final_contract_settlement','index_fixing')),
+          expired AS(SELECT m.curve_code,m.contract_id FROM market_data.curve_members m JOIN market_data.contracts c
+            ON(c.catalog_id,c.revision_id,c.id)=(m.catalog_id,m.revision_id,m.contract_id)
+            WHERE(m.catalog_id,m.revision_id)=({scope}) AND c.expiry_at<={literal(close_at)} AND NOT(
+              EXISTS(SELECT 1 FROM market_data.curve_expiry_rules k WHERE(k.catalog_id,k.revision_id,k.curve_code)=(m.catalog_id,m.revision_id,m.curve_code))
+              AND EXISTS(SELECT 1 FROM final f JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=({scope},f.series_id)
+                WHERE f.role='final_contract_settlement' AND s.contract_id=m.contract_id)))
+          SELECT json_build_object('final',(SELECT coalesce(json_agg(id),'[]') FROM final),
+            'expired',(SELECT coalesce(json_object_agg(curve_code,ids),'{{}}') FROM(SELECT curve_code,json_agg(contract_id) ids FROM expired GROUP BY curve_code)e));""")
+        )
+        # Recording a close freezes the final settlements and fixings among its pins.
+        frozen = sorted({*frame.get("frozenObservationIds", []), *facts["final"]})
+        return {
+            "source": selected,
+            "observationIds": frame["observationIds"],
+            "frozenObservationIds": frozen,
+            "curveContracts": live_contracts(frame["curveContracts"], facts["expired"]),
+            "rootCurves": sorted(frame["curveContracts"]),
+        }
+
+    def live_curves(sources: list[dict], close_at: str) -> list[str]:
+        """Return the curves of these sources that have a live contract at a close."""
+        revisions = ",".join(literal(s["definitionRevisionId"]) for s in sources)
+        return json.loads(
+            query(f"""SELECT coalesce(json_agg(DISTINCT m.curve_code),'[]') FROM market_data.curve_members m JOIN market_data.contracts c
+          ON(c.catalog_id,c.revision_id,c.id)=(m.catalog_id,m.revision_id,m.contract_id)
+          WHERE m.catalog_id={literal(cat)} AND m.revision_id IN({revisions}) AND c.expiry_at>{literal(close_at)};""")
+        )
+
+    def frames_at(calendar: str, cutoff: str) -> list[dict]:
+        """Return each seeded day's inputs at the close of this calendar's clock."""
+        days = ",".join(literal(day) for day in DAYS)
+        closes = json.loads(
+            query(f"""SELECT json_object_agg(day,ref_data.local_instant(c.catalog_id,c.revision_id,c.clock_code,{literal(cutoff)},day))
+          FROM ref_data.calendars c CROSS JOIN unnest(ARRAY[{days}]::date[]) day
+          WHERE(c.catalog_id,c.revision_id,c.code)=({literal(primary["referenceCatalogId"])},{literal(primary["referenceRevisionId"])},{literal(calendar)});""")
+            or "null"
+        )
+        if closes is None:
+            raise ValueError("regional_seed_calendar: missing " + calendar)
+        frames = []
+        for f in seed["frames"]:
+            sources = [
+                (f["primary"], primary),
+                (f["regional"], regional),
+                *((other["frame"], other["source"]) for other in f["others"]),
+            ]
+            close_at = closes[f["day"]]
+            frames.append(
+                {
+                    "day": f["day"],
+                    "live": live_curves(
+                        [selected for _, selected in sources], close_at
+                    ),
+                    "parts": [
+                        part(frame, selected, close_at) for frame, selected in sources
+                    ],
+                }
+            )
+        return frames
+
+    sessions: list[dict] = []
+    for code, name, calendar, zone, cutoff in [
+        ("nyc_close", "NYC Close", "test_new_york_days", "America/New_York", "16:00"),
+        ("uk_close", "UK Close", "test_london_days", "Europe/London", "16:30"),
+    ]:
+        frames = frames_at(calendar, cutoff)
+        sessions.append(
+            {
+                "code": code,
+                "name": name,
+                "calendar": calendar,
+                "timeZone": zone,
+                "cutoff": cutoff,
+                "versions": session_versions(code, frames, stable),
+                "listingId": stable(code + ":listing"),
+                "grants": [
+                    {"requestId": stable(code + ":grant:" + p), "principalId": p}
+                    for p in principals
+                ],
+                "frames": [
+                    {
+                        "day": f["day"],
+                        "frameId": stable(code + ":" + f["day"] + ":frame"),
+                        "requestId": stable(code + ":" + f["day"] + ":capture"),
+                        "parts": f["parts"],
+                    }
+                    for f in frames
+                ],
+            }
+        )
+
+    def recorded_listing(request: str) -> list | None:
+        """Return the listing command an earlier run recorded: its code, session version and predecessor first."""
         prior = json.loads(query(f"SELECT coalesce(json_agg(request),'[]') FROM presentation.close_session_listing_commands WHERE(catalog_id,request_id)=({literal(cat)},{literal(request)});"))
         if len(prior) > 1:
             raise ValueError('regional_seed_actor: listing command belongs to another actor')
-        return prior[0][2] if prior else int(query(f"SELECT coalesce(max(version),0) FROM presentation.close_session_listings WHERE(catalog_id,code)=({literal(cat)},{literal(code)});"))
+        return prior[0] if prior else None
+
+    def listing_expected(code: str, recorded: list | None) -> int:
+        """Return the listing a command replaces: the one its first run named, or the current one."""
+        if recorded:
+            return recorded[2]
+        return int(
+            query(
+                f"SELECT coalesce(max(version),0) FROM presentation.close_session_listings WHERE(catalog_id,code)=({literal(cat)},{literal(code)});"
+            )
+        )
+
     for session in sessions:
-        session['listingExpectedVersion'] = listing_expected(session['code'],session['listingId'])
+        session["listingExpectedVersion"] = listing_expected(
+            session["code"], recorded_listing(session["listingId"])
+        )
     retired = []
     for code in ('demo_close_1600','synthetic_starter_close'):
-        exists = query(f"SELECT count(*) FROM market_data.close_session_versions WHERE(catalog_id,code,version,state,calendar_code,cutoff_local)=({literal(cat)},{literal(code)},1,'published','test_utc_every_day','16:00');")
-        if exists == '1':
-            request = stable(code+':retire')
-            original_name=query(f"SELECT name FROM market_data.close_sessions WHERE(catalog_id,code)=({literal(cat)},{literal(code)});")
-            retired.append(dict(code=code,name=original_name,sessionVersion=1,requestId=request,expectedVersion=listing_expected(code,request)))
+        request = stable(code + ":retire")
+        recorded = recorded_listing(request)
+        published = json.loads(
+            query(f"""SELECT coalesce(json_agg(json_build_object('version',version,'calendar',calendar_code,'cutoff',to_char(cutoff_local,'HH24:MI'))),'[]')
+              FROM market_data.close_session_versions WHERE(catalog_id,code,state)=({literal(cat)},{literal(code)},'published');""")
+        )
+        version = recorded[1] if recorded else bootstrap_version(published)
+        if version is None:
+            continue
+        original_name = query(
+            f"SELECT name FROM market_data.close_sessions WHERE(catalog_id,code)=({literal(cat)},{literal(code)});"
+        )
+        retired.append(
+            {
+                "code": code,
+                "name": original_name,
+                "sessionVersion": version,
+                "requestId": request,
+                "expectedVersion": listing_expected(code, recorded),
+            }
+        )
     book = stable('book')
     # Explicit seed portfolio: preserve the existing portfolio identity, never infer
     # a book from whichever row happened to be inserted first.
@@ -316,6 +584,11 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
         catalogue = json.loads(query(f"SELECT jsonb_build_object('expected',id,'definition',security.catalogue_json(catalog_id,id)) FROM market_data.catalogue_publications WHERE catalog_id={literal(cat)} ORDER BY publication_order DESC LIMIT 1;"))
         # Keep only the native definition's four authored fields.
         catalogue['definition'] = {key:catalogue['definition'][key] for key in ('effectiveFrom','effectiveTo','curves','roles')}
+        recorded_period = json.loads(
+            query(f"""SELECT row_to_json(p) FROM market_data.revision_periods p
+              WHERE(catalog_id,revision_id)=({literal(cat)},{literal(regional["definitionRevisionId"])});""")
+        )
+        require_catalogue_period(recorded_period, catalogue["definition"])
     for code,*_ in CURRENCIES:
         for suffix,kind in (('_forward','curve'),('_interest_rates','rate')):
             entry = dict(code=code+suffix,kind=kind,**regional)
@@ -325,7 +598,10 @@ def plan(query, manifest, seed, *, actors, principals, portfolio_id, parties, se
             if not matches:
                 catalogue['definition']['curves'].append(entry)
     # Existing supplemental pricing remains an explicit source of both closes.
-    for selected in {json.dumps(p['source'],sort_keys=True):p for f in frames for p in f['parts']}.values():
+    captured: list[dict] = [p for s in sessions for f in s["frames"] for p in f["parts"]]
+    for selected in {
+        json.dumps(p["source"], sort_keys=True): p for p in captured
+    }.values():
         selected_source = selected['source']
         for code in selected['rootCurves']:
             entry = dict(code=code,kind='curve',**selected_source)

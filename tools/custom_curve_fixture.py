@@ -5,7 +5,19 @@ from decimal import Decimal
 from preview_fixture import CAT, REV, R, M
 
 
-def prepare(reference,market,manifest,*,daily_lifecycle=False):
+def prepare(
+    reference: str,
+    market: str,
+    manifest: dict,
+    *,
+    daily_lifecycle: bool = False,
+    missing_final: bool,
+) -> tuple[str, str, dict]:
+    """Add the synthetic monthly, daily and frozen-source panels and their daily frames.
+
+    missing_final leaves the published final settlement out of the 17 December frame, which then cannot price the curves
+    that freeze it; a preview that prices every close needs complete frames.
+    """
     manifest=deepcopy(manifest)
     refs=[f"INSERT INTO ref_data.futures_products SELECT (jsonb_populate_record(NULL::ref_data.futures_products,to_jsonb(p)||'{{\"code\":\"custom_ng_future\",\"name\":\"Synthetic NG recipe future\"}}'::jsonb)).* FROM ref_data.futures_products p WHERE(p.catalog_id,p.revision_id,p.code)=({R},'test_gas_future');",
           f"INSERT INTO ref_data.futures_product_terms SELECT catalog_id,revision_id,'custom_ng_future',profile_code,index_code FROM ref_data.futures_product_terms WHERE(catalog_id,revision_id,product_code)=({R},'test_gas_future');"]
@@ -72,7 +84,7 @@ def prepare(reference,market,manifest,*,daily_lifecycle=False):
     for day_index in range((last-first).days+1):
         day=first+timedelta(days=day_index);instant=f'{day}T16:00:00Z'
         frame=frames.setdefault(instant,{'at':instant,'observationIds':[],'frozenObservationIds':[],'curveContracts':{}})
-        if day>=date(2020,11,28) and day!=date(2020,12,17):
+        if day >= date(2020, 11, 28) and not (missing_final and day == date(2020, 12, 17)):
             frame['observationIds'].append(final_id)
         for ordinal,code in enumerate(('ng_fixed_spread','ng_fixed_basis') if day<date(2021,1,1) else ()):
             oid=key('f',910000+day_index*10+ordinal)

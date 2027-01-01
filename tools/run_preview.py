@@ -1207,7 +1207,14 @@ def main():
                 reference,market,security,manifest=prepare_close_risk(reference,market,security,manifest)
         if args.live_calculation_check or args.connected_portfolio_check or args.custom_curves_check or args.contract_observation_curve_check or args.with_custom_curves or args.market_dates_check or args.valuation_status_check:
             from custom_curve_fixture import prepare as prepare_custom_curves
-            reference,market,manifest=prepare_custom_curves(reference,market,manifest,daily_lifecycle=args.connected_portfolio_check)
+            # The regional seed prices every close it records, so its frames cannot leave out the final that other runs probe.
+            reference, market, manifest = prepare_custom_curves(
+                reference,
+                market,
+                manifest,
+                daily_lifecycle=args.connected_portfolio_check,
+                missing_final=not args.with_regional_seed,
+            )
             if args.contract_observation_curve_check:
                 from crude_formula_fixture import prepare as prepare_crude_formula
                 market,manifest=prepare_crude_formula(market,manifest)
@@ -1613,6 +1620,18 @@ def main():
                 from delivery_price_seed import seed as seed_delivery_prices
                 seed_delivery_prices(query,manifest)
                 print('Collected seven synthetic days of hourly and quarter-hour delivery prices, including the 2026-11-01 fall-back day.',flush=True)
+        # The regional seed retires the session these trades are booked at from discovery, so they are booked first.
+        if args.with_ppa:
+            from seed_preview_ppa import seed_ppa
+
+            seed_ppa(url, manifest)
+            from seed_demo_instruments import owned_client, seed_ppas
+
+            seed_ppas(owned_client(url, run_id, temporary), manifest)
+            print(
+                "Loaded five synthetic physical, virtual and generation-linked PPA trades in the mixed book.",
+                flush=True,
+            )
         if args.with_regional_seed:
             from regional_seed import plan as regional_plan
             from preview_fixture import trade_booking
@@ -1650,12 +1669,6 @@ def main():
             from seed_exchange_positions import seed_positions as seed_exchange
             seed_exchange(url,run_id,temporary)
             print('Loaded thirteen source-listed monthly futures examples with original synthetic execution prices.',flush=True)
-        if args.with_ppa:
-            from seed_preview_ppa import seed_ppa
-            seed_ppa(url,manifest)
-            from seed_demo_instruments import owned_client,seed_ppas
-            seed_ppas(owned_client(url,run_id,temporary),manifest)
-            print('Loaded five synthetic physical, virtual and generation-linked PPA trades in the mixed book.',flush=True)
         schedulers_ready=[]
         if scheduler_enabled:
             from scheduler_fixture import DEMO_POLICIES,environment as scheduler_environment,provision as provision_scheduler,seed_policies,start as start_scheduler,watch as watch_scheduler
@@ -1669,7 +1682,7 @@ def main():
                 scheduler_env=scheduler_environment(env,temporary,logins,manifest_file,application=f'preview-{example}-scheduler')
                 scheduler_log=temporary/f'{example}-scheduler.log'
                 schedulers_ready.append((example,scheduler_env,scheduler_log))
-        if args.example=='standard' and not args.check and not args.regional_seed_startup_check:
+        if args.example == "standard" and not args.check:
             # D506: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
             # Finish all startup reads/writes before activating background EOD workers.
             seeded=seed_demo_curve_shocks(url,manifest)
@@ -1686,7 +1699,8 @@ def main():
         print('Private synthetic database. Ctrl+C stops the app and removes its owned database.',flush=True)
         if args.regional_seed_startup_check:
             from check_regional_seed import startup_checks
-            startup_checks(url)
+
+            startup_checks(url, query)
             return
         if args.ppa_startup_check:
             from check_ppa_startup import startup_checks as check_ppa_startup

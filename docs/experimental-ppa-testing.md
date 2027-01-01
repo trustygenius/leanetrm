@@ -36,6 +36,9 @@ and no longer list the capacity curve among their curves.
 five PPAs, the recorded shocks and the lifecycle scheduler, and exits. The `ppa`
 group of `tools/check_all.py` runs it.
 
+With `--with-regional-seed` as well, the preview opens on NYC Close and also has
+the UK closes and currency swaps of the [regional examples](regional-seed.md).
+
 ## PPA entry and graphical model pricing
 
 Open **PPAs**, select an available ordinary market snapshot and load its current

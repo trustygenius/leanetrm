@@ -7347,8 +7347,13 @@ ownership of the exact reference catalogue through commit. All helpers are
 session-local. Booking shares the HTTP operation, including independently retained
 Side schedules. Retire the synthetic UTC bootstrap listing without deleting its
 financial facts. Preserve subsequent personal choices and all hosted selections.
-This adds no saved-context storage or schema migration. See the
-[preset and qualification contract](regional-seed.md).
+Regional sources take the effective period of the definition they extend. Each close
+lists the contracts it can price at its own cutoff. A curve leaves a session, through
+a further version, only once none of its contracts is live; a missing live curve
+refuses. The July sample repeats December values under the role each contract had in
+July: a final settlement becomes the price of the one curve role that marks the
+still-trading contract, and is otherwise refused. This adds no saved-context storage
+or schema migration. See the [preset and qualification contract](regional-seed.md).
 
 ## D438 — Exact currency and price-unit ownership
 
@@ -15508,7 +15513,8 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 - **In-place upgrade reconciliation.** `tools/check_upgrade_reconciliation.py`
   and `tools/upgrade_reconcile.py` start a throwaway PostgreSQL 19 cluster at
   the previous release seeded with the standard synthetic dataset plus
-  `regional_currency_examples_v1`, capture curves, positions, valuations, P&L
+  `regional_currency_examples_v1`, using the previous release's own seeding
+  modules and seed program, capture curves, positions, valuations, P&L
   and exact-rational portfolio risk at fixed closes, upgrade the same database
   in place with new migrations only (never re-seeding), replay the exact
   pre-upgrade `knownAt` cutoff (D375) plus a live current-knowledge check on
