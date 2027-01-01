@@ -13,3 +13,7 @@ test('a page body starts on a page that has loaded its stylesheets and drawn a f
     });
   }finally{await new Promise(resolve=>late.close(resolve));}
 });
+
+test('a page that crashes fails the command left waiting on it as a crash, not later as unanswered',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+  await assert.rejects(withBrowserPage('<p>Synthetic page</p>',async(evaluate,command)=>{await command('Page.crash');}),{message:'Browser page crashed: Page.crash'});
+});

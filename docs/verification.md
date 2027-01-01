@@ -1,3 +1,29 @@
+## A crashed browser page is reported as a crash (`claude/browser-page-crash` branch)
+
+Verified on 1 January 2027 on branch `claude/browser-page-crash`, on `master` at
+`4792e6278`, on Linux with Chrome for Testing 158.0.8127.88 and 159.0.8154.112 and
+synthetic data only.
+
+The gas swing browser check failed once in hosted CI, on Chrome 158, when the page
+stopped answering just after "Quant details" was opened. The log could not say
+whether the page had crashed or hung: both ended in `Browser command timed out`, 20
+seconds after the first unanswered command. Chrome reports a crash at once, and the
+browser driver ignored the report. It now fails the check with it
+([browser scenarios](../tests/README.md#browser-scenarios)).
+
+| Check | Result |
+| --- | --- |
+| New test in `web/tests/browser-page.test.mjs`, which crashes a page in a real browser | Failed before the change with `Browser command timed out: Page.crash`, after 20 seconds (Chrome 158). Passes on both versions, the whole file in under 2 seconds. |
+| `tests/browser/owned-browser.test.mjs`, with three new tests and one that now expects the crash note in a timeout | The two crash tests and the changed one failed before the change. All 40 pass. |
+| `tools/check_all.py --group repository`, with the pinned Node 24.22.0 | Passed. |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` on Chrome 158, the check that failed in CI | Passed, 220 printed checks. It ran with `--no-build` on application assets built from an earlier commit. |
+| Web tests, freshly built, on Chrome 158 | 3,295 of 3,306 passed and one was skipped. The 10 failures are the typed day quantity tests of `deal-ticket-browser.test.mjs`. The entry below records the same ten on unmodified `af9c699bd`, and nine of the ten failed again in a run with the unmodified driver. |
+
+The cause of the hosted failure is not known. About 600 repeats of the step on Chrome
+158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
+The change does not prevent the failure. It makes the next one say which it was, though
+not why the page crashed.
+
 ## A close convention is listed once (`claude/zealous-meitner-g1ein6` branch)
 
 Verified on 1 January 2027 over `master` at `af9c699bd`, on Linux with 4 CPUs,

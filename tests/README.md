@@ -54,6 +54,14 @@ process, hands the scenario its page actions, and stops the process afterwards.
 Every browser a check starts takes `withoutUserKeychain` from that module, so on
 macOS it never reads or asks for the login keychain of the person running it.
 
+A check that loses its page says how, naming the browser command left unanswered:
+
+- `Browser page crashed: …`: the browser reported that the page's process ended.
+  The check fails at once.
+- `Browser command timed out: … (the browser reported no page crash)`: no reply
+  came within 20 seconds and no crash was reported. The page hung, or the command
+  needed longer than that.
+
 Preview browser suites enter through [`browser/run.mjs`](browser/run.mjs), which
 takes the application URL, the browser path and an optional suite flag, and maps
 the flag to a list of scenarios; with no flag it runs the standard suites. It is
