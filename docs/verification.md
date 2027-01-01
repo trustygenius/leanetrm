@@ -21,10 +21,18 @@ browser driver ignored the report. It now fails the check with it
 
 In hosted CI the real-browser test first failed on `5055576bc`: Chrome reported no crash
 within 20 seconds. Linux ends a crashed process only once its dump has been taken, and
-Ubuntu passes dumps to a collector, so the report probably came too late. That could not
-be reproduced here, where no dump is taken and trying it needs a machine-wide setting.
-Chrome's page processes do allow a dump. The checks now start every browser without one,
-and the test prints where the machine sends dumps. The hosted run of this change is its test.
+GitHub's runner passes dumps to a collector (`systemd-coredump`), so the report probably
+came too late. That could not be reproduced here, where no dump is taken and trying it
+needs a machine-wide setting. The checks now start every browser without a dump, and the
+test prints where the machine sends dumps. On `5b850da8`, the first hosted run with that,
+the test passed in 0.4 seconds and every web test passed.
+
+That run stopped at the market board check, in a step this change had not
+touched. It asked whether a card whose read had failed was left, and scrolled to it in a
+second call. The board reads such cards again itself, so the last one can recover between
+the two. The step now finds the card and scrolls to it in one call. With each read slowed
+by half a second and a pause before the third card, the old step failed with the hosted
+error, and the new one passed.
 
 The cause of the gas swing failure is not known. About 600 repeats of the step on Chrome
 158, 12 of them from the check's own opening in a new browser, neither crashed nor hung.
