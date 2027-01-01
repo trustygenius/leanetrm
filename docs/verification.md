@@ -3,8 +3,8 @@
 Verified on 30 December 2026 on branch `feat/crude-value-after-delivery`, on `1ddb2890f`,
 on macOS against disposable PostgreSQL 19 clusters and synthetic data only. The branch then
 moved onto `81ecc554f`, which adds D654 and D655, and its migrations became 0585 to 0587. What
-was repeated there is listed under the table. It is now on `a0608e352`, which changes
-documentation only.
+was repeated there is listed under the table. It is now on `af9c699bd`, which adds D656 and
+D657, and its migrations are 0587 to 0589. The checks were repeated there as well.
 
 | Check | Result |
 | --- | --- |
@@ -41,6 +41,16 @@ documentation only.
   `--assistant-check --browser-check` passed with 1,250 checks, `tools/check_trade_ledger.py`
   with 29 and `tools/check_permission_dispatch.py` with 45. The recording and the check of the
   three themes were not repeated.
+- **Repeated on `af9c699bd` on 31 December 2026:** the crude lifecycle, indexed crude, crude
+  setup, crude parcel, assistant and assistant workspace checks, each with the browser, and
+  the populated parcel upgrade passed with the same counts. So did `--check --browser-check`
+  with 3,315 checks, `--physical-crude-check --browser-check` with 181,
+  `--large-swap-books-check` with 119, `--connected-portfolio-check` with 123 and
+  `--demo-instruments-check` with 148. `tools/check_request_permissions.py` passed with 59,
+  and the client separation, trade ledger and permission dispatch checks with 23, 29 and 45.
+  All 82 managed groups, 3,302 web tests and 555 Python tests passed, as did the module
+  boundary and frozen migration checks. The recording and the three themes were again not
+  repeated.
 - **Upgrade of old parcel histories:** `tools/check_crude_parcel_costs.py --upgrade` failed
   at first, because the current preview cannot read a receipt from a database that predates
   these migrations. While it fills the databases of 0491 and 0492, the check now lends their

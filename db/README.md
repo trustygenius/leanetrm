@@ -24,7 +24,7 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (587 contiguous migrations on this branch):
+Recent schema groups and their contracts (589 contiguous migrations on this branch):
 
 - [0589](migrations/0589_crude_stock_prices.sql) adds `trading.crude_stock_prices`, the
   published price a person chose for the crude in store of one book, grade and custody
