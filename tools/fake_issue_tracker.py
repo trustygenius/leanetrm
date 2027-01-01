@@ -1,7 +1,8 @@
 """A loopback fake of the issue tracker's API for the issue report checks: synthetic issues only, never a real tracker.
 It issues one fixed installation token, lists the issues it holds by creation order and page, and answers a create
 request as its current behaviour says, so a check can make the answer arrive, be refused or be lost after the issue
-exists. It does not filter a listing by time."""
+exists. It does not filter a listing by time. Each answer ends its connection and says so: the API would otherwise send
+its next request on a connection that is closing, and could not tell whether a request lost there had arrived."""
 import json
 import threading
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ class FakeIssueTracker:
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(payload)))
+                self.send_header('Connection', 'close')
                 self.end_headers()
                 self.wfile.write(payload)
 

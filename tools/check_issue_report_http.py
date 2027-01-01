@@ -39,6 +39,14 @@ def run_checks(url, query, tracker, log):
     def created():
         return len(tracker.issues)
 
+    def settled(report: dict[str, object], issues: int, **fields: object) -> None:
+        """Require these fields of a report and this many issues in the tracker; say what was found instead."""
+        found = {name: report[name] for name in fields}
+        assert (found, created()) == (fields, issues), (
+            f"Expected {fields} and {issues} issues; found {report} and {created()} issues. "
+            f"The tracker last heard {tracker.requests[-4:]}."
+        )
+
     def later(report):
         # Stands for the two minutes after which the earlier exchange can no longer be completing.
         query(f"UPDATE assistant.issue_reports SET dispatch_admitted_at=dispatch_admitted_at-interval '3 minutes' WHERE id='{report['id']}';")
@@ -89,7 +97,14 @@ def run_checks(url, query, tracker, log):
     # A submission creates exactly one issue with the reviewed text, and every identical retry answers with it.
     operation = str(uuid4())
     first = submit(op=operation)
-    assert first['state'] == 'submitted' and first['attempt'] == 1 and first['issueNumber'] == 1 and first['issueUrl'] == f'https://github.com/{tracker.repository}/issues/1'
+    settled(
+        first,
+        1,
+        state="submitted",
+        attempt=1,
+        issueNumber=1,
+        issueUrl=f"https://github.com/{tracker.repository}/issues/1",
+    )
     issue = tracker.issues[0]
     assert issue['title'] == TITLE and issue['body'].startswith('Kind: bug\n\n' + BODY + '\n\n<!-- report ') and issue['body'].endswith(' -->')
     assert submit(op=operation) == first and created() == 1
@@ -102,14 +117,13 @@ def run_checks(url, query, tracker, log):
 
     # An answer that proves nothing was created settles as failed.
     tracker.behaviour = 'refuse'
-    failed = submit()
-    assert failed['state'] == 'failed' and failed['errorCode'] == 'tracker_refused' and failed['issueNumber'] is None and created() == 1
+    settled(submit(), 1, state="failed", errorCode="tracker_refused", issueNumber=None)
 
     # An unavailable tracker leaves the outcome uncertain. A retry sends nothing; a lookup that finds nothing says so.
     tracker.behaviour = 'unavailable'
     operation = str(uuid4())
     unknown = submit(op=operation)
-    assert unknown['state'] == 'uncertain' and unknown['errorCode'] == 'outcome_unknown'
+    settled(unknown, 1, state="uncertain", errorCode="outcome_unknown")
     sent = len(tracker.requests)
     assert submit(op=operation) == unknown and len(tracker.requests) == sent
     assert reconcile(unknown) == {'report': unknown, 'lookup': 'absent'}
@@ -123,38 +137,41 @@ def run_checks(url, query, tracker, log):
     assert created() == 1
     later(unknown)
     resent = resolve(unknown, 1, 'resend')
-    assert resent['state'] == 'submitted' and resent['attempt'] == 2 and resent['issueNumber'] == 2 and created() == 2
+    settled(resent, 2, state="submitted", attempt=2, issueNumber=2)
     assert resolve(unknown, 1, 'resend') == resent and created() == 2
 
     # An issue created while its answer was lost is found by its marker, not created again.
     tracker.behaviour = 'lose'
     lost = submit()
-    assert lost['state'] == 'uncertain' and created() == 3
+    settled(lost, 3, state="uncertain")
     tracker.behaviour = 'create'
     found = reconcile(lost)
-    assert found['lookup'] == 'found' and found['report']['state'] == 'submitted' and found['report']['issueNumber'] == 3 and created() == 3
+    assert found["lookup"] == "found", found
+    settled(found["report"], 3, state="submitted", issueNumber=3)
     assert reconcile(lost) == {'report': found['report'], 'lookup': 'not_needed'}
     tracker.behaviour = 'lose'
     again = submit()
     tracker.behaviour = 'create'
     later(again)
     resent = resolve(again, 1, 'resend')
-    assert resent['state'] == 'submitted' and resent['issueNumber'] == 4 and created() == 4
+    settled(resent, 4, state="submitted", issueNumber=4)
     tracker.behaviour = 'lose'
     hidden = submit()
-    assert hidden['state'] == 'uncertain' and created() == 5
+    settled(hidden, 5, state="uncertain")
     tracker.behaviour, tracker.token_status = 'create', 401
     later(hidden)
     unproven = resolve(hidden, 1, 'resend')
-    assert unproven['state'] == 'uncertain' and unproven['attempt'] == 2 and created() == 5
+    settled(unproven, 5, state="uncertain", attempt=2)
     tracker.token_status = 201
     found = reconcile(hidden)
-    assert found['lookup'] == 'found' and found['report']['state'] == 'submitted' and found['report']['issueNumber'] == 5 and created() == 5
+    assert found["lookup"] == "found", found
+    settled(found["report"], 5, state="submitted", issueNumber=5)
     tracker.behaviour = 'unavailable'
     stuck = submit()
     tracker.behaviour = 'create'
     abandoned = resolve(stuck, 1, 'abandon')
-    assert abandoned['state'] == 'abandoned' and resolve(stuck, 1, 'abandon') == abandoned and created() == 5
+    settled(abandoned, 5, state="abandoned")
+    assert resolve(stuck, 1, "abandon") == abandoned
     refused(resolve(stuck, 1, 'resend', expected=409), 'issue_report_transition')
     mine = call(viewer, 'issue-reports')['reports']
     assert mine['mode'] == 'review_required' and mine['destination'] == 'public_repository'
@@ -174,7 +191,8 @@ def run_checks(url, query, tracker, log):
     assert found_local['body'] == 'Stored locally until an administrator reviews and publishes it.' and found_local['adminDecisions'] == ['publish']
     call(viewer, 'settings/issue-reports/publish', {'id': local['id'], 'expectedAttempt': 0}, expected=403)
     published = call(admin, 'settings/issue-reports/publish', {'id': local['id'], 'expectedAttempt': 0})
-    assert published['state'] == 'submitted' and published['issueNumber'] == 6 and created() == 6 and published['publishedByName']
+    settled(published, 6, state="submitted", issueNumber=6)
+    assert published["publishedByName"]
     assert tracker.issues[-1]['title'] == 'Synthetic local bug report'
     assert tracker.issues[-1]['body'].startswith('Kind: bug\n\nStored locally until an administrator reviews and publishes it.\n\n<!-- report ')
     assert found_local['actorName'] not in tracker.issues[-1]['body']
@@ -183,10 +201,16 @@ def run_checks(url, query, tracker, log):
     assert local_lost['state'] == 'stored_locally'
     tracker.behaviour = 'lose'
     uncertain_pub = call(admin, 'settings/issue-reports/publish', {'id': local_lost['id'], 'expectedAttempt': 0})
-    assert uncertain_pub['state'] == 'uncertain' and uncertain_pub['adminDecisions'] == ['look', 'resend', 'abandon'] and created() == 7
+    settled(
+        uncertain_pub,
+        7,
+        state="uncertain",
+        adminDecisions=["look", "resend", "abandon"],
+    )
     tracker.behaviour = 'create'
     reconciled_pub = call(admin, 'settings/issue-reports/reconcile', {'id': local_lost['id']})
-    assert reconciled_pub['lookup'] == 'found' and reconciled_pub['report']['state'] == 'submitted' and reconciled_pub['report']['issueNumber'] == 7 and created() == 7
+    assert reconciled_pub["lookup"] == "found", reconciled_pub
+    settled(reconciled_pub["report"], 7, state="submitted", issueNumber=7)
     print('PASS local database HTTP flow and administrator reviewed publication without leaking local provenance', flush=True)
 
     # The daily bound and a disabled policy stop new requests before the tracker hears of them.

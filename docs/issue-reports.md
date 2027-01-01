@@ -410,3 +410,9 @@ results are recorded in [verification](verification.md#issue-reports-d467).
 Not covered by a check: concurrent requests racing on the same report and the
 24-hour roll-off of the daily limit. The synthetic tracker does not filter a
 listing by time; the adapter check asserts the exact query instead.
+
+The synthetic tracker ends the connection after each answer and says so in the
+answer (`Connection: close`, checked by `tests/test_fake_http_servers.py`).
+Without that, the API sends its next request on the connection that is closing,
+and a request lost there is `uncertain`, as it must be: the API cannot know
+whether it arrived.

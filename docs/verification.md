@@ -1,3 +1,36 @@
+## The issue report checks no longer lose a request now and then (`claude/issue-report-check` branch)
+
+Verified on 1 January 2027 on branch `claude/issue-report-check`, on `master` at
+`aa2e9ff6`, on Linux with 4 CPUs, disposable PostgreSQL 19.0 clusters and synthetic
+data only.
+
+Two of 166 hosted runs of `--issue-report-check` since 17 December failed, each at a
+different step and with a bare `AssertionError`. The synthetic tracker ended the
+connection after each answer without saying so. The API sends its token request and
+the next one back to back, so it could send the second on the connection that was
+closing. The request was then lost and the report `uncertain`, where the check expected
+an issue. The tracker, and the synthetic model provider's answers that carry a length,
+now say `Connection: close`. The application is unchanged: `uncertain` is the right
+outcome for a request that may or may not have arrived.
+
+| Check | Result |
+| --- | --- |
+| `tests/test_fake_http_servers.py`, new | Failed before the change for all eight answers. Passes with it. |
+| 3,000 token requests, each followed at once by an issue request, with the .NET client against the tracker of `aa2e9ff6` | 30 lost on an idle machine and 29 on a busy one, all as "The response ended prematurely". With the connection closed 20 ms late, 100 of 100 were lost. |
+| The same against the changed tracker | None lost of 5,000, nor of 200 with the late close. |
+| `tools/run_preview.py --check --issue-report-check` with every synthetic server closing its connections 20 ms late | On `aa2e9ff6`, failed at the first report. Passes with the change. |
+| The same check without the delay | Passed. |
+| The changed check against the unchanged tracker, with the delay | Fails naming the report's state and that the tracker heard only the token request. |
+| `tools/run_preview.py --check` with `--assistant-check` and with `--assistant-workspace-check` | Passed. |
+| Python tests in `tests/`; `tools/check_standalone.py`; `tools/check_module_boundaries.py` | Passed. |
+
+- **Not proven:** that the two hosted failures were this. Their logs do not say what the
+  check received. Both are steps where a lost request gives exactly that failure. A
+  failure of `--assistant-workspace-check` on 19 December, where an issue was expected
+  after a lost answer, fits it too.
+
+Not run: hosted CI, the browser suites and the other `tools/check_all.py` groups.
+
 ## The twenty-day average recipe prices in the interactive preview (`claude/peaceful-galileo-kfz2in` branch)
 
 Verified on 1 January 2027 on branch `claude/peaceful-galileo-kfz2in`, on `master` at
