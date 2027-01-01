@@ -93,19 +93,101 @@ def complete_closes(query: Callable[[str], str]) -> None:
     assert not early, f"Regional closes settle contracts that still trade: {early}"
 
 
-def startup_checks(url: str, query: Callable[[str], str]) -> None:
+def rolling_averages(
+    client: PreviewClient,
+    query: Callable[[str], str],
+    frames: dict[tuple[str, str], dict],
+) -> None:
+    """Check the custom curve recipe that averages twenty earlier days at every regional close.
+
+    Each December close holds the monthly prices of its own cutoff. The panel has no July days. A corrected price of a close reaches the averages of the later closes of its session only.
+    """
+    pinned = query("""SELECT json_object_agg(session_code||' '||business_date,times) FROM(
+      SELECT c.session_code,c.business_date,json_agg(DISTINCT to_char(o.observed_at AT TIME ZONE 'UTC','HH24:MI')) times
+      FROM market_data.market_closes c JOIN market_data.market_close_pins p ON(p.catalog_id,p.close_id)=(c.catalog_id,c.id)
+        JOIN market_data.observations o ON(o.catalog_id,o.id)=(p.catalog_id,p.observation_id) AND o.role='daily_settlement'
+        JOIN market_data.series s ON(s.catalog_id,s.revision_id,s.id)=(o.catalog_id,o.definition_revision_id,o.series_id)
+        JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(s.catalog_id,s.revision_id,s.contract_id)
+      WHERE c.session_code IN('nyc_close','uk_close') AND m.curve_code='ng_monthly' AND c.business_date>'2020-12-01' GROUP BY 1,2)x;""")
+    assert json.loads(pinned) == {
+        f"{session} {day}": [cutoff]
+        for session, cutoff in (("nyc_close", "21:00"), ("uk_close", "16:30"))
+        for day in DAYS[1:]
+    }, pinned
+
+    templates = {t["code"]: t for t in client.call("custom-curves")["templates"]}
+    request = {"definition": templates["ng_average"]["definition"]}
+
+    def averages(session: str, day: str) -> list[Decimal]:
+        selected = {**request, "snapshotId": frames[session, day]["id"]}
+        rows = client.call("custom-curves/preview", selected)["rows"]
+        return [Decimal(row[1]) for row in rows]
+
+    # The mean of the first contract's twenty earlier panel prices, by hand. Each later contract is 0.025 higher.
+    first = {
+        "2020-12-15": Decimal("3.06275"),
+        "2020-12-16": Decimal("3.065"),
+        "2020-12-17": Decimal("3.06725"),
+        "2020-12-18": Decimal("3.0695"),
+    }
+    step = Decimal("0.025")
+    for session in ("nyc_close", "uk_close"):
+        for day, value in first.items():
+            assert averages(session, day) == [value + step * n for n in range(12)], (
+                session,
+                day,
+            )
+        july = {**request, "snapshotId": frames[session, DAYS[0]]["id"]}
+        refused = client.call("custom-curves/preview", july, expected=422)
+        assert refused["code"] == "missing_observation", refused
+
+    prompt = {
+        "definition": templates["ng_prompt"]["definition"],
+        "snapshotId": frames["uk_close", "2020-12-17"]["id"],
+    }
+    price = client.call("custom-curves/preview", prompt)["inputs"][0]
+    client.call("profile", {"profile": "editor"})
+    client.call(
+        "corrections",
+        {
+            "snapshotId": prompt["snapshotId"],
+            "observationId": price["observations"][0]["id"],
+            "value": str(Decimal(price["price"]["value"]) + Decimal("0.2")),
+        },
+    )
+    last = "2020-12-18"
+    assert averages("uk_close", last)[0] == first[last] + Decimal("0.01")
+    assert averages("nyc_close", last)[0] == first[last]
+    print(
+        "PASS rolling average recipe at regional closes: eight December closes, July refused and a corrected close",
+        flush=True,
+    )
+
+
+def startup_checks(
+    url: str, query: Callable[[str], str], *, custom_curves: bool
+) -> None:
     """Check what the interactive regional preview offers when it opens, and the closes that it recorded."""
-    client=PreviewClient(url);client.bootstrap()
-    client.call('profile',{'profile':'viewer'})
-    assert client.call('close-sessions/choice')['session']=='nyc_close'
-    assert {row['code'] for row in client.call('reference/catalog?table=currencies')['rows']}=={'usd','gbp','eur','cad'}
-    library=client.call('date-schedules')['contractDefinitions']
-    assert {'gas_delivery','forward_delivery'} <= {v['definition']['code'] for v in library if v['state']=='published'}
-    sessions={session['code'] for session in client.call('close-sessions/catalog')['sessions']}
-    assert {'nyc_close','uk_close'} <= sessions,sessions
+    client = PreviewClient(url)
+    client.bootstrap()
+    client.call("profile", {"profile": "viewer"})
+    assert client.call("close-sessions/choice")["session"] == "nyc_close"
+    assert {
+        row["code"] for row in client.call("reference/catalog?table=currencies")["rows"]
+    } == {"usd", "gbp", "eur", "cad"}
+    library = client.call("date-schedules")["contractDefinitions"]
+    assert {"gas_delivery", "forward_delivery"} <= {
+        v["definition"]["code"] for v in library if v["state"] == "published"
+    }
+    sessions = {
+        session["code"] for session in client.call("close-sessions/catalog")["sessions"]
+    }
+    assert {"nyc_close", "uk_close"} <= sessions, sessions
     assert "demo_close_1600" not in sessions, sessions
-    regional_closes(client)
+    frames = regional_closes(client)
     complete_closes(query)
+    if custom_curves:
+        rolling_averages(client, query, frames)
     print(
         "PASS interactive regional startup: compiled dates, current authoring contexts, four currencies and five complete closes of each regional close convention",
         flush=True,

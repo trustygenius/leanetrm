@@ -1,6 +1,7 @@
 """A regional close lists the curves and contracts still live at its own instant, under one session version per curve set."""
 
 import sys
+import typing
 import unittest
 from pathlib import Path
 from uuid import UUID, uuid5
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from regional_seed import (
     DAYS,
     bootstrap_version,
+    close_pins,
     july_role,
     live_contracts,
     require_catalogue_period,
@@ -118,6 +120,34 @@ class RegionalLiveContractTests(unittest.TestCase):
     def test_a_curve_with_no_live_contract_stays_listed_and_empty(self) -> None:
         live = live_contracts(self.curves, {"hourly": ["hour-17", "hour-22"]})
         self.assertEqual(live["hourly"], [])
+
+
+class ClosePinTests(unittest.TestCase):
+    FRAME: typing.ClassVar[dict] = {
+        "observationIds": ["future", "spread"],
+        "pricesAtClose": {
+            "2020-12-18T16:30:00+00:00": {"future": "future-uk"},
+            "2020-12-18T21:00:00+00:00": {"future": "future-nyc"},
+        },
+    }
+
+    def test_a_close_keeps_the_price_of_its_own_instant(self) -> None:
+        for close, future in (
+            ("2020-12-18T16:30:00+00:00", "future-uk"),
+            ("2020-12-18T16:00:00-05:00", "future-nyc"),
+        ):
+            with self.subTest(close=close):
+                self.assertEqual(close_pins(self.FRAME, close), [future, "spread"])
+
+    def test_a_frame_without_prices_at_the_closes_keeps_its_own(self) -> None:
+        frame = {"observationIds": ["future", "spread"]}
+        self.assertEqual(
+            close_pins(frame, "2020-12-18T16:30:00+00:00"), ["future", "spread"]
+        )
+
+    def test_a_close_at_an_instant_the_frame_does_not_name_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no prices at 2020-12-18T16:45"):
+            close_pins(self.FRAME, "2020-12-18T16:45:00+00:00")
 
 
 class RegionalJulyPriceTests(unittest.TestCase):
