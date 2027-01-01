@@ -17660,8 +17660,43 @@ disposable databases only.
   without custom curves are the same as before, apart from the time they were received.
 - `--price-authoring-check` and `--factor-history-check` with a browser, and
   `--regional-seed-startup-check` with and without custom curves, passed. At the regional
-  closes `ng_average` still refuses with `missing_observation`.
+  closes `ng_average` still refuses with `missing_observation`; the next record covers
+  that.
 - The Python tests (571), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
+`tools/check_all.py` itself, which refuses the local Node version.
+
+### Rolling average recipe at the regional closes — 2027-01-01
+
+With `--with-custom-curves --with-regional-seed`, `ng_average` was refused with
+`missing_observation` at all ten regional closes: it samples earlier days at the close's own
+UTC time, and the panel had prices at 16:00 UTC only. Checked on the environment of the
+previous record, synthetic data and owned disposable databases only.
+
+- **Before** the fix, `--regional-seed-startup-check --with-custom-curves`, extended with
+  the recipe, stopped with that error.
+- **After** it, that check passes, also with `--with-ppa`. The recipe returns twelve values
+  at the eight December closes, equal to those of the same days' 16:00 UTC closes in
+  `--with-custom-curves` alone. The expected first values, 3.06275, 3.065, 3.06725 and
+  3.0695 on 15 to 18 December, were calculated by hand from the panel. The July closes still
+  refuse.
+- A price raised by 0.20 in the UK close of 17 December raises the UK average of 18 December
+  by 0.01 and leaves New York's unchanged.
+- An independent review found that the check did not prove which price New York's closes
+  hold, that a frame without prices for a close's instant fell back to 16:00 UTC without an
+  error, and that the guide did not mention day-end risk history. The check now reads the
+  recorded prices of all eight closes and fails when they keep the 16:00 UTC ones, and such a
+  frame is refused.
+- In a started preview, `ng_prompt` and `ng_balmo` return the same values as before, the
+  component history of `ng_prompt` returns twenty days at each December close, and an average
+  of the daily panel refuses with `missing_observation`.
+- `--check --regional-seed-check` with and without custom curves, whose repeated seed adds no
+  business facts, and `--custom-curves-check` with a browser passed. The stored observations
+  of the regional preview without custom curves are the same as before, apart from the time
+  they were received.
+- The Python tests (575), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
 
 Not run: hosted CI on this change, the web tests, the other `tools/check_all.py` groups and
