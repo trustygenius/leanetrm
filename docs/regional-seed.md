@@ -135,8 +135,8 @@ including the compiled date schedules and mappings and the demo curve shocks, ch
 initial discovery and then removes its owned database. It requires both regional
 close conventions with five closes each at their own cutoffs, and the selected NYC
 convention, while allowing the additional synthetic close and end-of-day sessions
-supplied by the standard seed. The PPA CI group repeats it with `--with-ppa` and with
-`--with-custom-curves`. Each also fails if a regional close leaves out a live curve of its
+supplied by the standard seed. The PPA CI group repeats it with `--with-ppa` and the
+portfolio CI group with `--with-custom-curves`. Each also fails if a regional close leaves out a live curve of its
 session, a live contract that the other session lists that day, or a live contract of a
 listed curve whose price is among its pins, or if it holds the final settlement of a
 contract that still trades. It does not report contracts without a price, as in July.

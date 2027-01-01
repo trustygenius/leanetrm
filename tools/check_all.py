@@ -481,7 +481,7 @@ def run_checks(
           [sys.executable, 'tools/check_postgresql_upgrade.py'], suite='recovery')
     check('independent settlement specification', [sys.executable, '-m', 'unittest', 'discover', '-s', 'specs/settlement', '-v'])
     check('standalone dependencies', [sys.executable, 'tools/check_standalone.py'])
-    if group in ('all','reference','trading','ppa'):
+    if group in ('all','reference','trading','ppa','portfolio'):
         regional_group='reference' if group=='all' else group
         check('locked regional seed restore',[str(dotnet),'restore','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--locked-mode'],suite=regional_group,prepares=True)
         check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group,prepares=True)
@@ -1189,6 +1189,8 @@ def run_checks(
     preview_check('physical power product curves, saved profiles, captures and corrections',[*preview,'--power-booked-roll-check','--browser-check','--browser',str(browser)],suite='ppa')
     preview_check('power recorded sources and historical close admission',[*preview,'--power-context-check'],suite='ppa')
     preview_check('PPA reference and quantity sources', [*preview, '--ppa-check'], suite='ppa')
+    check('interactive PPA preview startup', [sys.executable, 'tools/run_preview.py', '--pg-bin', str(pg_bin),
+          '--dotnet', str(dotnet), '--no-build', '--ppa-startup-check'], suite='ppa')
     preview_check('quarter-hour fixed and indexed settlement preview', [*preview, '--settlement-quarter-check'], suite='ppa')
     preview_check('Durable PPA bookings, HTTP oracles, revision admission and browser', [*preview, '--ppa-bookings-check', '--browser-check', '--browser', str(browser)], suite='ppa')
     preview_check('read-only existing-close risk and fenced workers', [*preview, '--close-risk-check'], suite='ppa')
@@ -1249,7 +1251,7 @@ def run_checks(
     check(
         "interactive regional seed startup with custom curves",
         [*regional_startup, "--with-custom-curves"],
-        suite="ppa",
+        suite="portfolio",
     )
     preview_check('isolated reference metadata editor',[*preview,'--reference-check','--browser-check','--browser',str(browser)], suite='reference')
     check(

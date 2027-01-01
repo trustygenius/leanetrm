@@ -1,3 +1,20 @@
+## A check starts the PPA preview (`claude/elegant-gates-rjnjea` branch)
+
+Verified on 1 January 2027 on branch `claude/elegant-gates-rjnjea`, on `master` at
+`af9c699bd`, on Linux against disposable PostgreSQL 19 clusters and synthetic data only.
+
+`tools/run_preview.py --with-ppa` had stopped during start-up without any check noticing,
+because none started it. `--ppa-startup-check` now does, as a person would, and then reads
+the preview as its risk reader does.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --ppa-startup-check`, new in the `ppa` group of `tools/check_all.py` | Passed: the example is a recorded close, with five PPAs, a one-tick default shock for each of 22 held curves and a running scheduler. |
+| The same with the PPA inputs as they were at `8fb1188c`, before they were corrected | Stopped with the original error, "Expected a recorded close at 2020-12-18T16:00:00Z". |
+| `tools/check_all.py --group repository` | Passed. |
+
+Not run on this machine: the rest of the `ppa` group and the other groups.
+
 ## A resize keeps the rows where a scroll left them (`fix/blotter-details-place` branch)
 
 Verified on 30 December 2026 on branch `fix/blotter-details-place`, and again on
@@ -17521,7 +17538,8 @@ without it. Checked on the environment of the previous record, synthetic data an
 disposable databases only.
 
 - **Before** the fix, `--regional-seed-startup-check --with-custom-curves` stopped with
-  that error. `tools/check_all.py` now runs it in the PPA group.
+  that error. `tools/check_all.py` now runs it in the portfolio group, which builds the
+  seed program first.
 - **After** it, that check passes, also with `--with-ppa`, as do the startup checks
   without custom curves and `--check --regional-seed-check` with and without them, whose
   repeated seed adds no business facts.
@@ -17547,6 +17565,9 @@ disposable databases only.
   project beside four other previews, and passed when that project was built beforehand.
 - The Python tests (571), `tools/check_standalone.py` and
   `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+After `master` `a81fb9c` was merged, `--ppa-startup-check`, the regional startup checks
+with `--with-ppa` and with `--with-custom-curves`, and the Python tests passed again.
 
 `ng_average` is also refused in `--with-custom-curves` alone, as
 `custom_curve_observation_ambiguity`: the interactive history fixture records a second
