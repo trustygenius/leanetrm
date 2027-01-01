@@ -17742,3 +17742,52 @@ custom curves and `--with-ppa`; `--check --regional-seed-check` with custom curv
 `01ffb43f`, before that merge.
 
 Not run: the web tests and the other `tools/check_all.py` groups.
+
+### Frozen settlement in the custom curve preview — 2027-01-01
+
+In `tools/run_preview.py --with-custom-curves`, history of `ng_fixed_location` and
+`ng_fixed_bridge` was refused with `custom_curve_observation_ambiguity`. The panels record
+the final settlement of the December 2020 future, 3.25 on 28 November. The end-of-day setup
+recorded it again at the same time and once more at the 1 February 2021 close, and that
+close pinned the last copy. The browser check passed because it runs without the end-of-day
+setup. Checked on Linux with 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402 and Node 24.22.0,
+synthetic data and owned disposable databases only, on `master` at `aa2e9ff6` with the
+regional prices of the previous record (pull request #697, since merged). This is the refusal that
+the record of the `claude/peaceful-galileo-kfz2in` branch names as known and unchanged.
+
+- **Before** the fix, `--custom-curves-startup-check`, extended to sample both curves, stopped
+  with that error after its three recipes had passed.
+- **After** it, that check passes. From the 18 December close, the five days before it
+  return 3.65, 3.75, 3.85, 3.95 and 4.05 for `ng_fixed_location` and 0.2 less for
+  `ng_fixed_bridge`, as calculated by hand. The close itself still gives 4.15 and 3.95.
+- Two observations fewer are stored with the custom curves, the two copies. Every series
+  has at most one final settlement, and the 1 February close pins the recorded one.
+- The stored observations and the pins of every close are the same as before without custom
+  curves, with and without `--with-exchange`, apart from the time they were received.
+- `--scheduler-check` passes with and without `--with-custom-curves`: margin, swap and gas
+  reviews, one exercised and one abandoned option, and a repeated seed that adds nothing.
+- `--ppa-startup-check` and `--regional-seed-startup-check --with-custom-curves` passed.
+- An independent review found no error in the stored facts. It found that the check was
+  left out without a message when combined with another startup check, that the guide did not
+  say that the regional closes refuse these samples, and that a condition added to the
+  end-of-day frame had no effect. The combinations are now refused, the guide says so and the
+  condition is removed.
+- The review also found an older repetition: with `--with-ppa`, the end-of-day setup recorded
+  the published capacity index fixing of 16 December again at the 1 February close, with the
+  same value, and that close pinned the copy. `--ppa-startup-check`, extended to read this
+  fixing, stopped on the copy. The copy is no longer recorded, the close pins the published
+  fixing, and the check passes. Nothing else differs in the observations and close pins of
+  that preview with `--with-exchange`.
+- A second independent review found no defect in that correction. It found that
+  `--ppa-startup-check` was also left out without a message beside
+  `--regional-seed-startup-check`, and could not pass with `--with-regional-seed`. It now
+  refuses both, like the custom curve check. The regional startup check, which left out other
+  named checks such as `--factor-history-check` in the same way, refuses them too.
+- The Python tests (577), `tools/check_standalone.py` and
+  `tools/check_module_boundaries.py` passed; ruff and ty pass on the changed definitions.
+
+The five days also need the correction of the generated price history in `master`: without it,
+14 December still has a generated second price of each spread.
+
+Not run: hosted CI on this revision, the browser and web tests, and the other
+`tools/check_all.py` groups.
